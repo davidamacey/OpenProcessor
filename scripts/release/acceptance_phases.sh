@@ -383,8 +383,7 @@ ph_confirm_labels() {
     # photo is confirmed and small photos leave enough photos for train, val and test.
     local listed='[]' cursor="" page total photos
     for ((page = 0; page < 1000; page++)); do
-        api GET "${PROJECT_API}/crops?limit=500${cursor:+&cursor=${cursor}}"
-        expect 200
+        api_known "${PROJECT_API}/crops?limit=500${cursor:+&cursor=${cursor}}"
         listed="$(jq -c -s '.[0] + [.[1].crops[]?]' <(printf '%s' "$listed") "$BODY")"
         total="$(jqb '.total // 0')"
         cursor="$(jqb '.next_cursor // empty | @uri')"
@@ -401,8 +400,7 @@ ph_confirm_labels() {
         n=$((n + 1))
     done
     st_set confirm_class "$class_id"
-    api GET "${PROJECT_API}/crops?label_source=human&label_validated=true&limit=1"
-    expect 200
+    api_known "${PROJECT_API}/crops?label_source=human&label_validated=true&limit=1"
     [[ "$(jqb '.total // 0')" -ge "$n" ]] || fail "only $(jqb '.total // 0') human-validated crops, wanted >= ${n}"
     ev "human-confirmed ${n} crops as class ${class_id}; API reports $(jqb '.total') validated"
     ev "labelled ${photos} whole photos (every crop of each, smallest first): the train phase's mAP50 is read on whole-photo labels (val and test)"

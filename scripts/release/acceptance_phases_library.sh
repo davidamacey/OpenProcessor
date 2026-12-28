@@ -265,8 +265,7 @@ ph_video() {
     }
     poll "$PHASE_TIMEOUT" _video_run_done || fail "bulk run ${run_id} not finished within ${PHASE_TIMEOUT}s"
     [[ "$(jqb '.status')" == completed ]] || fail "bulk run ${run_id} ended $(jqb '.status')"
-    api GET "${lib_api}/library/videos"
-    expect 200
+    api_known "${lib_api}/library/videos"
     [[ "$(jqb '.total')" == 1 ]] || fail "the library lists $(jqb '.total') videos after one clip"
     id="$(jqb '.videos[0].image_id')"
     ev "clip registered as video ${id}"
