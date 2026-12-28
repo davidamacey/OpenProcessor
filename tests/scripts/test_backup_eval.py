@@ -574,7 +574,7 @@ def test_the_probe_thread_asks_the_level_a_write_and_a_read_every_tick() -> None
 
     thread = probe.Probe('http://front', 'gate', 'img-1', httpx.MockTransport(handler))
     thread.start()
-    for _ in range(100):  # bounded: two seconds at most
+    for _ in range(1000):  # ends at the third tick; bounded at twenty seconds
         if len(thread.ticks) >= 3:
             break
         time.sleep(0.02)

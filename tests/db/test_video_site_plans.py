@@ -138,6 +138,8 @@ def test_the_transcript_work_lists_walk_the_open_ledger_and_the_newest_videos(wo
     stale = dt.datetime.now(dt.UTC) - dt.timedelta(hours=1)
     _, plans = run_real(conn, project, lambda s: video_transcripts.to_send(s, project, stale, 50))
     _clean(plans)
+    _, plans = run_real(conn, project, lambda s: video_transcripts.held(s, project, 8))
+    _clean(plans)
     before = dt.datetime.now(dt.UTC) - dt.timedelta(days=8)
     _, plans = run_real(
         conn, project, lambda s: video_transcripts.to_refresh(s, project, 0, before, 50)

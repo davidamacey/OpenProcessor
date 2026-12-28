@@ -1,0 +1,2 @@
+# Renamed with its time bound: the name said "within two seconds" and the bound is now half of the deadlines it must not wait out.
+tests/native/test_native_front_contract.py::test_an_engine_that_refuses_connections_is_judged_undelivered_within_two_seconds	python: tests/native/test_native_front_contract.py::test_an_engine_that_refuses_connections_is_judged_undelivered_before_its_deadlines

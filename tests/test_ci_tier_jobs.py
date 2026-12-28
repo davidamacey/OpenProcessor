@@ -31,6 +31,15 @@ def test_the_job_a_tier_names_exists(tier: str, workflow: str, job: str) -> None
     assert job in jobs, f'tier {tier} names {workflow}#{job}, which has no such job'
 
 
+def test_the_android_job_leaves_the_screens_whose_references_are_not_in_git_to_the_round() -> None:
+    jobs = yaml.safe_load((WORKFLOWS / 'phone-android.yml').read_text())['jobs']
+    runs = [step.get('run', '') for step in jobs['test']['steps']]
+    assert 'phone/android/scripts/test.sh --device --skip-screens' in runs
+    tier = next(t for t in TIERS if t.name == 'android-screens')
+    assert tier.ci.startswith('none')
+    assert tier.in_round
+
+
 @pytest.mark.parametrize('job', STRICT_JOBS)
 def test_a_python_test_job_runs_strict(job: str) -> None:
     jobs = yaml.safe_load((WORKFLOWS / 'ci.yml').read_text())['jobs']

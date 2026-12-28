@@ -109,6 +109,11 @@ pytest-xdist==3.8.0
 pytest-split==0.11.0
 coverage[toml]==7.17.5
 
+# tests/test_docs_screenshot_*.py, tests/test_user_screenshots.py and tests/scripts/test_round_release.py import the
+# capture scripts of frontend/scripts/, which import it; the browser is replaced, so none is installed. Same pin as
+# frontend/e2e/requirements.txt.
+playwright==1.65.2
+
 # Static checks. The mypy hook runs from this environment so numpy, fastapi and pydantic
 # types are real; ruff and vulture are the versions scripts/codegen/check_ruff_ratchet.py
 # and check_vulture.py run (keep ruff equal to the rev in .pre-commit-config.yaml).

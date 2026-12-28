@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -83,7 +84,7 @@ def test_pinned_cores_of_nodes_that_can_run_together_never_overlap() -> None:
 CARD_NODES = {
     0: ['engines-0', 'gpu0'],
     1: ['engines-1', 'stack-gpu', 'inst-small', 'inst-v070-card12'],
-    2: ['fresh-setup', 'inst-fresh', 'v070-setup', 'inst-v070'],
+    2: ['fresh-setup', 'inst-fresh', 'v070-setup', 'inst-v070', 'inst-v070-card12'],
 }
 
 
@@ -472,6 +473,25 @@ def test_the_kept_key_set_of_the_fresh_install_holds_names_and_no_value(tmp_path
     assert (kept / '.install' / 'managed.env').read_text() == 'OP_EXECUTOR=\n'
 
 
+def test_the_kept_key_set_of_the_fresh_install_keeps_the_shape_it_was_installed_in(
+    tmp_path: Path,
+) -> None:
+    """The key-set check derives the names only one footprint and layout write."""
+    install = tmp_path / 'inst' / 'fresh'
+    (install / '.install').mkdir(parents=True)
+    (install / '.env').write_text('HF_TOKEN=secret-value\n')
+    (install / '.install' / 'state.json').write_text(
+        '{"footprint": "small", "layout": "home", "install_dir": "/some/where"}'
+    )
+    done = lib_shell(
+        'ROOT=$PWD; source scripts/test/lib/round_core.sh; source scripts/test/lib/round_install.sh;'
+        f' OUT={tmp_path}; step_sh() {{ bash -c "$3"; }}; _fresh_keyset'
+    )
+    assert done.returncode == 0, done.stderr
+    kept = tmp_path / 'keyset' / 'fresh' / '.install' / 'state.json'
+    assert json.loads(kept.read_text()) == {'footprint': 'small', 'layout': 'home'}
+
+
 def test_the_0_7_0_track_registers_what_its_install_alone_records(tmp_path: Path) -> None:
     """Where the install came from and the card it was made on, saved before the teardown can take them."""
     done = lib_shell(
@@ -546,6 +566,13 @@ def test_the_key_set_check_needs_the_fresh_install_of_the_round(sandbox: Path) -
     ).stdout
     assert 'env_keyset_diff' not in out
     assert 'keyset' not in out
+
+
+def test_the_upgrade_acceptance_has_six_hours(full_plan: str) -> None:
+    """It upgrades, converts the legacy detectors, re-runs the installer and then runs every phase: four hours did
+    not hold them."""
+    run = next(ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln)
+    assert '--kill-after=60 21600 ' in run
 
 
 def test_the_fresh_card_tier_runs_before_the_tensorrt_reinstall(full_plan: str) -> None:

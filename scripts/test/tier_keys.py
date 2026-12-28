@@ -149,7 +149,8 @@ def _outside(tier: Tier, root: Path, inputs_file: Path, mac_host: str) -> dict[s
     for need in tier.needs:
         kind, _, name = need.partition(':')
         if kind == 'input':
-            named = [v for n, v in values if n == name]
+            # `section.NAME`: the lines carry no section, so every value of the name counts
+            named = [v for n, v in values if n == name.rpartition('.')[2]]
             if not named:
                 raise NoKeyError(f'the input {name} is not set')
             facts[need] = _paths_print(named, must_exist=True)

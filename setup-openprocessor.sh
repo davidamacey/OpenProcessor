@@ -5589,8 +5589,9 @@ EOF
             log_step "Detectors uploaded or promoted in 0.7.0"
             legacy_models_convert "$OP_DIR"
             if [[ "$LEGACY_MODELS_RESTORED" == 1 ]]; then
-                log_info "restarting the engine so it loads the converted detectors"
-                dc up -d --no-deps frame-engine || log_warn "the engine did not restart: ./openprocessor restart frame-engine loads the converted detectors"
+                log_info "recreating the services that read the start list, so every one has the converted detectors"
+                # every app service loads .env (env_file), not the engine alone: the same `up` as at the start
+                dc up -d --remove-orphans ${gate[@]+"${gate[@]}"} || log_warn "the services were not recreated: ./openprocessor start loads the converted detectors"
                 run_health || health_rc=1
             fi
         fi

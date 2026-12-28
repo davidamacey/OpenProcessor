@@ -1,14 +1,15 @@
 """The client of the person's own OpenTranscribe server (chapter 14).
 
-Routes, answers and limits are OpenTranscribe's, read from its code (``OpenTranscribe backend/app/...``):
+Routes, answers and limits are OpenTranscribe's: the ones its page for other applications promises
+(``OpenTranscribe docs-site/docs/developer-guide/machine-callers.md``), in its code (``backend/app/...``):
 sign in ``api/endpoints/auth/login.py:490`` (OAuth2 password form, answer ``schemas/user.py:198`` ``Token``;
 a user with two-step sign-in gets ``mfa_required`` instead, ``auth/login_completion.py:181``), prepare
 ``api/endpoints/files/prepare_upload.py:162``, upload ``files/__init__.py:166``, status ``files/single_file.py:113``,
 captions ``files/captions.py:48``, delete ``files/cancel_upload.py:24`` and ``files/trash.py:136``, readiness
-``api/health.py:172``. OpenTranscribe 0.8.0 and later issues service tokens (scopes ``media:submit`` and
-``media:read``): with ``OP_TRANSCRIBE_TOKEN_FILE`` set the client sends the token as the Bearer header and never signs
-in. An older server has none, so the client signs in as a dedicated user. The address is the server's own, with no
-``/api`` (the client adds it).
+``api/health.py:172``. OpenTranscribe 0.8.0 and later issues service tokens (scopes ``media:submit``, ``media:read``
+and ``media:delete``): with ``OP_TRANSCRIBE_TOKEN_FILE`` set the client sends the token as the Bearer header and never
+signs in. An older server has none, so the client signs in as a dedicated user. The address is the server's own, with
+no ``/api`` (the client adds it).
 
 httpx 0.29.0 does the transport work (https://www.python-httpx.org/advanced/transports/ and ``/advanced/timeouts/``):
 the transport's own ``retries`` retries a failed *connect* only, a 5xx, a 429 or a read timeout ends the call as
@@ -25,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 import httpx
 
-from src.domain.video_transcript import FILE_STATUSES
+from src.domain.video_transcript import FILE_PENDING, FILE_STATUSES
 from src.domain.wire_ids import parse_dashed
 
 
@@ -46,6 +47,10 @@ DEFAULT_TOKEN_LIFE_S: Final = 3_600
 SPEAKER_PLACEHOLDER: Final = 'Speaker {number}'
 CONTENT_TYPE: Final = 'audio/mp4'
 """The type of the ``.m4a`` the job sends; OpenTranscribe checks it against the file's first bytes."""
+BUSY_DEFAULT_S: Final = 30
+BUSY_MAX_S: Final = 600
+DELETE_SCOPE: Final = 'transcribe_delete_scope'
+DELETE_FILE: Final = 'transcribe_delete_file'
 
 
 class TranscribeError(Exception):
@@ -65,6 +70,15 @@ class TranscribeUnreachableError(TranscribeError):
     a redirect). The next sweep tries again."""
 
 
+class TranscribeBusyError(TranscribeUnreachableError):
+    """The server has no free place for another file, or this client asked too often (429); it may be asked again
+    after ``retry_after_s`` seconds."""
+
+    def __init__(self, retry_after_s: int) -> None:
+        super().__init__(f'the server is busy for {retry_after_s} s')
+        self.retry_after_s = retry_after_s
+
+
 class TranscribeRefusedError(TranscribeError):
     """The server, or this deployment, refuses the connection: ``code`` is ``transcribe_login``,
     ``transcribe_mfa``, ``transcribe_not_allowed`` or ``transcribe_url_remote``."""
@@ -80,6 +94,16 @@ class TranscribeTooLargeError(TranscribeError):
 
 class TranscribeHeldError(TranscribeError):
     """The server keeps a file from deletion (409: a hold or a takedown review)."""
+
+
+class TranscribeDeleteRefusedError(TranscribeError):
+    """The server refuses a deletion (403): ``code`` is :data:`DELETE_SCOPE` when the service token lacks
+    ``media:delete`` (so every deletion is refused), else :data:`DELETE_FILE` (this file is not this caller's to
+    delete)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 class TranscribeAnswerError(TranscribeError):
@@ -110,10 +134,27 @@ class Prepared:
 
 
 @dataclass(frozen=True)
+class Uploaded:
+    file_id: str
+    """The file that holds the bytes: a new one when the server had dropped the record of the id sent."""
+    status: str
+
+
+@dataclass(frozen=True)
 class FileInfo:
     uuid: str
     status: str
     language: str | None
+    awaits_upload: bool
+    """The file was prepared and its bytes never arrived."""
+
+
+class Purge(enum.Enum):
+    """What :meth:`OpenTranscribeClient.purge` answers."""
+
+    ACCEPTED = 'accepted'
+    """The erasure is queued; the file still exists."""
+    GONE = 'gone'
 
 
 def build_transport() -> httpx.AsyncBaseTransport:
@@ -145,6 +186,20 @@ def _text_field(body: dict[str, Any], name: str) -> str:
     if not isinstance(value, str) or not value:
         raise TranscribeAnswerError(f'an answer with no {name}')
     return value
+
+
+def _retry_after_s(response: httpx.Response) -> int:
+    """The seconds of ``Retry-After`` (RFC 9110 section 10.2.3) within bounds; OpenTranscribe sends seconds, so a
+    date or a missing header is the default."""
+    sent = response.headers.get('retry-after', '')
+    seconds = int(sent) if sent.isascii() and sent.isdigit() else BUSY_DEFAULT_S
+    return min(max(1, seconds), BUSY_MAX_S)
+
+
+def _lacks_scope(response: httpx.Response) -> bool:
+    """Whether a 403 is about the service token itself, not about one file: RFC 6750 section 3.1, which
+    OpenTranscribe follows (``docs-site/docs/authentication/service-tokens.md``)."""
+    return 'error="insufficient_scope"' in response.headers.get('www-authenticate', '')
 
 
 class OpenTranscribeClient:
@@ -244,7 +299,9 @@ class OpenTranscribeClient:
             return TranscribeTooLargeError('over the upload limit')
         if code == 409:
             return TranscribeHeldError('the file is held')
-        if code == 429 or code >= 500:
+        if code == 429:
+            return TranscribeBusyError(_retry_after_s(response))
+        if code >= 500:
             return TranscribeUnreachableError(f'the server answered {code}')
         return TranscribeAnswerError(f'an unexpected answer {code}')
 
@@ -294,9 +351,10 @@ class OpenTranscribeClient:
         _file_path(file_id)
         return Prepared(file_id, bool(answer.get('is_duplicate')))
 
-    async def upload(self, file_id: str, path: Path, file_hash: str) -> str:
-        """Send the file's bytes for the prepared ``file_id`` (without a language-model summary); the file's
-        status as OpenTranscribe answers it. Sending again with the same id replaces the bytes."""
+    async def upload(self, file_id: str, path: Path, file_hash: str) -> Uploaded:
+        """Send the file's bytes for the prepared ``file_id`` (without a language-model summary). The answer's
+        id is the one to use from then on: OpenTranscribe removes the record of an upload that failed, and files
+        bytes sent for an id it no longer holds under a new one."""
         _file_path(file_id)
 
         async def attempt(token: str) -> httpx.Response:
@@ -316,11 +374,15 @@ class OpenTranscribeClient:
         response = await self._authed(attempt)
         if response.status_code != 200:
             raise self._error(response)
-        return _text_field(_json(response), 'status')
+        body = _json(response)
+        stored_as = _text_field(body, 'uuid')
+        _file_path(stored_as)
+        return Uploaded(stored_as, _text_field(body, 'status'))
 
     async def info(self, file_id: str) -> FileInfo | None:
-        """The light status read of a file; ``None`` when the server has no such file."""
-        response = await self._authed(self._get(_file_path(file_id, '/info')))
+        """Where a file stands; ``None`` when the server shows no such file (never there, in its trash or under a
+        takedown). One transcript segment is asked for because ``0`` means all of them."""
+        response = await self._authed(self._get(_file_path(file_id), params={'segment_limit': 1}))
         if response.status_code == 404:
             return None
         if response.status_code != 200:
@@ -331,7 +393,11 @@ class OpenTranscribeClient:
             raise TranscribeAnswerError('a status OpenTranscribe does not define')
         language = body.get('language')
         return FileInfo(
-            _text_field(body, 'uuid'), status, language if isinstance(language, str) else None
+            _text_field(body, 'uuid'),
+            status,
+            language if isinstance(language, str) else None,
+            # OpenTranscribe computes ``imohash`` from the stored bytes; a retried file is pending too, with one
+            awaits_upload=status == FILE_PENDING and not body.get('imohash'),
         )
 
     async def captions(self, file_id: str) -> str | Captions:
@@ -353,14 +419,16 @@ class OpenTranscribeClient:
             return Captions.NONE
         raise self._error(response)
 
-    async def delete(self, file_id: str) -> bool:
-        """Move the file to OpenTranscribe's trash (or destroy an unfinished upload); ``False`` when it is
-        already gone."""
-        return await self._delete(_file_path(file_id), 204)
+    async def delete(self, file_id: str) -> None:
+        """Move the file to OpenTranscribe's trash (or destroy an unfinished upload). One that is in the trash
+        already, or gone, is no error: :meth:`purge` tells the two apart."""
+        await self._delete(_file_path(file_id), 204)
 
-    async def purge(self, file_id: str) -> bool:
-        """Delete a trashed file for good (queued on the server); ``False`` when it is not there."""
-        return await self._delete(_file_path(file_id, '/purge'), 202)
+    async def purge(self, file_id: str) -> Purge:
+        """Ask for the erasure of a trashed file. It is queued there, so ask again until the answer is
+        :attr:`Purge.GONE`: the file's record goes last."""
+        accepted = await self._delete(_file_path(file_id, '/purge'), 202)
+        return Purge.ACCEPTED if accepted else Purge.GONE
 
     async def _delete(self, path: str, success: int) -> bool:
         response = await self._authed(
@@ -370,4 +438,8 @@ class OpenTranscribeClient:
             return True
         if response.status_code == 404:
             return False
+        if response.status_code == 403:
+            raise TranscribeDeleteRefusedError(
+                DELETE_SCOPE if _lacks_scope(response) else DELETE_FILE
+            )
         raise self._error(response)

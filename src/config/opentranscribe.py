@@ -3,8 +3,8 @@
 ``OP_TRANSCRIBE_URL`` empty means not connected. The credential is one of two, and the token wins when both
 are set:
 
-* a service token (OpenTranscribe 0.8.0 and later, scopes ``media:submit`` and ``media:read``), read from the
-  file ``OP_TRANSCRIBE_TOKEN_FILE`` names (the Docker secrets ``_FILE`` convention,
+* a service token (OpenTranscribe 0.8.0 and later, scopes ``media:submit``, ``media:read`` and ``media:delete``),
+  read from the file ``OP_TRANSCRIBE_TOKEN_FILE`` names (the Docker secrets ``_FILE`` convention,
   https://docs.docker.com/compose/how-tos/use-secrets/): never from an environment value;
 * a dedicated OpenTranscribe user (older servers), whose password is read from the file
   ``OP_TRANSCRIBE_PASSWORD_FILE`` names (default ``/run/secrets/op_transcribe/password``, the file

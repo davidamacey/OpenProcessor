@@ -34,6 +34,21 @@ pf_tier_selected_any() {
     return 1
 }
 
+# A test with a time limit fails on a busy host with no fault of the product in it: a round starts on a host whose
+# load is at most its core count, unless `--loaded-host` says otherwise. `--phase 4` only judges and is not held back.
+# PREFLIGHT_LOADAVG_FILE is the tests' stand-in for /proc/loadavg.
+pf_load() {
+    [[ ${LOADED_HOST:-0} != 1 && ${PHASE:-} != 4 ]] || return 0
+    local load cores
+    cores=$(nproc --all)
+    if ! read -r load _ < "${PREFLIGHT_LOADAVG_FILE:-/proc/loadavg}"; then
+        pf_fail "the load of this host cannot be read"
+        return 0
+    fi
+    awk -v load="$load" -v cores="$cores" 'BEGIN { exit !(load > cores) }' || return 0
+    pf_fail "the load is $load on $cores cores: tests with time limits fail on a loaded host (wait, or pass --loaded-host to go on)"
+}
+
 # pf_tool NAME [tier...]: the tool, when one of the tiers (any tier when none is named) is selected.
 pf_tool() {
     local tool=$1
@@ -50,7 +65,7 @@ pf_scan_can_run() {
 
 pf_tools() {
     local t
-    for t in docker jq python3 timeout taskset rg ss curl; do pf_tool "$t"; done
+    for t in docker jq python3 timeout taskset ss curl; do pf_tool "$t"; done
     docker compose version > /dev/null 2>&1 || pf_fail "docker compose is not available"
     for t in cargo cargo-nextest; do
         pf_tool "$t" rust-host rust-host-data rust-s3 rust-stack rust-gpu-device py-native
@@ -72,7 +87,11 @@ pf_tools() {
     pf_tool setpriv rust-host-data py-host-data
     pf_tool nvidia-smi rust-gpu-device native-parity-real py-gpu py-export installs-small acceptance-small \
         vram-budget-small fresh-card-24 upgrade-card-48 upgrade-card-12 install-trt acceptance-upgrade
-    pf_tool ssh ios-unit-ui ios-screens ios-device android-unit-core-device android-screens
+    pf_tool ssh ios-unit-ui ios-screens ios-device android-unit-core-device android-screens ios-gate android-gate
+    # the phone gates make their seed here and take their Mac turns under a lock
+    pf_tool ffmpeg ios-gate android-gate
+    pf_tool exiftool ios-gate android-gate
+    pf_tool flock ios-gate android-gate ios-unit-ui ios-screens ios-device android-unit-core-device android-screens
     if pf_tier_selected_any acceptance-upgrade; then
         pf_tool gh acceptance-upgrade
         gh auth status --active > /dev/null 2>&1 || pf_fail "gh is not signed in (the 0.7.0 release is downloaded with it)"
@@ -120,9 +139,35 @@ pf_inputs() {
         while IFS= read -r need; do
             [[ $need == input:* ]] || continue
             name=${need#input:}
-            [[ -n $(input_value "$name") ]] || pf_fail "tier $tier needs input $name, which $INPUTS_FILE does not set"
+            if [[ -z $(input_value "$name") ]]; then
+                pf_fail "tier $tier needs input $name, which $INPUTS_FILE does not set"
+                continue
+            fi
+            # the pool loop above checked the paths of the unsectioned names
+            [[ $name != *.* ]] || pf_input_paths "$name" "${INPUT_RAW[$name]:-}"
+            pf_input_links "$tier" "$name" "${INPUT_VALUES[$name]}"
         done < <(tier_get "$tier" needs)
     done < <(tier_names)
+}
+
+# pf_input_links TIER NAME VALUE: no link at or under a folder the tier reads points at nothing. A folder's own name
+# says nothing about that: the parity weights were seven dangling links inside folders that existed.
+PF_LINK_WALK_S=300
+pf_input_links() {
+    local tier=$1 name=$2 value=$3 part link broken rc
+    [[ $value == /* ]] || return 0
+    local -a parts
+    IFS=: read -ra parts <<< "$value"
+    for part in "${parts[@]}"; do
+        [[ $part == /* && -d $part ]] || continue
+        # -L follows linked folders, so what is still a link (-type l) has no target; an unreadable folder or a link
+        # loop makes find exit 1 after it has listed the rest
+        broken=$(timeout "$PF_LINK_WALK_S" find -L "$part" -type l 2> /dev/null) && rc=0 || rc=$?
+        ((rc != 124)) || pf_fail "tier $tier: input $name ($part) could not be walked for broken links in ${PF_LINK_WALK_S} s"
+        while IFS= read -r link; do
+            [[ -z $link ]] || pf_fail "tier $tier reads input $name: broken link $link -> $(readlink "$link")"
+        done <<< "$broken"
+    done
 }
 
 # The engine build (round_build.sh) reads the source checkpoints from <cache>/pytorch_models.
@@ -171,7 +216,7 @@ pf_disk() {
 # Who holds a port: a container name from docker, else the ss line.
 pf_holder() {
     local port=$1 held
-    held=$(docker ps --format '{{.Names}} {{.Ports}}' 2> /dev/null | rg -F -- ":$port->" | head -1 | cut -d' ' -f1)
+    held=$(docker ps --format '{{.Names}} {{.Ports}}' 2> /dev/null | grep -F -- ":$port->" | head -1 | cut -d' ' -f1)
     [[ -n $held ]] || held=$(ss -ltnpH "sport = :$port" 2> /dev/null | head -1 | awk '{print $NF}')
     printf '%s' "${held:-an unknown process}"
 }
@@ -206,6 +251,23 @@ pf_pick_base() {
     return 1
 }
 
+# The port block of the saved 0.7.0 snapshot (its key holds it, v070_snapshot.sh), from the install's own record in
+# the snapshot; nothing without a snapshot, non-zero when one is there and its block cannot be read.
+pf_snapshot_base() {
+    local store snap port
+    store=$(input_value OP_R3_V070_SNAPSHOT)
+    [[ -n $store ]] || return 0
+    for snap in "$store"/*/complete; do
+        [[ -f $snap ]] || continue
+        snap=${snap%/complete}
+        port=$(tar -xOf "$snap/install.tar" ./.install/state.json 2> /dev/null \
+            | jq -r '.ports | split(",")[] | select(startswith("API_PORT=")) | ltrimstr("API_PORT=")' 2> /dev/null)
+        [[ $port =~ ^[0-9]+$ ]] || return 1
+        echo $((port - 3))
+        return 0
+    done
+}
+
 # The three install blocks and the port of the db-scale database are chosen here and kept in <out>/.bases (one line
 # each), so a resumed round (--phase 3) uses the same ones.
 pf_base_kept() { [[ -f $OUT/.bases ]] && grep -q "^$1=" "$OUT/.bases"; }
@@ -217,11 +279,23 @@ pf_install_bases() {
         source "$OUT/.bases"
         return 0
     fi
-    local inst v070 small
-    inst=$(pf_pick_base) || {
+    local inst v070 small saved='' port
+    # A saved 0.7.0 install is found by its key, which holds its port block: another block installs 0.7.0 again.
+    if pf_needed '^install:op-r3-v070$'; then
+        saved=$(pf_snapshot_base) || {
+            pf_fail "the port block of the saved 0.7.0 snapshot in OP_R3_V070_SNAPSHOT cannot be read"; return 0
+        }
+        if [[ -n $saved ]]; then
+            for port in $(seq "$saved" $((saved + 19))) $((saved + 584)); do
+                pf_port_free "$port" \
+                    || pf_fail "port $port is held by $(pf_holder "$port"): the saved 0.7.0 snapshot needs the block at $saved"
+            done
+        fi
+    fi
+    inst=$(pf_pick_base "$saved") || {
         pf_fail "no free block of 20 ports (and base+584) for the fresh install among 4700 4900 5100 5300 5500 5700"; return 0
     }
-    v070=$(pf_pick_base "$inst") || {
+    v070=${saved:-$(pf_pick_base "$inst")} && [[ -n $v070 ]] || {
         pf_fail "no free block of 20 ports for the 0.7.0 install"; return 0
     }
     small=$(pf_pick_base "$inst" "$v070") || {
@@ -253,7 +327,7 @@ pf_scale_port() {
 }
 
 pf_stack_ports() {
-    pf_needed '^harness:op-r3-live$' && pf_ports op-r3-live 14761 14763 14764 14765
+    pf_needed '^harness:op-r3-live$' && pf_ports op-r3-live 14725 14726 14761 14763 14764 14765
     pf_needed '^harness:op-r3-s3$' && pf_ports op-r3-s3 14771 14772 14774 14775
     pf_needed '^harness:op-r3-gpu$' && pf_ports op-r3-gpu 14781 14784 14785
     return 0
@@ -292,7 +366,7 @@ pf_link_shared() {
         'frontend/node_modules:fe-unit fe-e2e'
         'frontend/e2e/.venv:fe-e2e fe-live fe-live-writes fe-ui-acceptance'
         'docs-site/node_modules:release-checks'
-        'data/samples/coco_va:acceptance acceptance-upgrade example-wheel install-trt py-install-cli fe-live fe-live-writes fe-passkeys fe-ui-acceptance acceptance-small vram-budget-small fresh-card-24 upgrade-card-48 upgrade-card-12'
+        'data/samples/coco_va:acceptance acceptance-upgrade example-wheel install-trt py-install-cli fe-live fe-live-writes fe-passkeys fe-ui-acceptance acceptance-small vram-budget-small fresh-card-24 upgrade-card-48 upgrade-card-12 ios-gate android-gate'
         'test_images/coco:fe-live-writes'
     )
     # how the main checkout gets a folder that is not an install of its own
@@ -326,7 +400,7 @@ pf_scripts() {
     ) 2> /dev/null)
     while IFS= read -r path; do
         [[ -e $ROOT/$path ]] || pf_fail "the plan calls $path, which is not in the tree"
-    done < <(printf '%s\n' "$plan" | rg -o '(scripts|tools|phone|docker)/[A-Za-z0-9_./-]+\.(sh|py|toml)' | sort -u)
+    done < <(printf '%s\n' "$plan" | grep -oE '(scripts|tools|phone|docker)/[A-Za-z0-9_./-]+\.(sh|py|toml)' | sort -u)
 }
 
 # The nextest profiles the selected Rust tiers run exist, with a JUnit path and report-skipped = "all", and the cargo
@@ -368,8 +442,11 @@ pf_gpus() {
     )
 }
 
-# The MiB the installer's GPU plan asks for on a card of the round (engine and VLM): a card cell on a card where other
-# programs hold the rest is refused by the installer, hours into the round.
+# The MiB free a tier needs on its card, checked while the card can still be freed. A card cell asks what the
+# installer's GPU plan asks (engine and VLM) and is otherwise refused hours into the round. `small` is the free memory
+# from which the installer picks the small footprint (SMALL_MIN_FREE_MIB): the real-engine stack, the small installs
+# and the device tests load models on a card other programs may hold (503 model_memory_full), and the installer would
+# pick a smaller footprint than the tier is there to test.
 PF_ROOM_STANDARD=34304
 PF_ROOM_FULL=39424
 pf_card_room() {
@@ -380,6 +457,11 @@ pf_card_room() {
         tier_selected "$tier" || continue
         IFS=', ' read -r used total < <(nvidia-smi -i "$card" --query-gpu=memory.used,memory.total --format=csv,noheader,nounits 2> /dev/null)
         [[ $used =~ ^[0-9]+$ && $total =~ ^[0-9]+$ ]] || continue
+        if [[ $need == small ]]; then
+            # shellcheck source=../../lib/footprint.sh
+            source "${BASH_SOURCE[0]%/*}/../../lib/footprint.sh"
+            need=$SMALL_MIN_FREE_MIB
+        fi
         ((total - used >= need)) || {
             pf_fail "GPU $card has $((total - used)) MiB free and $tier needs $need: other programs hold $used MiB (free the card, or leave the tier out)"
             return 0
@@ -389,18 +471,46 @@ install-trt 2 $PF_ROOM_FULL
 upgrade-card-48 $UPGRADE_CARD $PF_ROOM_FULL
 fresh-card-24 2 $PF_ROOM_STANDARD
 acceptance-upgrade $UPGRADE_CARD $PF_ROOM_STANDARD
+py-gpu ${_GPU_STACK_CARD:-1} small
+rust-stack ${_GPU_STACK_CARD:-1} small
+vram-table ${_GPU_STACK_CARD:-1} small
+installs-small ${SMALL_GPU:-1} small
+acceptance-small ${SMALL_GPU:-1} small
+vram-budget-small ${SMALL_GPU:-1} small
+rust-gpu-device ${DEVICE_CARD:-2} small
+native-parity-real ${DEVICE_CARD:-2} small
 EOF
 }
 
+# pf_mac_has WHAT SCRIPT: the Mac answers SCRIPT with success (run by its login shell; the words are for the failure).
+pf_mac_has() {
+    ssh -o BatchMode=yes -o ConnectTimeout=15 "$MAC_HOST" "$2" > /dev/null 2>&1 || pf_fail "the Mac $MAC_HOST has no $1"
+}
+
 pf_mac() {
-    pf_tier_selected_any ios-unit-ui ios-screens ios-device android-unit-core-device android-screens || return 0
+    pf_tier_selected_any ios-unit-ui ios-screens ios-device android-unit-core-device android-screens ios-gate android-gate \
+        || return 0
     ssh -o BatchMode=yes -o ConnectTimeout=15 "$MAC_HOST" true > /dev/null 2>&1 || pf_fail "the Mac $MAC_HOST is not reachable over ssh"
+    # what the gates use there and no earlier tier proves (phone/ios/scripts/gate_e2e.sh, phone/android/scripts/gate_e2e.sh)
+    if tier_selected ios-gate; then
+        pf_mac_has 'xcodegen and iOS simulator runtime (ios-gate)' \
+            'PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; command -v xcodegen && xcrun simctl list runtimes | grep -q iOS'
+    fi
+    if tier_selected android-gate; then
+        pf_mac_has 'Android emulator and arm64 Android 16 system image (android-gate)' \
+            'sdk=${ANDROID_HOME:-$HOME/Android/Sdk}; test -x "$sdk/emulator/emulator" && test -x "$sdk/platform-tools/adb" && find "$sdk"/system-images/android-36* -maxdepth 2 -name arm64-v8a -path "*google*" | grep -q .'
+    fi
     if tier_selected ios-device; then
         [[ -n $DEVICE_UDID && -n $TEAM_ID ]] || pf_fail "tier ios-device needs --device-udid and --team"
     fi
 }
 
 pf_release() {
+    # the phone gates build the last release's apps from its tag
+    if pf_tier_selected_any ios-gate android-gate; then
+        git -C "$ROOT" rev-parse --verify --quiet 'v0.7.0^{commit}' > /dev/null \
+            || pf_fail "this checkout has no tag v0.7.0 (git fetch --tags; needed by ios-gate and android-gate)"
+    fi
     pf_tier_selected_any acceptance-upgrade || return 0
     command -v gh > /dev/null || return 0
     timeout 60 gh release view v0.7.0 > /dev/null 2>&1 || pf_fail "the release v0.7.0 cannot be read with gh"
@@ -428,14 +538,48 @@ pf_seed_faces() {
         || pf_fail "input OP_R3_SEED_FACES must name a folder holding a non-empty labels.jsonl (scripts/datasets/fetch_commons_faces.py); $INPUTS_FILE has ${dir:-nothing}"
 }
 
+# `--ui-judge` sends the contact sheets to a hosted model at the end of tier fe-ui-acceptance, an hour into the round:
+# its permission and its key file are asked for at the start.
+pf_ui_judge() {
+    [[ -n ${UI_JUDGE:-} ]] && tier_selected fe-ui-acceptance || return 0
+    [[ $(input_value OP_UI_ACCEPTANCE_PUBLIC_DATA) == 1 ]] \
+        || pf_fail "--ui-judge $UI_JUDGE: set OP_UI_ACCEPTANCE_PUBLIC_DATA=1 in $INPUTS_FILE (it says the photos the judge is sent are public)"
+    [[ -n $(input_value OP_UI_JUDGE_ENV_FILE) ]] \
+        || pf_fail "--ui-judge $UI_JUDGE: set OP_UI_JUDGE_ENV_FILE in $INPUTS_FILE to a file that holds ANTHROPIC_API_KEY"
+}
+
+# Tier transcript-real first talks to the person's own OpenTranscribe at the end of the fresh install's track, hours in:
+# its address, its token file (never read here), the DeepStream licence and the clips are asked for at the start. An
+# input that is not set at all is named by pf_inputs.
+pf_transcribe() {
+    tier_selected transcript-real || return 0
+    local url file licence set_v
+    url=$(input_value OP_R3_TRANSCRIBE_URL)
+    file=$(input_value OP_R3_TRANSCRIBE_TOKEN_FILE)
+    licence=$(input_value OP_R3_ACCEPT_DEEPSTREAM_LICENCE)
+    set_v=$(input_value OP_VIDEO_SET_V)
+    [[ -z $url ]] || curl -fsS -o /dev/null --max-time 20 "${url%/}/health/ready" 2> /dev/null \
+        || pf_fail "OP_R3_TRANSCRIBE_URL: ${url%/}/health/ready does not answer with 200"
+    [[ -z $file ]] || [[ -f $file && -r $file && -s $file ]] \
+        || pf_fail "OP_R3_TRANSCRIBE_TOKEN_FILE ($file) is not a readable, non-empty file"
+    [[ -z $licence || $licence == 1 ]] \
+        || pf_fail "tier transcript-real builds the video engine from NVIDIA's DeepStream container: set OP_R3_ACCEPT_DEEPSTREAM_LICENCE=1 in $INPUTS_FILE to accept its licence, or leave the tier out"
+    [[ -z $set_v || -d $set_v/derived/speech ]] \
+        || pf_fail "OP_VIDEO_SET_V ($set_v) has no derived/speech clips (scripts/datasets/video_set_v.py --fetch, then --derive)"
+    command -v ffmpeg > /dev/null || pf_fail "tier transcript-real needs ffmpeg (it makes the silent clip)"
+}
+
 # The whole preflight; exit 3 when anything failed.
 preflight() {
     PREFLIGHT_FAILS=0
+    pf_load
     pf_tools
     pf_inputs
+    pf_ui_judge
     pf_engine_cache
     pf_phone_refs
     pf_wheel_inputs
+    pf_transcribe
     pf_disk
     pf_secrets_dir
     pf_link_shared

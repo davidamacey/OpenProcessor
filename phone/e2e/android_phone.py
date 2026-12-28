@@ -31,8 +31,11 @@ class NotOnScreenError(RuntimeError):
 
 
 class Phone:
-    def __init__(self, serial, shots):
+    def __init__(self, serial, shots, reverse=()):
         self.serial = serial
+        # ports of this computer that the emulator reaches as its own localhost (adb reverse): how it reaches a
+        # server given to it as https://localhost:PORT
+        self.reverse = tuple(reverse)
         self.shots = Path(shots)
         self.shots.mkdir(parents=True, exist_ok=True)
 
@@ -47,6 +50,10 @@ class Phone:
 
     def shell(self, command, check=True, timeout=CALL_S):
         return self.adb('shell', command, check=check, timeout=timeout)
+
+    def connect(self):
+        for port in self.reverse:
+            self.adb('reverse', f'tcp:{port}', f'tcp:{port}')
 
     # --- the screen
 
@@ -183,6 +190,7 @@ class Phone:
         """Sets the emulator's clock to this computer's time and some hours more."""
         self.adb('root', check=False)
         self.adb('wait-for-device')
+        self.connect()  # a restarted adbd forgets the reversed ports
         self.shell('settings put global auto_time 0')
         self.shell(f'date -u @{int(time.time()) + hours * 3600}')
         time.sleep(2)
@@ -243,4 +251,9 @@ class Phone:
     def network(self, on):
         word = 'enable' if on else 'disable'
         self.shell(f'svc wifi {word}; svc data {word}')
+        # a reversed port needs no network: without this the server stays in reach of a phone that is offline
+        if on:
+            self.connect()
+        elif self.reverse:
+            self.adb('reverse', '--remove-all')
         time.sleep(3)

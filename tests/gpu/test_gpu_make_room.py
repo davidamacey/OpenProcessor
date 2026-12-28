@@ -153,6 +153,8 @@ async def _make_room_on_a_full_card() -> None:
                 await control.load(name)
 
 
+# it loads every model of the stack: 330 to 375 s on the round host, near the tier's 400
+@pytest.mark.timeout(1200)
 def test_a_full_card_makes_room_by_unloading_one_idle_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

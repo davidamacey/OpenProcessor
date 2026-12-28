@@ -26,7 +26,8 @@ declare -A TRACK_CORES=(
 )
 # What a node (a build item of BUILD_ITEMS or a track) waits for before it starts: something it reads, a core set or a
 # card it takes over. Cards: GPU 1 engines-1, stack-gpu, inst-small, inst-v070-card12; GPU 2 engines-0 and gpu0
-# (round.sh, OP_ROUND_DEVICE_CARD), then fresh-setup, inst-fresh, then v070-setup, inst-v070 (OP_ROUND_UPGRADE_CARD). A
+# (round.sh, OP_ROUND_DEVICE_CARD), then fresh-setup, inst-fresh, then v070-setup, inst-v070 (OP_ROUND_UPGRADE_CARD) and
+# inst-v070-card12 again, whose VLM and trainer stay on that card. A
 # node with no entry waits for nothing; one that is not part of a run passes its waits on to the nodes behind it
 # (round.sh, the scheduler). `bundle` is the release bundle the installers read; `fresh-setup` is the fresh install and
 # its key, which the 0.7.0 track's key-set check reads; `v070-setup` is the 0.7.0 install and its key, before anything of
@@ -706,20 +707,25 @@ kill_tracks() {
 # owner's data folder never reaches a tier that did not ask for it).
 load_inputs() {
     [[ -f $INPUTS_FILE ]] || return 0
-    local line name value
+    local line name value section=''
     while IFS= read -r line; do
-        [[ $line == \[* ]] && break
+        # a value under a [section] header belongs to that section's reader (scripts/native_parity/run_real.py): kept
+        # as `section.NAME`, for `input:section.NAME` needs, and never in the pool a tier is given
+        if [[ $line =~ ^\[([a-z0-9_]+)\][[:space:]]*$ ]]; then
+            section=${BASH_REMATCH[1]}.
+            continue
+        fi
         line=${line#export }
         [[ -z $line || $line == \#* || $line != *=* ]] && continue
         name=${line%%=*}
         value=${line#*=}
         [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -n $value ]] || continue
         # the preflight checks the paths the file names, not the ones the shell's own variables add (a stale host loader path)
-        INPUT_RAW[$name]=$value
+        INPUT_RAW[$section$name]=$value
         value=$(expand_value "$value")
         [[ -n $value ]] || continue
-        INPUT_VALUES[$name]=$value
-        INPUT_NAMES+=("$name")
+        INPUT_VALUES[$section$name]=$value
+        [[ -n $section ]] || INPUT_NAMES+=("$name")
     done < "$INPUTS_FILE"
 }
 
@@ -738,8 +744,9 @@ tier_input_names() {
     for name in "${INPUT_NAMES[@]}"; do
         grep -qx -- "$name" <<< "$scoped" || printf '%s\n' "$name"
     done
+    # a `section.NAME` input is read from the file by the tier's own script, not exported
     tier_get "$tier" needs | sed -n 's/^input://p' | while IFS= read -r name; do
-        [[ -n $(input_value "$name") ]] && printf '%s\n' "$name"
+        [[ $name != *.* && -n $(input_value "$name") ]] && printf '%s\n' "$name"
     done
 }
 

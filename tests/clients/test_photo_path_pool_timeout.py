@@ -35,8 +35,9 @@ async def test_a_full_pool_is_a_photo_path_error_within_the_pool_timeout(
         await asyncio.sleep(0.2)  # the first call has its connection and waits for the answer
         started = time.monotonic()
         with pytest.raises(photo_path_errors.PhotoPathUnavailableError) as caught:
-            await asyncio.wait_for(client.fingerprint(['store/b']), timeout=5)
-        assert time.monotonic() - started < 2
+            await asyncio.wait_for(client.fingerprint(['store/b']), timeout=30)
+        # far below the 120 s read timeout a full pool would otherwise hold the call for
+        assert time.monotonic() - started < 10
         assert 'PoolTimeout' in str(caught.value)
     finally:
         holder.cancel()

@@ -612,7 +612,8 @@ and recomputes each repaired project. There is nothing for you to run. `db-migra
 minutes at most. The background scheduler then reads what is left, reads them a second time one hour later (a 0.7.0
 process still running could rename a class after the first reading) and queues each recompute. A recompute run by a
 0.7.0 worker that was still up does not count: it is queued again in a later hour. An error is logged and does not
-stop the upgrade. `tests/db/test_class_rename_repair.py` (pending the wave run).
+stop the upgrade. `tests/db/test_class_rename_repair.py` (pending the wave run). The release round's upgrade renames a
+class on 0.7.0 and checks it after the upgrade (`upgrade_seed`, `upgrade_carry`).
 
 | Your case | After the upgrade |
 |---|---|

@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 
 from harness.constants import ACTION_TIMEOUT_MS
+from playwright.sync_api import expect
 
 
 CLASSES = [
@@ -89,8 +90,8 @@ def test_classes_flagged_terms_are_listed_with_no_create_action(stub, page, app_
     section.locator('summary').click()
 
     # top_terms: one actionable row with "Create class & assign".
-    assert page.get_by_text('classic_car').count() >= 1
-    assert page.get_by_text('Create class & assign').count() == 1
+    expect(page.get_by_text('classic_car')).not_to_have_count(0, timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_text('Create class & assign')).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
 
     # Visual audit 2026-09-24 L2: flagged terms share the one list (sorted
     # by count) instead of a collapsed, action-less <details>; each shows

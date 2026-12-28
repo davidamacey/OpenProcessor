@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.stub import resource_link
+from playwright.sync_api import expect
 
 
 DS_CURRENT = 'export:20260924T233203Z'
@@ -526,6 +527,6 @@ def test_dashboard_links_are_only_the_served_entries(stub, page, app_url):
     row.wait_for(timeout=ACTION_TIMEOUT_MS)
     row.get_by_test_id('dashboards-trigger').click()
     links = row.get_by_test_id('resource-link')
-    assert links.count() == 1
+    expect(links).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
     assert links.get_attribute('href') == 'https://grafana.example/d/abc'
     assert row.get_by_test_id('resource-muted').inner_text().strip() == 'Prometheus: not configured'

@@ -218,9 +218,13 @@ def test_uninstall_targets_the_installs_own_project(shimmed: Shimmed, restore: R
 def test_uninstall_hands_the_model_cache_back_to_the_installing_user(
     shimmed: Shimmed, restore: Restore
 ) -> None:
-    """The `vlm` service writes its hub cache as root: without this a later delete needs sudo."""
+    """The `vlm` service writes its hub cache as root: without this a later delete needs sudo. The user here is
+    neither the image's uid 1000 nor whoever runs the tests, so a constant would not pass."""
     restore('installed', shimmed)
     reset_mutations(shimmed)
+    (shimmed.bin / 'id').write_text(
+        '#!/bin/bash\ncase "$*" in -u) echo 4321 ;; -g) echo 4322 ;; *) exec /usr/bin/id "$@" ;; esac\n'
+    )
     cache = shimmed.root / 'inst' / 'cache'
     (cache / 'vllm').mkdir(parents=True, exist_ok=True)
     result = shimmed.run(
@@ -230,7 +234,7 @@ def test_uninstall_hands_the_model_cache_back_to_the_installing_user(
     calls = shimmed.mutating_docker_calls()
     (handback,) = [ln for ln in calls if '--entrypoint chown' in ln]
     assert handback.startswith(f'docker run --rm --user 0 -v {cache}:/d ')
-    assert f' -R {os.getuid()}:{os.getgid()} ' in handback
+    assert ' -R 4321:4322 ' in handback
     assert '/d/vllm' in handback
     down = next(i for i, ln in enumerate(calls) if ' down ' in ln)
     assert down < calls.index(handback)

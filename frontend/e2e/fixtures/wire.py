@@ -178,6 +178,7 @@ _EXPLICIT: dict[str, Any] = {
     'label_source': 'human_review',
     'label_validated': True,
     'class_validated': True,
+    'class_unresolved': False,
     'class_detector': 'model',
     'class_detector_version': '6.2.1',
     'class_labeled_at': '2026-01-02T03:04:05Z',

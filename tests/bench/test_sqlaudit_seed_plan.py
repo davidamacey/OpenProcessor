@@ -22,6 +22,9 @@ from scripts.bench.sqlaudit import (
 from scripts.validation import ch2_seed_rows as ch2
 
 
+SMALL_P2_PHOTOS = 40_000
+
+
 def test_a_photo_holds_one_to_six_items_with_a_mean_near_two_and_a_half() -> None:
     counts = [plan.items_on_photo(p) for p in range(100_000)]
     assert set(counts) == {1, 2, 3, 4, 5, 6}
@@ -397,8 +400,12 @@ def test_a_class_scheme_names_the_detector_class_and_the_class_a_person_gives() 
 
 
 def test_a_p2_sized_seed_needs_twice_its_estimate_free_even_when_it_fits_once(
-    tmp_path: Any,
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    need = size_check.estimate_for(plan.plan_for_photos(plan.P2_PHOTOS))
+    # the rule is the same at any size: a small P2, its plan built once, in place of two 4,000,000-photo plans
+    small = plan.plan_for_photos(SMALL_P2_PHOTOS)
+    monkeypatch.setattr(plan, 'P2_PHOTOS', SMALL_P2_PHOTOS)
+    monkeypatch.setattr(plan, 'plan_for_photos', lambda _photos: small)
+    need = size_check.estimate_for(small)
     with pytest.raises(size_check.StopRuleError, match='twice'):
-        seed_project.seed('bench-p2', plan.P2_PHOTOS, tmp_path, 1024, [], int(need * 1.5))
+        seed_project.seed('bench-p2', SMALL_P2_PHOTOS, tmp_path, 1024, [], int(need * 1.5))

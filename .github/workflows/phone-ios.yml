@@ -34,9 +34,12 @@ concurrency:
 jobs:
   test:
     name: iOS app (lint, unit tests, stub-mode UI tests)
-    # macos-26 carries Xcode 26 and the iPhone 17 simulator the scripts use; the app targets iOS 18.
-    # https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md
-    runs-on: macos-26
+    # The app reads PHAssetResource.dataSize, which is in the SDK of Xcode 27; it targets iOS 18. Xcode 27.2 (not the image's
+    # default, 27.1) is the one the build Mac has, and its iOS 27.2 runtime has the iPhone 17 simulator the scripts use.
+    # https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md
+    runs-on: xcode-27
+    env: &xcode
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
@@ -82,7 +85,8 @@ jobs:
 
   screens:
     name: iOS app (every screen in every state)
-    runs-on: macos-26
+    runs-on: xcode-27
+    env: *xcode
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7

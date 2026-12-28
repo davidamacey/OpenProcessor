@@ -6,7 +6,7 @@
 #                         [--set NAME] [--scan always] [--true-fresh] [--snapshot-from DIR]
 #                         [--resume-green] [--no-reuse] [--keep NAME] [--final]
 #                         [--mac-host HOST] [--device-udid UDID --team ID] [--ui-stage prepare|apply] [--ui-judge anthropic]
-#                         [--preflight] [--dry-run] [--help]
+#                         [--loaded-host] [--preflight] [--dry-run] [--help]
 #
 #   --out DIR         the round's folder (default artifacts_local/rounds/<utc>/): <tier>.xml (JUnit), <tier>.log (its
 #                     steps; the exit code on the last line), build-*.log and stack-*.log, status.tsv, head.txt,
@@ -54,6 +54,8 @@
 #                     wrote the verdicts) clicks them and trains; neither: prepare, and the tier stays NOT RUN
 #   --ui-judge anthropic  a hosted model writes the verdicts (scripts/research/judge_ui_sheets.py), so prepare, judge and apply run in
 #                     one go. Public photos only: the inputs file must say OP_UI_ACCEPTANCE_PUBLIC_DATA=1
+#   --loaded-host     go on although the 1-minute load is above the core count (the preflight refuses the round then:
+#                     tests with time limits fail on a loaded host)
 #   --preflight       only the preflight (about a minute: tools, inputs, disk, free ports, linked environments, nextest
 #                     profiles, scripts the plan calls, GPUs, the Mac); exit 3 when anything is wrong. A real round runs it first.
 #   --dry-run         print every command, run nothing and touch nothing; a command line that appears twice is an error
@@ -120,6 +122,7 @@ RESUME_GREEN=0
 REUSE=1
 KEEP=()
 FINAL=0
+LOADED_HOST=0
 FULL_ROUND='# full round' # the first line of the tier list of a round that ran every tier
 
 usage() { sed -n '3,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; }
@@ -192,6 +195,9 @@ while [[ $# -gt 0 ]]; do
             }
             UI_JUDGE=$2; shift 2
             ;;
+        --loaded-host)
+            LOADED_HOST=1; shift
+            ;;
         --preflight)
             PREFLIGHT_ONLY=1; shift
             ;;
@@ -259,6 +265,8 @@ source "$LIB/round_stacks.sh"
 source "$LIB/round_mac.sh"
 # shellcheck source=lib/round_install.sh
 source "$LIB/round_install.sh"
+# shellcheck source=lib/round_transcript.sh
+source "$LIB/round_transcript.sh"
 # shellcheck source=lib/round_preflight.sh
 source "$LIB/round_preflight.sh"
 # shellcheck source=lib/round_cleanup.sh
