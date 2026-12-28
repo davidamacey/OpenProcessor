@@ -170,6 +170,7 @@ for model in "${task_models[@]}"; do
     }
 done
 "${up[@]}" || fail "the engine did not start"
+export_python_sign_in
 
 "${helper[@]}" calls --url "$url" "${named[@]}" --out "$out/warm.jsonl" --once \
     || fail "a tensor model cannot be served: ${task_models[*]} (see the lines above)"
@@ -191,7 +192,8 @@ for _ in $(seq 1 600); do
 done
 all_called || fail "the tensor calls did not start: ${task_models[*]}"
 
-timeout --foreground 600 "$loadgen" "${load[@]}" > "$out/load.log" 2>&1 || fail "the load client exited $?: $out/load.log"
+sign_flags "$loadgen" engine
+timeout --foreground 600 "$loadgen" "${load[@]}" "${sign[@]}" > "$out/load.log" 2>&1 || fail "the load client exited $?: $out/load.log"
 sleep "${BENCH_TICK_S:-3}"
 snapshot "$out/metrics.txt"
 : > "$out/stop"
