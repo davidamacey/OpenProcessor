@@ -81,8 +81,15 @@ persistence:
 # Passwords. By default the chart makes them once (kept across upgrades through `lookup`).
 # For GitOps (Argo CD, `helm template`) create the Secret yourself and name it here: keys
 # super_password, owner_password, app_password, vector_password, valkey_password, library_token_key.
+#
+# Who may call the frame engine is a second Secret, <full name>-engine-clients. The chart makes and keeps it
+# even when existingSecret is set, since your Secret has no such keys. A GitOps tool renders without a cluster,
+# so `lookup` finds nothing and each render would make a new secret: create that Secret too and name it in
+# engineClientsSecret. Its keys: openprocessor (the product's secret, 32 characters or more) and clients.toml
+# (deploy/helm/README.md shows it).
 secrets:
   existingSecret: ""
+  engineClientsSecret: ""
 
 postgresql:
   # internal: a StatefulSet of our vchord image. external: a database you run (CloudNativePG on our

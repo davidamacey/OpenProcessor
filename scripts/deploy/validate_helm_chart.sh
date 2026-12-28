@@ -46,7 +46,7 @@ helm lint --strict "$chart"
 # The default values, then the optional parts switched on, so no template branch goes unchecked.
 for sets in "" "ingress.enabled=true,ingress.host=photos.example.test,ingress.tlsSecretName=tls" \
     "workers.cluster.enabled=true,workers.autolabel.enabled=true,workers.assist_loop.enabled=true,workers.gpu_probe.enabled=true,workers.media_render.enabled=true" \
-    "postgresql.mode=external,postgresql.external.host=pg.internal,valkey.mode=external,valkey.external.host=cache.internal,valkey.external.tls=true,secrets.existingSecret=mine" \
+    "postgresql.mode=external,postgresql.external.host=pg.internal,valkey.mode=external,valkey.external.host=cache.internal,valkey.external.tls=true,secrets.existingSecret=mine,secrets.engineClientsSecret=own" \
     "keda.enabled=false,apiPy.autoscaling.enabled=false,persistence.source.create=true"; do
     args=(--namespace ops)
     [[ -z "$sets" ]] || args+=(--set "$sets")

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import re
+import tomllib
 from typing import Any
 
 import pytest
@@ -37,6 +38,15 @@ NOT_IN_CHART = {
     TaskQueues.ARBITER: 'overlay-only queue (the GPU arbiter mounts the Docker socket)',
 }
 FULLNAME = 'op-openprocessor'
+CLIENTS_SECRET = f'{FULLNAME}-engine-clients'
+# The optional workers that run another image, switched on so no pod goes unchecked.
+EVERY_POD = ('workers.gpu_probe.enabled=true', 'workers.media_render.enabled=true')
+# Who holds the engine's clients: the chart, also beside the user's passwords, or a Secret the user names.
+CLIENTS_CASES = [
+    ((), CLIENTS_SECRET),
+    (('secrets.existingSecret=mine',), CLIENTS_SECRET),
+    (('secrets.engineClientsSecret=own',), 'own'),
+]
 
 
 def _values() -> dict[str, Any]:
@@ -303,7 +313,8 @@ def test_passwords_come_from_one_secret_and_existing_secret_wins() -> None:
     for key, value in named(docs, 'Secret', f'{FULLNAME}-secrets')['data'].items():
         assert base64.b64decode(value).decode().strip() not in others, f'{key} sits in a manifest'
     external = render('secrets.existingSecret=mine')
-    assert not of_kind(external, 'Secret')
+    # The engine's clients are a Secret of their own: the user's has no such keys (tests below).
+    assert [s['metadata']['name'] for s in of_kind(external, 'Secret')] == [CLIENTS_SECRET]
     pg = pod_spec(named(external, 'StatefulSet', f'{FULLNAME}-postgres'))
     assert pg['volumes'][0]['secret']['secretName'] == 'mine'
 
@@ -326,3 +337,125 @@ def test_a_disabled_kind_renders_nothing() -> None:
     docs = render('workers.media_analyse.enabled=false')
     names = {d['metadata']['name'] for d in docs}
     assert f'{FULLNAME}-worker-media-analyse' not in names
+
+
+def _env(spec: dict[str, Any]) -> dict[str, str]:
+    env: list[dict[str, str]] = spec['containers'][0].get('env', [])
+    names = [e['name'] for e in env]
+    assert len(names) == len(set(names)), 'a variable is set twice'
+    return {e['name']: e.get('value', '') for e in env}
+
+
+def _workloads(docs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    pods = [d for d in docs if d['kind'] in ('Deployment', 'StatefulSet', 'Job')]
+    return {d['metadata']['name'].removeprefix(f'{FULLNAME}-'): pod_spec(d) for d in pods}
+
+
+def _mounts_of(spec: dict[str, Any], secret: str) -> list[tuple[str, dict[str, Any]]]:
+    """(mount path, volume source) for every mount of the Secret `secret` in the pod."""
+    volumes = {
+        v['name']: v['secret']
+        for v in spec['volumes']
+        if v.get('secret', {}).get('secretName') == secret
+    }
+    containers = spec['containers'] + spec.get('initContainers', [])
+    return [
+        (m['mountPath'], volumes[m['name']])
+        for c in containers
+        for m in c.get('volumeMounts', [])
+        if m['name'] in volumes
+    ]
+
+
+@pytest.mark.parametrize(('sets', 'secret'), CLIENTS_CASES)
+def test_every_caller_of_the_engine_signs_in_with_the_products_secret(
+    sets: tuple[str, ...], secret: str
+) -> None:
+    workloads = _workloads(render(*EVERY_POD, *sets))
+    callers = {name for name, spec in workloads.items() if 'OP_FRAME_ENGINE_URL' in _env(spec)}
+    assert callers == {n for n in workloads if n.startswith('worker-')} | {'api-py', 'beat'}
+    for name in callers:
+        env = _env(workloads[name])
+        ((path, volume),) = _mounts_of(workloads[name], secret)
+        # One key only: a caller never sees the clients file or another client's secret.
+        assert volume['items'] == [{'key': 'openprocessor', 'path': 'openprocessor'}], name
+        assert 'optional' not in volume, name
+        assert env['OP_FRAME_ENGINE_CLIENT_SECRET_FILE'] == f'{path}/openprocessor', name
+        assert env['OP_FRAME_ENGINE_CLIENT'] == 'openprocessor', name
+        wanted = 'interactive' if name == 'api-py' else 'bulk'
+        assert env['OP_FRAME_ENGINE_QUEUE_CLASS'] == wanted, name
+
+
+@pytest.mark.parametrize(('sets', 'secret'), CLIENTS_CASES)
+def test_the_engine_reads_the_clients_file_and_no_other_pod_does(
+    sets: tuple[str, ...], secret: str
+) -> None:
+    workloads = _workloads(render(*EVERY_POD, *sets))
+    engine = workloads.pop('frame-engine')
+    ((path, volume),) = _mounts_of(engine, secret)
+    # The whole Secret, so a client the owner adds needs no new template.
+    assert 'items' not in volume
+    assert 'optional' not in volume
+    assert _env(engine)['OP_FRAME_ENGINE_CLIENTS_FILE'] == f'{path}/clients.toml'
+    for name, spec in workloads.items():
+        for _, other in _mounts_of(spec, secret):
+            keys = [i['key'] for i in other.get('items', [])]
+            assert keys, name
+            assert 'clients.toml' not in keys, name
+
+
+def test_the_migration_hook_needs_nothing_the_upgrade_has_not_made_yet() -> None:
+    """A `pre-upgrade` hook runs before the release's new objects exist: mounting the clients Secret
+    would hold the Job, and the upgrade of an older release, until it times out.
+
+    Docs: https://helm.sh/docs/topics/charts_hooks/ ("The available hooks").
+    """
+    spec = _workloads(render())['db-migrate']
+    assert not _mounts_of(spec, CLIENTS_SECRET)
+    assert not [n for n in _env(spec) if n.startswith('OP_FRAME_ENGINE_')]
+
+
+@pytest.mark.parametrize('sets', [(), ('secrets.existingSecret=mine',)])
+def test_a_release_gets_a_clients_file_and_a_secret_of_its_own(sets: tuple[str, ...]) -> None:
+    docs = render(*sets)
+    made = named(docs, 'Secret', CLIENTS_SECRET)
+    assert made['metadata']['annotations']['helm.sh/resource-policy'] == 'keep'
+    data = {k: base64.b64decode(v).decode() for k, v in made['data'].items()}
+    assert set(data) == {'clients.toml', 'openprocessor'}
+    assert len(data['openprocessor']) >= 32
+    ((path, _),) = _mounts_of(_workloads(docs)['frame-engine'], CLIENTS_SECRET)
+    assert tomllib.loads(data['clients.toml']) == {
+        'client': [
+            {
+                'name': 'openprocessor',
+                'secret_file': f'{path}/openprocessor',
+                'max_class': 'live',
+                'max_in_flight': 512,
+                'mounts': ['landing', 'source', 'projects'],
+                'operator': True,
+            }
+        ]
+    }
+    others = yaml.safe_dump([d for d in docs if d['kind'] != 'Secret'])
+    assert data['openprocessor'] not in others
+
+
+def test_an_upgrade_keeps_what_the_cluster_holds() -> None:
+    """`helm template` answers `lookup` with nothing, so this reads the template: each key must take the
+    stored value first (`op.keep`). The upgrade itself needs a cluster and is not proven here.
+
+    Docs: https://helm.sh/docs/chart_template_guide/functions_and_pipelines/#using-the-lookup-function
+    """
+    text = (CHART / 'templates' / 'engine-clients.yaml').read_text(encoding='utf-8')
+    assert 'lookup "v1" "Secret" .Release.Namespace $name' in text
+    data = text.split('\ndata:\n', 1)[1]
+    kept = re.findall(
+        r'^  (\S+): \{\{ include "op\.keep" \(dict "old" \$old "key" "([^"]+)"', data, re.M
+    )
+    assert kept == [('openprocessor', 'openprocessor'), ('clients.toml', 'clients.toml')]
+
+
+def test_a_named_clients_secret_is_the_owners_and_none_is_made() -> None:
+    docs = render('secrets.engineClientsSecret=own')
+    # Not under the default name, and above all not under theirs: that would overwrite it.
+    assert [s['metadata']['name'] for s in of_kind(docs, 'Secret')] == [f'{FULLNAME}-secrets']

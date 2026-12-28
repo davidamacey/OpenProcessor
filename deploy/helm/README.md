@@ -42,6 +42,20 @@ Scale-down rules (the plan's lane 15): the Redis list length counts only waiting
 
 By default the chart makes the passwords once and keeps them across upgrades (`lookup`; the Secret carries `helm.sh/resource-policy: keep`). For GitOps (`helm template`, Argo CD) create the Secret yourself and set `secrets.existingSecret`: keys `super_password`, `owner_password`, `app_password`, `vector_password`, `valkey_password`, `valkey.conf` (`requirepass <valkey_password>`) and `library_token_key` (a Fernet key). KEDA reads the Valkey password from that Secret through a `TriggerAuthentication` (`secretTargetRef`), as the [Redis Lists scaler docs](https://keda.sh/docs/2.21/scalers/redis-lists/) show.
 
+Who may call the frame engine is a second Secret, `<full name>-engine-clients`, which the chart makes and keeps the same way, **also when `secrets.existingSecret` is set**. For GitOps create it as well and name it in `secrets.engineClientsSecret`, with two keys. `openprocessor` is the product's secret, at least 32 bytes. `clients.toml` names each client:
+
+```toml
+[[client]]
+name = "openprocessor"
+secret_file = "/run/secrets/op_engine/openprocessor"
+max_class = "live"
+max_in_flight = 512
+mounts = ["landing", "source", "projects"]
+operator = true
+```
+
+The engine mounts every key of that Secret at `/run/secrets/op_engine`; each Python pod gets the `openprocessor` key only.
+
 ## Not proven yet
 
 - Scale-up on queue length, scale-down after drain and no kill of a running long task (the `kind` wave run).

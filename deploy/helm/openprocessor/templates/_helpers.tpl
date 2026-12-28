@@ -38,6 +38,37 @@ imagePullSecrets:
 {{- default (printf "%s-secrets" (include "op.fullname" .)) .Values.secrets.existingSecret -}}
 {{- end -}}
 
+{{- define "op.engineClientsSecretName" -}}
+{{- default (printf "%s-engine-clients" (include "op.fullname" .)) .Values.secrets.engineClientsSecret -}}
+{{- end -}}
+
+{{/* The clients file the chart writes: the product alone, as an operator. */}}
+{{- define "op.engineClientsToml" -}}
+[[client]]
+name = "openprocessor"
+secret_file = "/run/secrets/op_engine/openprocessor"
+max_class = "live"
+max_in_flight = 512
+mounts = ["landing", "source", "projects"]
+operator = true
+{{ end -}}
+
+{{/*
+The engine's address and the product's sign-in, for the pods that call it: dict "root" $ "class" "bulk".
+Not part of op.commonEnv: db-migrate never calls the engine, and as a pre-upgrade hook it runs before an
+upgrade has made the clients Secret.
+*/}}
+{{- define "op.engineEnv" -}}
+- name: OP_FRAME_ENGINE_URL
+  value: {{ include "op.fullname" .root }}-frame-engine:8001
+- name: OP_FRAME_ENGINE_CLIENT
+  value: openprocessor
+- name: OP_FRAME_ENGINE_CLIENT_SECRET_FILE
+  value: /run/secrets/op_engine/openprocessor
+- name: OP_FRAME_ENGINE_QUEUE_CLASS
+  value: {{ .class }}
+{{- end -}}
+
 {{- define "op.valkeyHost" -}}
 {{- if eq .Values.valkey.mode "external" -}}{{ .Values.valkey.external.host }}{{- else -}}{{ include "op.fullname" . }}-valkey{{- end -}}
 {{- end -}}
@@ -120,8 +151,6 @@ capabilities:
   value: {{ include "op.queueUrl" . | quote }}
 - name: OP_QUEUE_PASSWORD_FILE
   value: /run/secrets/op_valkey/password
-- name: OP_FRAME_ENGINE_URL
-  value: {{ include "op.fullname" . }}-frame-engine:8001
 - name: OP_SOURCE_ROOT
   value: /data/source
 - name: PROMETHEUS_MULTIPROC_DIR
@@ -143,7 +172,7 @@ capabilities:
 {{- if .Values.apiPy.autoscaling.enabled -}}{{ .Values.apiPy.autoscaling.maxReplicas }}{{- else -}}{{ .Values.apiPy.replicas }}{{- end -}}
 {{- end -}}
 
-{{/* Volumes and mounts every Python pod uses. */}}
+{{/* Volumes and mounts every Python pod uses. Of the engine's clients Secret a caller gets its own key only. */}}
 {{- define "op.commonVolumes" -}}
 - name: secrets-pg
   secret:
@@ -164,6 +193,12 @@ capabilities:
     defaultMode: 0440
     items:
       - {key: library_token_key, path: token_key}
+- name: secrets-engine
+  secret:
+    secretName: {{ include "op.engineClientsSecretName" . }}
+    defaultMode: 0440
+    items:
+      - {key: openprocessor, path: openprocessor}
 - name: secrets-s3
   secret:
     secretName: {{ default (printf "%s-s3" (include "op.fullname" .)) .Values.storage.s3.existingSecret }}
@@ -196,6 +231,7 @@ capabilities:
 - {name: secrets-valkey, mountPath: /run/secrets/op_valkey, readOnly: true}
 - {name: secrets-library, mountPath: /run/secrets/op_library, readOnly: true}
 - {name: secrets-s3, mountPath: /run/secrets/op_s3, readOnly: true}
+- {name: secrets-engine, mountPath: /run/secrets/op_engine, readOnly: true}
 - {name: state, mountPath: /var/lib/openprocessor}
 - {name: store, mountPath: /data/store}
 - {name: source, mountPath: /data/source, readOnly: true}
