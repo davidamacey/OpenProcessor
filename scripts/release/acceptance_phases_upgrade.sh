@@ -173,13 +173,22 @@ upgrade_assert_old_install() {
     expect 200
 }
 
-# upgrade_search_top API [curl args]: the first five image ids of a library search, comma separated.
+# upgrade_search_top API LIMIT [curl args]: the first LIMIT image ids of a library search, comma separated.
 upgrade_search_top() {
-    local api_base="$1"
-    shift
-    api GET "${api_base}/library/search" -G --data-urlencode limit=5 "$@"
+    local api_base="$1" limit="$2"
+    shift 2
+    api GET "${api_base}/library/search" -G --data-urlencode "limit=${limit}" "$@"
     expect 200
-    jqb '[.photos[:5][].image_id] | join(",")'
+    jqb "[.photos[:${limit}][].image_id] | join(\",\")"
+}
+
+# upgrade_search_lost WANTED GOT: the ids of the list WANTED that the list GOT does not hold (comma separated).
+upgrade_search_lost() {
+    local id lost=""
+    for id in ${1//,/ }; do
+        [[ ",$2," == *",${id},"* ]] || lost+="${lost:+,}${id}"
+    done
+    printf '%s' "$lost"
 }
 
 # upgrade_library_top API: the first five image ids of the library's timeline (the first month that holds photos, the
@@ -238,8 +247,8 @@ upgrade_seed_searches() {
     local lib_api="$1" text image example
     example="$(upgrade_library_top "$lib_api" | cut -d, -f1)"
     [[ -n "$example" ]] || fail "the old install's library timeline lists no photo: nothing to compare after the upgrade"
-    text="$(upgrade_search_top "$lib_api" --data-urlencode "q=a person walking")"
-    image="$(upgrade_search_top "$lib_api" --data-urlencode "example_image_id=${example}")"
+    text="$(upgrade_search_top "$lib_api" 5 --data-urlencode "q=a person walking")"
+    image="$(upgrade_search_top "$lib_api" 5 --data-urlencode "example_image_id=${example}")"
     [[ -n "$text" && -n "$image" ]] || fail "the old install's text search found '${text}' and its image search '${image}': both must find photos"
     st_set upgrade_example "$example"
     st_set upgrade_text_top "$text"
@@ -567,13 +576,17 @@ carry_plate() {
     ev "plate: models status shows plate_detector, the detector is copied and the old copy stays, photos waiting for plate reading unchanged (${before})"
 }
 
+# Stored vectors are kept, but another engine embeds the query, so near ties may swap: each of the old first five
+# must be among the first ten, where a photo that lost its words or vector is not.
 carry_search() {
-    local lib_api="$1" example text image
+    local lib_api="$1" example text image lost
     example="$(st_get upgrade_example)"
-    text="$(upgrade_search_top "$lib_api" --data-urlencode "q=a person walking")"
-    image="$(upgrade_search_top "$lib_api" --data-urlencode "example_image_id=${example}")"
-    [[ "$text" == "$(st_get upgrade_text_top)" ]] || fail "the text search top five was $(st_get upgrade_text_top) before the upgrade and is ${text} after: words or vectors were lost"
-    [[ "$image" == "$(st_get upgrade_image_top)" ]] || fail "the image search top five was $(st_get upgrade_image_top) before the upgrade and is ${image} after: vectors were lost"
+    text="$(upgrade_search_top "$lib_api" 10 --data-urlencode "q=a person walking")"
+    image="$(upgrade_search_top "$lib_api" 10 --data-urlencode "example_image_id=${example}")"
+    lost="$(upgrade_search_lost "$(st_get upgrade_text_top)" "$text")"
+    [[ -z "$lost" ]] || fail "of the text search top five before the upgrade, ${lost} is not among the first ten after it (${text}): words or vectors were lost"
+    lost="$(upgrade_search_lost "$(st_get upgrade_image_top)" "$image")"
+    [[ -z "$lost" ]] || fail "of the image search top five before the upgrade, ${lost} is not among the first ten after it (${image}): vectors were lost"
     api GET "${lib_api}/ingest/status"
     expect 200
     [[ "$(jqb '.total // 0')" == "$(st_get upgrade_stored)" ]] || fail "the library stores $(jqb '.total // 0') photos after the upgrade, not $(st_get upgrade_stored)"
@@ -584,7 +597,7 @@ carry_search() {
         || fail "the ingest jobs were ${before} before the upgrade and are ${after} after: photos were ingested again"
     [[ "$(upgrade_count_of "$before" library_identity_text)" == "$(upgrade_count_of "$after" library_plates)" ]] \
         || fail "the plate jobs were $(upgrade_count_of "$before" library_identity_text) before the upgrade and are $(upgrade_count_of "$after" library_plates) after: a plate job ran for old photos"
-    ev "search: text and image top five are the same, ${text}; no photo or ingest job or plate job is new"
+    ev "search: the old text and image top five are still found; no photo or ingest job or plate job is new"
 }
 
 carry_share() {

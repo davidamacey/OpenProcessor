@@ -216,7 +216,12 @@ def _routes(inst: Path, **flaws: Any) -> dict:
             top = ['i1', 'i2', 'i3', 'i4', 'i5']
         if upgraded() and flaws.get('search') and 'q' in query:
             top = ['x1', *top[1:]]
-        return 200, {'photos': [{'image_id': i} for i in top]}
+        if upgraded() and flaws.get('near_tie') and top:
+            # the new engine's query vector swaps two near ties and pushes the fifth one place down
+            top = [top[1], top[0], top[2], top[3], 'y6', top[4]]
+        if upgraded() and flaws.get('lost_photo') and 'example_image_id' in query:
+            top = [i for i in top if i != 'i3'] + ['y6', 'y7', 'y8']
+        return 200, {'photos': [{'image_id': i} for i in top[: int(query['limit'][0])]]}
 
     def models(_payload: str):
         served = [
@@ -802,6 +807,12 @@ def test_the_seed_says_when_the_old_workspace_holds_no_object(fake, world) -> No
     assert 'no object to label' in by_name(data)['upgrade_seed']['message']
 
 
+def test_a_near_tie_between_the_two_engines_does_not_fail_the_search(fake, world) -> None:
+    proc, data = _whole(world, fake(_routes(world['inst'], near_tie=True)))
+    ph = by_name(data)['upgrade_carry']
+    assert ph['status'] == 'pass', (ph, proc.stderr)
+
+
 def test_the_promoted_models_run_is_copied_into_the_service_that_holds_the_0_7_0_state(
     fake, world
 ) -> None:
@@ -822,6 +833,7 @@ def test_the_promoted_models_run_is_copied_into_the_service_that_holds_the_0_7_0
         ({'profile': True}, 'is not listed as valid after the upgrade'),
         ({'note': True}, 'no 0094_raw_detector_output note'),
         ({'search': True}, 'text search top five'),
+        ({'lost_photo': True}, 'i3 is not among the first ten'),
         ({'ingest': True}, 'photos were ingested again'),
         ({'plates': True}, 'plate reads were redone'),
         ({'pause': True}, 'the project paused in 0.7.0 is not paused'),
