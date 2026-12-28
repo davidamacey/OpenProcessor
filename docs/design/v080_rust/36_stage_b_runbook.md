@@ -38,19 +38,19 @@ missing tool on the day. "Planned" names are proposals; the lane may choose anot
 
 | # | Tool | What is missing or wrong | Owner lane, size | Needed by |
 |---|---|---|---|---|
-| T1 | `scripts/bench/nsys_photo.py` | `build()` starts the engine binary with no arguments. The engine needs `--pipeline gpu`, so it exits. **The tool is fixed first:** append `--pipeline gpu` after the engine binary in the `profile` list of `build()`, with a test of the built command line. Not a runbook workaround | `fam-trace` follow-up, S, Python | S7.1, S7.2 |
+| T1 | `scripts/bench/nsys_photo.py` | **Done 28 Dec.** `build()` starts the engine with `--pipeline gpu`, tested on the built command line, and `--gpu-index` has no default | `kit-bench`, done | S7.1, S7.2 |
 | T2 | `scripts/bench/engine_speed/trace_split.py` | `pair_replays` splits only calls our executor replays. The TensorRT split needs the records of a real export, so it is written inside S7.1 | `fam-trace` follow-up, S, Python | S7.1, S7.2 |
-| T3 | `scripts/bench/engine_speed/photo_rows.sh` | No way to run one chosen row. Add `--row LIST:PLAN:N` (repeatable; only those rows run), with a test, and pass it through `settings_ab.sh` | `fam-kitplans` follow-up, S, shell | S6.2, S6.4, S6.5, S6.7, S7.3, S7.5, S7.9, S9.2 |
+| T3 | `photo_rows.sh`, `settings_ab.sh` | **Done 28 Dec.** `--row LIST:PLAN:N` (repeatable; only those rows run) and `--dry-run` in both. Both, and `video_rows.sh`, now exit 1 and name the rows that failed | `kit-bench`, done | S6.2, S6.4, S6.5, S6.7, S7.3, S7.5, S7.9, S9.2 |
 | T4 | `scripts/validation/detector_cut_unchanged.py`, outside `export/` | **Written.** Cuts each shipped detector with `sources.yolo.prepare` into a scratch folder and compares the SHA-256 with `onnx_sha256` of the installed `engine.json`. It is not under `export/`, which would change the cache key | lane `kit-validate`, Python | S4.4 |
-| T5 | `engine/crates/gpu_nn/tests/gpu/trunk_captures.rs` | The second case of card J3: a dropped `PinnedBuf` beside a capture | `fam-followup`, S, Rust, step S1.4 | S5.1 |
-| T6 | a bench target in `engine/crates/gpu_nn/benches/` beside `conv_speed` (planned: `argmax_speed`) | No timing of the narrow arg-max against the block-per-row entry at 80 and 256 classes | `fam-k-norm`, S, Rust, step S2.2 | S7.7 |
-| T7 | `engine/crates/frame_engine/tests/permodel_timing_device.rs` | Batch sizes and the choice of `table` or `table_native` are edited in the source. Make both environment choices (planned: `OP_PERMODEL_BATCHES`, `OP_PERMODEL_EXECUTORS`), and add the shipped YOLO26 detector on TensorRT, which has only `yolo26_detector_native_only` today | `fam-followup`, S, Rust, step S1.5 | S7.8, S7.9 |
+| T5 | `engine/crates/frame_engine/tests/trt_reload_device.rs` | **Written, not compiled.** The second case of card J3: a dropped `PinnedBuf` beside a capture. Not in `gpu_nn`, which may not depend on `gpu_frame` (`scripts/codegen/check_layering.py`) | `fam-followup`, Rust, step S1.4 | S5.1 |
+| T6 | `engine/crates/gpu_nn/benches/`, target `argmax_speed` | **Written, not compiled.** Times the narrow arg-max against the block-per-row entry at 80 and 256 classes | `fam-k-norm`, Rust, step S2.2 | S7.7 |
+| T7 | `engine/crates/frame_engine/tests/permodel_timing_device.rs` | **Written, not compiled.** `OP_PERMODEL_BATCHES` (a comma list) and `OP_PERMODEL_EXECUTORS` (`both` or `rust`) choose what is timed; a batch above the model's limit is left out with a `NOTE` line; `yolo26_detector_both_executors` is new | `fam-followup`, Rust, step S1.5 | S7.8, S7.9 |
 | T8 | `scripts/bench/pose_precision_compare.py` | **Written.** `capture` saves one arm's key points from a running engine; `compare` scores two arms with pycocotools' key-point `COCOeval` and holds FP16 to 0.99 of FP32 | lane `kit-validate`, Python | S7.3 |
 | T9 | `scripts/test/build_test_engines.sh` | **Written.** `--fp32-yolo MODEL` (repeatable) adds a third request at `OP_FRAME_ENGINE_YOLO_PRECISION=fp32` and keeps the named models' lines; `--print-needed` shows them without a build | lane `kit-validate`, shell | S4.5, S7.3 |
 | T10 | the prepared-input reading list | **Written:** the table in S5.4. Most families have no host-against-card test of the prepared input. Each such test is Rust and is not written | lane `kit-validate`; the tests: a Rust lane, compiled in block 1 | S5.4 |
-| T11 | a kit script for the several-tasks row (planned: `scripts/bench/engine_speed/tasks_row.sh`) | No client line calls the two tensor models beside a plan and reports card memory per model | `fam-kitplans` follow-up, M | S7.10 |
-| T12 | a kit script for the restart time (planned: `scripts/bench/engine_speed/restart_time.sh`) | Nothing times forced exit to first answer and to full residency | `fam-kitplans` follow-up, S | S9.3 |
-| T13 | `scripts/bench/engine_speed/report.py` | `compare` reads photo rows only. Video verdicts are read by hand under the rule of S6.1 unless this is extended | optional, S | S6.1, S6.3 |
+| T11 | `scripts/bench/engine_speed/tasks_row.sh` (with `tasks_row.py`) | **Done 28 Dec**, not run on a card. It needs the `config.pbtxt` of both task models (S4.3) | `kit-bench`, done | S7.10 |
+| T12 | `scripts/bench/engine_speed/restart_time.sh` | **Done 28 Dec**, not run on a card. Row 7a of plan 37; row 7b stays by hand | `kit-bench`, done | S9.3 |
+| T13 | `scripts/bench/engine_speed/report.py` | **Done 28 Dec.** `compare` reads video rows: video hours per wall hour, frames per second and streams served. Nothing records the latency of a still, so it is not judged | `kit-bench`, done | S6.1, S6.3 |
 
 T5, T6 and T7 change Rust: they are in the compile passes of blocks 1 and 2, before the host gates, so no row
 is run on changing code.
@@ -67,12 +67,12 @@ this runbook already ran the line on 26 Dec and what it showed.
 | P2 | `find -L $M/artifacts_local/test_inputs/parity_models $M/artifacts_local/test_inputs/parity_sources -maxdepth 1 -type l` | prints nothing | yes: **seven dangling links** (six sources, the pose model folder). Their old target folder is gone. S4.2 makes the wave's own input folders with links that resolve; the release's inputs are not touched |
 | P3 | the same `find -L` on `$SB/parity_models $SB/parity_sources`, after S4.2 | prints nothing | no (the folders do not exist yet) |
 | P4 | `for v in OP_PARITY_SOURCES OP_PARITY_MODELS OP_TRT_TEST_MODELS OP_TRT_TEST_CACHE OP_TRT_TEST_PHOTOS OP_CLS_TEST_MODEL_DIR OP_OBB_TEST_MODEL_DIR; do (set -a; . $ENVF; [[ -d ${!v} && ${!v} == /* ]] \|\| echo "bad $v"); done` | prints nothing: each is **one** absolute folder that exists, never a list | no |
-| P5 | `.venv/bin/python scripts/bench/nsys_photo.py <the arguments of S7.1> --dry-run` | exit 0, and the printed engine command holds `--pipeline gpu` | yes: `--duration 30` was refused (fixed in S7.1); the command lacked `--pipeline` (T1) |
+| P5 | `.venv/bin/python scripts/bench/nsys_photo.py <the arguments of S7.1> --dry-run` | exit 0, and the printed engine command holds `--pipeline gpu` | yes, 28 Dec: exit 0, the command ends `--pipeline gpu` |
 | P6 | `git merge-tree --write-tree int/engine-speed lane/fam-route-obb`, and the same for `lane/fam-followup` | no conflict | yes: both committed parts merge clean |
 | P7 | in a scratch clone: revert `132fb5aba7`; then revert `b5a5bfab37` on top | both clean | yes: `b5a5bfab37` alone conflicts in the batcher and its test; `132fb5aba7` alone is clean. The pair in that order: not run |
 | P8 | `scripts/test/gpu_device_tests.sh --print-filter` | prints the filter | no |
 | P9 | `.venv/bin/python scripts/native_parity/run_real.py --list --archive x --junit x` | lists the rows, `yolo26s-obb` and `yolo26s-cls` among them | no |
-| P10 | `--help` of `photo_rows.sh`, `settings_ab.sh`, `engine_up.sh`, `report.py`, `baseline_suite.py`, `model_vram_table.sh`, `build_test_engines.sh`, `db_tier.sh`, `ocr_precision_run.py`, `ocr_precision_rows.py`, `build_and_publish.sh` | each option this runbook uses is listed | partly: the options of the kit, the trace tool, the suite and the release builder were read in the source |
+| P10 | `--help` of `photo_rows.sh`, `settings_ab.sh`, `engine_up.sh`, `report.py`, `tasks_row.sh`, `restart_time.sh`, `baseline_suite.py`, `model_vram_table.sh`, `build_test_engines.sh`, `db_tier.sh`, `ocr_precision_run.py`, `ocr_precision_rows.py`, `build_and_publish.sh` | each option this runbook uses is listed | partly: the options of the kit, the trace tool, the suite and the release builder were read in the source |
 | P11 | `docker image inspect op-kernel-builder:oxide-v0.5.0 op-local/openprocessor-frame-engine:latest-r3-83582a63 op-local/openprocessor:latest-r3-83582a63 op-local/openprocessor-postgres:latest-r3-83582a63` | all exist | yes: all on the host |
 | P12 | `git -C <each worktree of section 3> status --short` and `git log --oneline -3` | as section 3 says | yes, for the release fix: five modified files |
 | P13 | `.venv/bin/python -m pytest tests/ -q --no-cov -k 'engine_speed or nsys or trace_split'` | green: the kit's own tests | no |
@@ -87,7 +87,8 @@ this runbook already ran the line on 26 Dec and what it showed.
    `$LOCK shared|exclusive <max-wait-s> <command...>`. `shared` is for builds and tests. `exclusive` is for
    every timed row. **Every command below that needs the lock prints it** (`$S1`, `$X`, `$X1` of section 2.5).
    A return code of 75 is a lock timeout, not a failure of the step.
-   **Long holds.** A single row (`photo_rows.sh --row`, tool T3) holds the lock for under a minute. A full
+   **Long holds.** A single row (`photo_rows.sh --row`, tool T3) holds the lock for about a minute, its warm
+   row included (worked out from the script's seconds, not timed). A full
    photo pass and an A B B A run are single scripts of 20 to 40 minutes and cannot be split: before each, the
    other sessions on the host are told the length of the hold and agree. Without that agreement the pass is run
    row by row with `--row`.
@@ -184,8 +185,10 @@ export BENCH_GPU=$CARD BENCH_MODELS=$MODELS2 BENCH_PHOTO_DATA=<photo data> BENCH
   (`git diff --name-only <last built commit>` plus the untracked files): worktrees share `$T`, and cargo judges
   freshness by file time.
 - **Every kit step** (`photo_rows.sh`, `settings_ab.sh`) passes `--lists $RESULTS/lists --plans $RESULTS/plans`
-  and has one more pass condition: **no `rows failed` line in its output.** `settings_ab.sh` prints that line
-  and goes on, so a step can seem to finish with no rows.
+  and has one more pass condition: **exit code 0, so no `rows failed` line in its output.** `settings_ab.sh`
+  finishes its other legs and restores the base engine first, then exits 1 and names the legs.
+  `--dry-run` of `photo_rows.sh`, `settings_ab.sh`, `tasks_row.sh` and `restart_time.sh` checks a step's files
+  and prints what it would run, with no card.
 
 ## 3. The state the wave starts from
 
@@ -289,25 +292,25 @@ $C cargo xtask kernels check
 - **On red:** the lane's own least-sure list is the place to look: pedantic lints in
   `engine/xtask/src/kernels/exact.rs`, the count of exactly 2 in the `dual.rs` test.
 
-**S1.4 The second pinned case of card J3 (tool T5).** In the merged tree, a small Rust change by the follow-up
-lane: in `engine/crates/gpu_nn/tests/gpu/trunk_captures.rs`, a case that drops a `PinnedBuf` on another thread
-while a capture runs, beside `a_pinned_block_freed_while_another_thread_captures_does_not_break_it`.
+**S1.4 The second pinned case of card J3 (tool T5).** Written in the follow-up lane's worktree:
+`a_pinned_buf_dropped_while_another_thread_captures_does_not_break_it` in
+`engine/crates/frame_engine/tests/trt_reload_device.rs`. It is compiled here.
 
 ```bash
-$C cargo clippy -p gpu_nn --all-targets --features kernels -- -D warnings
+$C cargo clippy -p frame_engine --all-targets --features gpu-tests -- -D warnings
 $E git commit ...                                      # hooks on
 ```
 
 - **Proves:** nothing yet: the test runs on a card in S5.1. Here it compiles.
 - **Pass:** clippy clean; the test is `#[ignore]`d like its neighbours, so the device tier selects it.
 
-**S1.5 The timing test takes its batches and executors from the environment (tool T7).** In
-`engine/crates/frame_engine/tests/permodel_timing_device.rs`: the batch plan and the choice between `table` and
-`table_native` become environment choices, and the shipped YOLO26 detector gets a test on TensorRT beside
-`yolo26_detector_native_only`. One commit, before the host gates, so the timing sitting edits no source.
+**S1.5 The timing test takes its batches and executors from the environment (tool T7).** Written in the same
+worktree: `OP_PERMODEL_BATCHES`, `OP_PERMODEL_EXECUTORS`, and `yolo26_detector_both_executors`. One commit, before
+the host gates, so the timing sitting edits no source. No tier runs its four host tests, so they run here.
 
 ```bash
 $C cargo clippy -p frame_engine --all-targets --features gpu-tests -- -D warnings
+$C cargo test -p frame_engine --features gpu-tests --test permodel_timing_device      # without --ignored
 $E git commit ...
 ```
 
@@ -353,10 +356,9 @@ docker/kernel-builder/run.sh check --rebuild
   `x[base + i]` in `engine/kernels/op-nn-kernels/src/norm/select.rs`. A second failure stops the lane; the rest
   of the wave goes on without it, and S2.4 to S2.7 wait.
 
-**S2.2 Narrow arg-max: compile, card test, planted faults, and its bench target (tool T6).** The coordinator
-adds to `engine/crates/gpu_nn/Cargo.toml`: `[[test]] name = "argmax_narrow_gpu"`, `required-features =
-["kernels"]`. The lane adds the bench target of T6 beside `conv_speed`, with its `[[bench]]` entry: it times the
-narrow entry and the block-per-row entry for a detector's anchor count at 80 and at 256 classes. It is compiled
+**S2.2 Narrow arg-max: compile, card test, planted faults, and its bench target (tool T6).** The `[[test]]`
+entry of `argmax_narrow_gpu` and the bench target of T6 with its `[[bench]]` entry are in the worktree. The bench
+times the narrow entry and the block-per-row entry for a detector's anchor count at 80 and at 256 classes. It is compiled
 here and run in S7.7.
 
 ```bash
@@ -627,13 +629,16 @@ for i in 1 2 3 4 5; do
   $S1 $C cargo test -p gpu_nn --features kernels --test gpu -- trunk_captures --ignored --nocapture --test-threads=1
 done
 $S1 $C cargo test -p gpu_nn --features kernels --test gpu -- capture_isolation --nocapture --test-threads=1
+$S1 $C cargo test -p frame_engine --features gpu-tests --test trt_reload_device -- a_pinned_buf --ignored \
+  --nocapture --test-threads=1
 ```
 
 - **Proves:** a graph capture is not broken by another model that serves and loads beside it
   (`a_one_batch_session_captures_while_another_model_serves_and_loads`), nor by a pinned block freed on another
   thread (`a_pinned_block_freed_while_another_thread_captures_does_not_break_it`). The three tests of
   `capture_isolation.rs` are not `#[ignore]`d, so the device tier never selects them: they are run here by name.
-- **The second case of plan 34 card J3** (a dropped `PinnedBuf` beside a capture) is the one written in S1.4.
+- **The second case of plan 34 card J3** (a dropped `PinnedBuf` beside a capture) is the last command. It sees a broken
+  capture only: `PinnedBuf` drops the result of its free, so a refused free would not turn it red.
 - **Pass:** green in all five runs. The tests compare the answers inside each run; they print no digest, so
   nothing is compared between runs.
 - **On red of a pinned case:** card J3 (`fam-pinned-free-gate`) is coded; E15 then measures its cost. On red of
@@ -811,10 +816,18 @@ done
 - **Pass (acceptance of wave 1, plan 33 section 6):** no row slower, the rows the wave aimed at faster, no
   failed photo, by the decision rule. One run a side gives no verdict: a row that looks slower or a gain under
   10 % is run again as legs A B B A (swap `BENCH_IMAGE` per leg, `--row`, `report.py compare -a ... -b ...`).
-- **Video rows.** `report.py compare` reads photo rows only (tool T13). Until it is extended the video verdict
-  is read by hand from the two video row files, per row: streams served, frames per second, still latency p50.
-  Rule: the pass is run twice a side in the order A B B A; a figure moved only when it is outside twice the
-  spread of the two A runs.
+- **Video rows.** The video pass is run twice a side in the order A B B A, each run with its own `--tag`
+  (`video_rows.sh` skips a row already in the file), then judged per row: video hours per wall hour, frames per
+  second and streams served. A figure moved only when it is outside twice the spread of the two A runs, and A
+  runs that spread by more than 3 % give no verdict. A row missing from a leg is a failed run: it is named and
+  the command exits 1. **Still latency p50 is not judged:** neither the video client nor the engine's metrics
+  record it.
+
+```bash
+.venv/bin/python scripts/bench/engine_speed/report.py compare \
+    -a $RESULTS/video/video_<A tag 1>.jsonl $RESULTS/video/video_<A tag 2>.jsonl \
+    -b $RESULTS/video/video_<B tag 1>.jsonl $RESULTS/video/video_<B tag 2>.jsonl
+```
 - **Time:** a full photo pass is about 30 rows of 28 s each plus engine starts (worked out, not timed).
 - **Record:** the tables of `report.py markdown` under "Quiet host" and "After each wave" of the baseline file.
   Every later row is judged against this rerun.
@@ -921,8 +934,8 @@ $X scripts/bench/engine_speed/photo_rows.sh --tag admit --loadgen $BIN --results
 ### Block 7: where the time goes, and what our kernels do
 
 **S7.1 The first traced export of a TensorRT model, then the tool's TensorRT split.** The trace tool splits a call
-only where our executor replays a graph. The full plan runs mostly on TensorRT. **Tool T1 is fixed first**: as
-merged, the tool starts the engine with no `--pipeline` and the engine exits.
+only where our executor replays a graph. The full plan runs mostly on TensorRT. Tool T1 is done: the tool
+starts the engine with `--pipeline gpu`.
 
 The tool passes its own environment on to the engine, so the engine's settings are set on the command:
 
@@ -942,7 +955,7 @@ $X $TRACE OP_FRAME_ENGINE_PRELOAD=<the models of the plan only_detect> \
 - **First, one short trial** with `--dry-run` (preflight P5), then with `--photos 50`: the engine starts,
   answers, and the export file exists.
 - **The card:** the tool sets `CUDA_VISIBLE_DEVICES` itself from `--gpu-index`, so the index is the host's
-  (`$CARD`), and `$X` supplies the PCI bus order. The default index is 0: the option is never left out.
+  (`$CARD`), and `$X` supplies the PCI bus order. The option has no default: the tool refuses to run without it.
 - **Proves:** the tool reads a real export at all (it has read none). Check its last line, "replays without a
   wait", before any number is believed.
 - **Then, a Python change (no compile; tool T2):** in `pair_replays` of
@@ -1113,9 +1126,9 @@ $X OP_TRT_TEST_MODELS=$MODELS2 OP_TRT_TEST_PHOTOS=<folder of jpgs> OP_TRT_LIB_DI
   --test permodel_timing_device -- --ignored --nocapture --test-threads=1 <test name>
 ```
 
-Tests: `yolo_detector` (the YOLO11 detector), the YOLO26 detector on TensorRT added in S1.5, `plate_detector`,
+Tests: `yolo_detector` (the YOLO11 detector), `yolo26_detector_both_executors`, `plate_detector`,
 `scrfd`, `arcface`, `pe_image_336`, `pe_crop_224`, `plate_reader`, `ocr_detector`, `ocr_recogniser`. The batch
-list is the environment choice of tool T7 (`OP_PERMODEL_BATCHES`, planned): **no source is edited in the timing
+list is the environment choice of tool T7 (`OP_PERMODEL_BATCHES`): **no source is edited in the timing
 sitting.** A model that does not allow 16 skips it. Also read `op_frame_engine_model_batch_rows` from the
 full-plan row of S6.1.
 
@@ -1173,7 +1186,19 @@ $X OP_TRT_TEST_MODELS=$MODELS2 OP_TRT_TEST_PHOTOS=<folder of jpgs> OP_TRT_LIB_DI
 came with S6.1. Added here: one engine with a detector, pose, the oriented model and the classifier of S4.3
 loaded at once (the last two as tensor models from `$TASKS`, mounted with `--overlay`), reporting card memory
 per model and photos per second of `detect_pose` beside them. No plan file exists for the two tensor models:
-the row is run by the kit script of tool T11.
+the row is run by the kit script of tool T11. The two folders of `$TASKS` need the `config.pbtxt` of S4.3.
+
+```bash
+export BENCH_IMAGE=op-local/openprocessor-frame-engine:$TAG
+$X scripts/bench/engine_speed/tasks_row.sh --gpu $CARD --models $MODELS2 --tasks $TASKS --loadgen $BIN \
+    --results $RESULTS --lists $RESULTS/lists --plan-file $RESULTS/plans/detect_pose.json
+```
+
+- **What it starts:** the plan's detector and pose model and the two task models, at 32 in flight, with one
+  tensor call in flight on each task model (inputs of zeros; those answers are not judged). It removes its
+  engine at the end.
+- **Pass:** exit 0. It fails on a model that cannot be served or holds no card memory, a failed photo or call,
+  or a task model with no call inside the window. The figures are in `$RESULTS/tasks/tasks/tasks_row.md`.
 
 - **Decides, with numbers:** `fam-one-canvas` runs when `detect_pose` at 32 in flight is `slower` than
   `only_detect` at 32 by more than 10 % in photos per second **and** the resample stage timer accounts for at
@@ -1293,6 +1318,27 @@ card prefix of section 2 of this file, and its results go under `$RESULTS/rows/`
 **S9.3 From a forced exit to the first answer, and the real path after a device fault (plan 35 section L, row 7;
 tool T12).** Run rows 7a and 7b of [plan 37](37_shared_service_phase0_cards.md) section I as written there,
 per executor setting (`auto`, and every family on `rust`).
+
+Row 7a is the kit script, once per setting, each with its own `--tag`; the results are paired, so they go to
+`$PRIV`:
+
+```bash
+export BENCH_IMAGE=op-local/openprocessor-frame-engine:$TAG
+$X scripts/bench/engine_speed/restart_time.sh --tag auto --gpu $CARD --loadgen $BIN --results $PRIV/restart \
+    --list $RESULTS/lists/coco_0.3mp.txt --plan-file $RESULTS/plans/library_full.json
+$X scripts/bench/engine_speed/restart_time.sh --tag rust --env OP_FRAME_ENGINE_EXECUTOR=rust \
+    <the same other options>
+```
+
+- **What it does:** five repeats of kill, `docker start` and one photo after another until one is answered, with
+  the bulk load at 32 in flight. Each line brackets the first answer (`last_miss_s`, `first_answer_s`), about the
+  probe's one second apart. It exits 1 and names a repeat with no answer in time, a bulk load
+  that ended before the first answer (`--bulk-s`) or a bulk call that hung.
+- **A model off the start list:** `--on-demand MODEL=PLAN.json` (with `--env OP_FRAME_ENGINE_PRELOAD=...` to
+  leave it off) times it to its answer and asks `ready`. With the kit's start list there is none, and full
+  residency is the first answer.
+- **Two points row 7a left open, read in `commands.rs` of the load client:** it does exit non-zero when nothing
+  is answered and `--allow-failures` is not given, and it refuses `--warmup-s 0`, so the probe uses 0.001.
 
 - **Pass:** the runs of each setting exist and agree within the spread plan 37 states; a setting whose runs
   spread more is run again. There is no limit to meet: this row is an input to the verdict, not a gate.

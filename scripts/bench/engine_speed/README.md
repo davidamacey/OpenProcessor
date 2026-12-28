@@ -11,16 +11,20 @@ not product claims. The first pass (24 Dec 2026) is written up in
 | `photo_rows.sh` | the photo rows, full or `--short` |
 | `video_rows.sh` | the video rows |
 | `settings_ab.sh` | the short rows once per settings variant, and the two-engine test |
+| `tasks_row.sh`, `tasks_row.py` | the several-tasks row: a plan run while two tensor models are called, card memory per model |
+| `restart_time.sh` | from a forced exit to the first answer and to full residency |
 | `make_plans.py` | the plan files, from the API's own plan builder |
 | `make_clips.py` | the video clip lists |
 | `thread_time.py` | per thread: seconds on a CPU, waiting for one, blocked |
-| `report.py` | tables, per-model figures and the comparison of two passes |
+| `report.py` | tables, per-model figures and the comparison of two passes, photo or video |
 | `trace_split.py` | from a traced run (`../nsys_photo.py`): per model stream, card work, gaps between kernels and host time |
 | `lib.sh` | shared by the shell scripts |
 
 ## Rules
 
 - One engine container on one card. The only exception is the two-engine test.
+- Every command names its card (`--gpu` or `BENCH_GPU`, `--gpu-index` for `../nsys_photo.py`). None has a
+  default card.
 - Photos are public sets (COCO val2017, Wikimedia Commons). A private list is optional, given with
   `--extra-list NAME=PATH`, and never enters the repository.
 - The model folder is mounted read-only. Never change the engines of an install. To test other engines, build
@@ -98,6 +102,31 @@ All commands run from the repository root.
    .venv/bin/python scripts/bench/engine_speed/report.py rows $RESULTS/rows/photos_loaded.jsonl
    scripts/bench/engine_speed/engine_up.sh down
    ```
+
+## Chosen rows, dry runs and failed rows
+
+`--row LIST:PLAN:N` of `photo_rows.sh` and `settings_ab.sh` runs one row instead of a whole set: photo list
+`LIST`, plan `PLAN`, `N` photos in flight. It can be repeated, and the rows run in the order given. The warm row
+still runs first. Only the lists and plans of the chosen rows are needed, and `coco_0.3mp` for the warm row.
+
+```bash
+scripts/bench/engine_speed/photo_rows.sh --tag one --loadgen BIN --results $RESULTS --row coco_0.3mp:library_full:32
+scripts/bench/engine_speed/settings_ab.sh --abba 2 --loadgen BIN --results $RESULTS \
+    --row coco_0.3mp:only_pose:8 "conn32=--env CUDA_DEVICE_MAX_CONNECTIONS=32"
+```
+
+`--dry-run` of `photo_rows.sh`, `settings_ab.sh`, `tasks_row.sh` and `restart_time.sh` checks the files, prints
+what would run and touches no card, container or load client.
+
+A failed row makes the script exit 1 and name it, after the other rows have run:
+
+| Script | A row fails when | It says |
+|---|---|---|
+| `photo_rows.sh` | the load client fails, writes no row, answers no photo or counts a failed one; a row of that kind already in the file | `rows failed: LABEL, ...` |
+| `settings_ab.sh` | a leg's engine does not start or a row of a leg fails; the base engine is restored first | `rows failed in: TAG ...` |
+| `video_rows.sh` | the video client fails | `rows failed: LABEL, ...` |
+
+A row with failed photos stays in its row file: take its line out before the row is run again.
 
 ## The photo rows
 
@@ -180,6 +209,40 @@ worked out from the warm-up and window seconds, not timed. So one round of one v
 minutes, and two rounds are about 40. Row files are `photos_ab_NAME_rROUND_1a.jsonl`, `_2b`, `_3b` and `_4a`
 (`a` is the base). A stopped pass can be run again: rows that are in their file are skipped.
 
+## Several tasks on one engine
+
+`tasks_row.sh` starts one engine with the detector and pose model of the plan (`detect_pose`) and the two
+converted task models, mounted from `--tasks` (`NAME/config.pbtxt` and `NAME/1/`). It runs the plan at 32 in
+flight while each task model is called as a tensor model, one call in flight each, with inputs of zeros in the
+shape its `config.pbtxt` declares. Those answers are not judged.
+
+```bash
+scripts/bench/engine_speed/tasks_row.sh --gpu N --loadgen BIN --tasks TASK_MODELS --results $RESULTS
+```
+
+`$RESULTS/tasks/TAG/tasks_row.md` holds photos per second, the engine process's MiB, the card memory leased per
+model and the calls of each task model inside the row's window. The script exits 1 and names the row when a
+model cannot be served or holds no card memory, a photo or a call failed, or a task model had no call inside
+the window.
+
+## Restart time
+
+`restart_time.sh` starts the engine, loads it with `library_full` at 32 in flight, kills it with
+`docker kill -s KILL`, starts it again with `docker start` and sends one photo after another until one is
+answered. Five repeats; `--tag` names the executor setting.
+
+```bash
+scripts/bench/engine_speed/restart_time.sh --tag auto --gpu N --loadgen BIN --results PRIVATE_RESULTS
+```
+
+A line of `rows/restart_TAG.jsonl` holds `last_miss_s` (when the last probe with no answer began),
+`first_answer_s` (when the first answered probe ended), both from the kill, `full_residency_s` and what the bulk
+load saw. The first answer lies between the two, about the probe's one second apart. The engine loads its start
+list before it answers; a model off the list is timed with `--on-demand MODEL=PLAN.json`, and `full_residency_s`
+is then its answer. A repeat fails with no answer in time, a model not ready, a bulk load that ended before the first
+answer (`--bulk-s`), or a bulk call that hung. A figure
+that pairs TensorRT with our own kernels is private and goes to a private results folder.
+
 ## Card and thread figures of a row
 
 Every photo row keeps `NAME.card.csv` beside its `/metrics` snapshots: once a second the card's power draw,
@@ -214,8 +277,21 @@ The second form takes several legs a side and judges them. Per row it prints:
 - `verdict` is `faster` or `slower` only if the medians differ by more than twice that spread, else
   `within spread`. `no verdict` means that a side has fewer than two good legs.
 
-A leg with failed photos is left out of the medians and counted under `failed A/B`. Video rows have no
-comparison command: compare the `value` of equal labels.
+A leg with failed photos is left out of the medians and counted under `failed A/B`. A legs that spread by more
+than 3 % give `no verdict`: the pass is run again.
+
+The same command reads the row files of `video_rows.sh`:
+
+```bash
+.venv/bin/python scripts/bench/engine_speed/report.py compare \
+    -a $RESULTS/video/video_base1.jsonl $RESULTS/video/video_base2.jsonl \
+    -b $RESULTS/video/video_new1.jsonl $RESULTS/video/video_new2.jsonl
+```
+
+Per video row it judges video hours per wall hour (`hours/h`) and decoded frames per second (`frames/s`) by the
+same rule, and prints the streams served. It gives no verdict when a leg has no such row, which also makes the
+exit code 1, or when the legs served different numbers of streams. The latency of a still is not recorded by
+the video client, so it is not judged.
 
 ### Same answers
 
