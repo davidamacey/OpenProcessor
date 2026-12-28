@@ -6,6 +6,7 @@ under the plugin's budget."""
 
 from __future__ import annotations
 
+import ast
 import subprocess
 import sys
 from pathlib import Path
@@ -118,6 +119,14 @@ def test_a_command_line_limit_above_the_long_budget_raises_it(
         env={'PYTHONPATH': str(FIXTURES), 'PATH': '/usr/bin'},
     )
     assert done.returncode == 0, done.stdout
+
+
+def test_the_make_room_test_has_its_own_long_limit() -> None:
+    """It loads every model of the stack and takes 330 to 375 s on the round host: too close to the tier's 400."""
+    module = ast.parse((ROOT / 'tests' / 'gpu' / 'test_gpu_make_room.py').read_text())
+    name = 'test_a_full_card_makes_room_by_unloading_one_idle_model'
+    test = next(n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == name)
+    assert [ast.unparse(d) for d in test.decorator_list] == ['pytest.mark.timeout(1200)']
 
 
 def test_the_installer_and_export_folders_get_the_long_budget() -> None:
