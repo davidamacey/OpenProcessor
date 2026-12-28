@@ -200,7 +200,7 @@ def test_on_request_is_a_flag_of_a_tier_on_a_track(tmp_path, line, round_value):
 def test_the_release_set_and_the_first_run_paths_are_recorded():
     sets = tiers.load_sets()
     release, first = set(sets['release-0.8.0']), set(sets['first-run-paths'])
-    assert len(release) == 36
+    assert len(release) == 37
     assert first <= release
     assert not release & {
         'db-scale',

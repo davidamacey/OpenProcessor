@@ -265,6 +265,8 @@ source "$LIB/round_stacks.sh"
 source "$LIB/round_mac.sh"
 # shellcheck source=lib/round_install.sh
 source "$LIB/round_install.sh"
+# shellcheck source=lib/round_transcript.sh
+source "$LIB/round_transcript.sh"
 # shellcheck source=lib/round_preflight.sh
 source "$LIB/round_preflight.sh"
 # shellcheck source=lib/round_cleanup.sh

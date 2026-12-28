@@ -524,6 +524,27 @@ pf_ui_judge() {
         || pf_fail "--ui-judge $UI_JUDGE: set OP_UI_JUDGE_ENV_FILE in $INPUTS_FILE to a file that holds ANTHROPIC_API_KEY"
 }
 
+# Tier transcript-real first talks to the person's own OpenTranscribe at the end of the fresh install's track, hours in:
+# its address, its token file (never read here), the DeepStream licence and the clips are asked for at the start. An
+# input that is not set at all is named by pf_inputs.
+pf_transcribe() {
+    tier_selected transcript-real || return 0
+    local url file licence set_v
+    url=$(input_value OP_R3_TRANSCRIBE_URL)
+    file=$(input_value OP_R3_TRANSCRIBE_TOKEN_FILE)
+    licence=$(input_value OP_R3_ACCEPT_DEEPSTREAM_LICENCE)
+    set_v=$(input_value OP_VIDEO_SET_V)
+    [[ -z $url ]] || curl -fsS -o /dev/null --max-time 20 "${url%/}/health/ready" 2> /dev/null \
+        || pf_fail "OP_R3_TRANSCRIBE_URL: ${url%/}/health/ready does not answer with 200"
+    [[ -z $file ]] || [[ -f $file && -r $file && -s $file ]] \
+        || pf_fail "OP_R3_TRANSCRIBE_TOKEN_FILE ($file) is not a readable, non-empty file"
+    [[ -z $licence || $licence == 1 ]] \
+        || pf_fail "tier transcript-real builds the video engine from NVIDIA's DeepStream container: set OP_R3_ACCEPT_DEEPSTREAM_LICENCE=1 in $INPUTS_FILE to accept its licence, or leave the tier out"
+    [[ -z $set_v || -d $set_v/derived/speech ]] \
+        || pf_fail "OP_VIDEO_SET_V ($set_v) has no derived/speech clips (scripts/datasets/video_set_v.py --fetch, then --derive)"
+    command -v ffmpeg > /dev/null || pf_fail "tier transcript-real needs ffmpeg (it makes the silent clip)"
+}
+
 # The whole preflight; exit 3 when anything failed.
 preflight() {
     PREFLIGHT_FAILS=0
@@ -534,6 +555,7 @@ preflight() {
     pf_engine_cache
     pf_phone_refs
     pf_wheel_inputs
+    pf_transcribe
     pf_disk
     pf_secrets_dir
     pf_link_shared
