@@ -120,7 +120,9 @@ def _line(plan: str, step: str) -> str:
 def test_the_plan_runs_it_last_on_the_fresh_install_and_names_the_token_file_only(tmp_path):
     plan, token = _plan(tmp_path, '1')
     headers = tier_headers(plan)
-    assert headers.index(TIER) == headers.index('py-install-cli') + 1
+    fresh = [t.name for t in tiers.load() if t.round == 'inst-fresh' and t.name in headers]
+    assert {'py-install-cli', TIER} <= set(fresh)
+    assert max(fresh, key=headers.index) == TIER
     steps = [ln.split()[1].rstrip(':') for ln in plan_lines(plan, TIER) if ': cd ' in ln]
     assert steps == ['clips', 'connect', 'health', 'library', 'check']
     connect = _line(plan, 'connect')
