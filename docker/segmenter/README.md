@@ -78,6 +78,20 @@ never reads as "no hit".
 
 There is no batch route: `POST /segment/batch` of the Python service was never called and is gone.
 
+### Loading on demand
+
+With `SEGMENTER_LOAD=on_demand` the model is loaded when a request needs it and takes no card memory until then.
+`SEGMENTER_IDLE_UNLOAD_S` gives the memory back after that long without work, never during a job or with one
+waiting. Before each load the service reads the card's free memory (NVML) and refuses the load unless
+`SEGMENTER_NEED_MIB` and 1,024 MiB more are free; the next request asks again. It needs one visible card, or the
+card's UUID in `CUDA_VISIBLE_DEVICES`.
+
+`GET /health` then answers `status: "idle"` (not loaded; a request loads it) or `"waiting_for_memory"` (the last
+load was refused), with `loaded: false` and `on_demand: true`, and `op-segmenter health` succeeds in both. A
+`POST` waits up to 20 s for the load, then answers 503 with `Retry-After: 5`, as it does when the load is refused:
+send it again. A 503 with `Retry-After` means busy, one without it means broken. The API and the curation workers
+ask again for up to 3 minutes.
+
 ### gRPC: masks from words and clicks
 
 A second port serves `op.segment.v1` for the engine
@@ -87,6 +101,8 @@ prompts, words or clicks, on one 1008x1008 picture with run lengths at the displ
 The picture last asked about stays encoded on the card, so a further click on it skips that step.
 A call states which of the model thread's two queues it waits in (see [Sizing](#sizing)), and `State`
 also says whether a job runs or waits.
+`Load` and `Unload` load an on-demand model and give its memory back; a `State` with `leases` set holds the
+segmenter's own loads back while the caller books the card. The engine of this release calls neither.
 The port has no sign-in and is internal: compose publishes it on no host port.
 
 **Coordinate frame:** `bbox_norm` is normalized to the **submitted image**. When that image is a crop
@@ -121,6 +137,9 @@ The weights are three files in one directory, mounted read-only at `SEGMENTER_MO
 | `SEGMENTER_LOG_LEVEL` | `info` | `error`, `warn`, `info`, `debug`, `trace` or `off`. |
 | `SEGMENTER_MODEL_DIR` | `/models/sam3` | The directory with the three weight files. |
 | `SEGMENTER_PRECISION` | `bf16` | `bf16`, `tf32` or `fp32`. |
+| `SEGMENTER_LOAD` | `start` | `start` or `on_demand` (see [Loading on demand](#loading-on-demand)). |
+| `SEGMENTER_IDLE_UNLOAD_S` | `0` | Seconds without work after which an on-demand model is given back; `0` never. |
+| `SEGMENTER_NEED_MIB` | `2881` | Card memory one on-demand load is booked with. |
 | `CUDA_CACHE_PATH`, `CUDA_CACHE_MAXSIZE` | `/var/cache/op-segmenter/cuda`, 2 GiB | The driver's compiled-kernel cache: sam3rs ships PTX for compute 8.0 and 12.0, so other cards compile it once; a volume here keeps the result across restarts. |
 
 The pool and device settings of the Python service (`SEGMENTER_INSTANCES`, `SEGMENTER_SHARED_WEIGHTS`,

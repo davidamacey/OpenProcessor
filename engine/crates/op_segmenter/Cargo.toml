@@ -20,6 +20,8 @@ path = "src/main.rs"
 # https://docs.rs/axum/0.8.9: routing, the Bytes extractor, `serve(..).with_graceful_shutdown(..)`.
 axum = { workspace = true, features = ["http1", "json", "tokio"] }
 clap = { workspace = true, features = ["derive", "error-context", "help", "std", "usage"] }
+# The card's UUID and free memory; the library loads at run time.
+nvml-wrapper = { workspace = true }
 op_config = { path = "../op_config" }
 op_segment = { path = "../op_segment" }
 op_segment_proto = { path = "../op_segment_proto" }
@@ -38,7 +40,7 @@ http-body-util = { workspace = true }
 image = { workspace = true, features = ["jpeg", "png"] }
 # The size of a full reply.
 prost = { workspace = true }
-tokio = { workspace = true, features = ["io-util", "macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt-multi-thread", "test-util"] }
 # The client's side of the gRPC tests.
 tonic = { workspace = true, features = ["channel"] }
 tower = { workspace = true, features = ["util"] }

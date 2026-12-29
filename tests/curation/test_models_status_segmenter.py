@@ -226,3 +226,102 @@ async def test_models_status_routes_segmenter_to_external_not_frame_engine(
     assert all(m['kind'] == 'frame_engine' for m in other_entries)
     assert all(m['status'] == 'unavailable' for m in other_entries)
     assert all(m['unloadable'] is True for m in other_entries)
+
+
+def _on_demand_health(monkeypatch: pytest.MonkeyPatch, models_mod, word: str) -> None:
+    """A segmenter that loads its model when needed and is in state ``word``."""
+    monkeypatch.setenv('OP_SEGMENTER_URL', 'http://segmenter:8000')
+    body = {'status': word, 'model': 'sam3', 'loaded': False, 'instances': 0, 'on_demand': True}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    _patch_async_client(monkeypatch, models_mod, handler)
+
+
+async def _profile_issues(for_activation: bool) -> list:
+    from types import SimpleNamespace
+
+    from src.config import DetectionProfile
+    from src.services.config_store import open_vocab_validation, profile_dependency_checks
+    from src.services.detection.segmenter_health import configured_segmenter_health
+    from tests._fake_args import fake_as
+
+    profile = SimpleNamespace(segmenter_text_prompt='a license plate', detector_model='')
+    issues = await profile_dependency_checks._check_segmenter(
+        fake_as(DetectionProfile, profile),
+        for_activation=for_activation,
+        segmenter_health=configured_segmenter_health,
+    )
+    return issues + await open_vocab_validation._check_segmenter(
+        for_activation, configured_segmenter_health
+    )
+
+
+@pytest.mark.parametrize('word', ['idle', 'loading'])
+async def test_an_idle_segmenter_validates_a_profile_and_shows_as_ready(
+    monkeypatch: pytest.MonkeyPatch, word: str
+) -> None:
+    import src.routers.curation.models as models_mod
+
+    _on_demand_health(monkeypatch, models_mod, word)
+    entry = await models_mod.build_segmenter_entry(
+        'sam3', 'Segmenter', 'role', 'Promptable segmentation'
+    )
+
+    assert entry['status'] == 'ready'
+    assert entry['last_error'] is None
+    assert await _profile_issues(True) == []
+
+
+async def test_a_segmenter_waiting_for_memory_is_busy_and_not_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    import src.routers.curation.models as models_mod
+    from src.config import DetectionProfile
+    from src.services.curation import region_dependency_health as rdh
+    from src.services.curation.model_status_words import attach_status_words
+    from src.services.detection.segmenter_state import SEGMENTER_WAITING
+    from tests._fake_args import fake_as
+
+    _on_demand_health(monkeypatch, models_mod, 'waiting_for_memory')
+    entry = await models_mod.build_segmenter_entry(
+        'sam3', 'Segmenter', 'role', 'Promptable segmentation'
+    )
+    assert (entry['status'], entry['last_error']) == ('busy', SEGMENTER_WAITING)
+    attach_status_words([entry])
+    assert (entry['status_label'], entry['next_step']) == ('Waiting for memory', None)
+    assert await _profile_issues(True) == []
+
+    async def read(_session: object) -> dict[str, float]:
+        return {'sam3': 1.0}
+
+    written: list[dict[str, float]] = []
+
+    async def write(_session: object, _read: object, tracked: dict[str, float]) -> None:
+        written.append(tracked)
+
+    monkeypatch.setattr(rdh, '_read_state', read)
+    monkeypatch.setattr(rdh, '_write_state', write)
+    profile = SimpleNamespace(
+        detector_model='', segmenter_text_prompt='a car', segmenter_name='sam3'
+    )
+
+    async def never_listed() -> list[dict[str, object]]:
+        raise AssertionError('the profile has no detector')
+
+    dependencies = await rdh.check_region_dependencies(
+        fake_as(AsyncSession, object()), never_listed, fake_as(DetectionProfile, profile)
+    )
+    assert [(d.ready, d.unavailable_since, d.detail) for d in dependencies] == [
+        (False, None, SEGMENTER_WAITING)
+    ]
+    assert written == [{}]
+    reason = rdh.stall_reason(dependencies, pending_detection=3)
+    assert reason is not None
+    assert SEGMENTER_WAITING in reason
+    assert 'unavailable' not in reason

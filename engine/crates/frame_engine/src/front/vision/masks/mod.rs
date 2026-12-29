@@ -111,7 +111,10 @@ pub struct MaskAsk {
 pub enum MaskState {
     /// Nothing answers at its address, yet or any more.
     Unreachable,
-    /// The model is being loaded.
+    /// The model is loaded when a call needs it: not in memory now, or on its way there. A call is sent,
+    /// and the segmenter waits for the load a while.
+    OnDemand(String),
+    /// The model is being loaded, and takes no call until it is.
     Loading(String),
     /// The model takes calls.
     Ready(String),
@@ -124,7 +127,10 @@ impl MaskState {
     pub(super) fn model(&self) -> Option<&str> {
         match self {
             Self::Unreachable => None,
-            Self::Loading(model) | Self::Ready(model) | Self::Failed(model) => Some(model),
+            Self::OnDemand(model)
+            | Self::Loading(model)
+            | Self::Ready(model)
+            | Self::Failed(model) => Some(model),
         }
     }
 
@@ -135,7 +141,7 @@ impl MaskState {
             Self::Unreachable => Some(waited(Reason::EngineNotReady)),
             Self::Loading(_) => Some(waited(Reason::ModelLoading)),
             Self::Failed(_) => Some(Refusal::new(Reason::ModelNotInstalled)),
-            Self::Ready(_) => None,
+            Self::OnDemand(_) | Self::Ready(_) => None,
         }
     }
 }

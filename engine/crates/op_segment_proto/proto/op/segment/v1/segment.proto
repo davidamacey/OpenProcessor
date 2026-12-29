@@ -5,21 +5,39 @@ syntax = "proto3";
 package op.segment.v1;
 
 service Segmenter {
-  // Which model is served, whether it takes calls now and whether it has a job. It never waits for the
-  // model.
+  // Which model is served, where it is, whether it takes calls now and whether it has a job. It never
+  // waits for the model.
   rpc State(StateRequest) returns (StateReply);
+  // Starts the load of a model that is loaded on demand, and does not wait for it: State says LOADING from
+  // then on. A load that would leave less than 1024 MiB of the card free is refused (State says IDLE again,
+  // and the calls that waited for it end FAILED_PRECONDITION). Nothing happens to a model that is loaded,
+  // loading or has failed, or to one that is loaded at its start.
+  rpc Load(LoadRequest) returns (LoadReply);
+  // Gives the card memory of a model that is loaded on demand back, and answers once it has. A model with
+  // a job that runs or waits, one that is loading and one that is loaded at its start are left as they are.
+  rpc Unload(UnloadRequest) returns (UnloadReply);
   // Masks of one picture, from words and from clicks. The picture last encoded is kept, so the next
   // call with the same square skips that step.
   //
   // INVALID_ARGUMENT: a request outside the limits below, refused before the model is asked.
   // RESOURCE_EXHAUSTED: the queue of the call's priority is full.
+  // FAILED_PRECONDITION: the model is loaded on demand and is not loaded yet (it did not come within 10 s,
+  // and its load goes on), or its load was refused for memory. The same call is answered later.
   // UNAVAILABLE: the model is not ready (State says why) or the segmenter is stopping.
   // INTERNAL: the model failed on the picture.
   // No message holds a word of a prompt, a point or a box.
   rpc Masks(MasksRequest) returns (MasksReply);
 }
 
-message StateRequest {}
+message StateRequest {
+  // The caller books the card's memory for this model: it answers load_wanted with Load or with
+  // load_refused, and the segmenter loads nothing by itself until no such question has come for 10 s. Set
+  // only by a caller on the segmenter's own card (gpu_uuid).
+  bool leases = 1;
+  // The caller's books have no room for the load that load_wanted asked for: the calls that wait for it
+  // end now.
+  bool load_refused = 2;
+}
 
 enum Residency {
   RESIDENCY_UNSPECIFIED = 0; // never sent
@@ -27,6 +45,8 @@ enum Residency {
   RESIDENCY_READY = 2;
   // The model did not load or has stopped, and will not serve without an operator.
   RESIDENCY_FAILED = 3;
+  // A model that is loaded on demand and is not on the card: a call loads it.
+  RESIDENCY_IDLE = 4;
 }
 
 message StateReply {
@@ -36,6 +56,25 @@ message StateReply {
   string reason = 3;
   // A job runs or waits, from this port or the HTTP one.
   bool busy = 4;
+  // A job waits for a model that is not on the card and not loading.
+  bool load_wanted = 5;
+  // The card memory a load is to be booked with.
+  uint64 need_bytes = 6;
+  // The card the model is loaded on, as NVML names it (GPU-...); empty where it cannot be read.
+  string gpu_uuid = 7;
+  // The model is loaded when it is needed, and given back when nobody needs it.
+  bool on_demand = 8;
+}
+
+message LoadRequest {}
+
+message LoadReply {}
+
+message UnloadRequest {}
+
+message UnloadReply {
+  // The model holds no memory of the card.
+  bool unloaded = 1;
 }
 
 // Which of the model's two queues a call waits in, 16 places each. A waiting call of the first is taken

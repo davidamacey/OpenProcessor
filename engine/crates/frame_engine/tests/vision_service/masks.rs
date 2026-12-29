@@ -349,6 +349,35 @@ async fn a_segmenter_that_cannot_answer_is_said_with_its_own_reason() {
     }
 }
 
+/// A segmenter that loads its model when it is needed: served while it is not loaded, and a call that
+/// gets no mask because of the load is told to come again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_idle_segmenter_is_served_and_a_call_it_cannot_load_for_is_told_to_come_again() {
+    let five = Some(Duration::from_secs(5));
+    let fake = Fake::default();
+    fake.residency(Residency::Idle);
+    let masks = remote(fake.serve().await);
+    settled(&*masks, &MaskState::OnDemand("sam3".into())).await;
+    let engine = over(masks, Setup::default()).await;
+    let (_, said) = capability(&engine).await;
+    assert!(said.served, "{said:?}");
+    let [model] = &said.models[..] else {
+        panic!("the model is listed: {said:?}")
+    };
+    assert_eq!(model.state(), ModelState::OnDemand);
+    send(&engine, click()).await.expect("the call is sent");
+
+    for code in [Code::FailedPrecondition, Code::DeadlineExceeded] {
+        fake.answers(Answers::Fails(code));
+        let (answered, reason, _, retry) = refused(&engine, click()).await;
+        assert_eq!(
+            (answered, reason.as_str(), retry),
+            (Code::Unavailable, "MODEL_LOADING", five),
+            "{code:?}"
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_call_the_segmenter_fails_ends_with_the_reason_of_its_failure() {
     let fake = Fake::default();

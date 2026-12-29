@@ -6,9 +6,12 @@
 
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// The most jobs of the first queue taken in a row while one of the second waits.
 const FIRST_IN_A_ROW: usize = 8;
+/// The longest the thread waits before it asks a decision with a time again, whatever the clock says.
+const MAX_NAP: Duration = Duration::from_millis(250);
 
 /// Which of the two queues a job waits in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +25,26 @@ pub enum Priority {
 /// A job that can tell whether anybody still waits for it.
 pub(crate) trait Waiting {
     fn abandoned(&self) -> bool;
+}
+
+/// What the taking thread does now, as its own rules say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Decision<A> {
+    /// Take a waiting job.
+    Run,
+    /// Do this, and ask again.
+    Act(A),
+    /// Wait for a job or a change, at most this long.
+    Wait(Option<Duration>),
+}
+
+/// What [`Queue::next`] gives the taking thread.
+#[derive(Debug)]
+pub(crate) enum Next<T, A> {
+    Job(T),
+    Act(A),
+    /// The queues are closed, and no waiting job is to be run.
+    Closed,
 }
 
 /// Why a job did not get in.
@@ -46,6 +69,11 @@ impl<T: Waiting> Lines<T> {
     fn forget_the_abandoned(&mut self) {
         self.first.retain(|job| !job.abandoned());
         self.second.retain(|job| !job.abandoned());
+    }
+
+    fn waiting(&mut self) -> bool {
+        self.forget_the_abandoned();
+        !self.first.is_empty() || !self.second.is_empty()
     }
 
     fn choose(&mut self) -> Option<T> {
@@ -112,26 +140,61 @@ impl<T: Waiting> Queue<T> {
         Ok(())
     }
 
-    /// The next job, which counts as running until [`Self::done`]; waits for one. `None` once the queues
-    /// are closed and empty.
-    pub(crate) fn pop(&self) -> Option<T> {
+    /// What `decide` says to do, told whether a job waits. A job taken counts as running until
+    /// [`Self::done`]. Waits while `decide` says so; [`Self::wake`] makes it ask again. A closed queue
+    /// gives the jobs that `decide` runs and then [`Next::Closed`], and nothing else.
+    pub(crate) fn next<A>(&self, mut decide: impl FnMut(bool) -> Decision<A>) -> Next<T, A> {
         let mut lines = self.lines();
         loop {
-            if let Some(job) = lines.choose() {
-                lines.running = true;
-                return Some(job);
-            }
+            let waiting = lines.waiting();
+            let nap = match decide(waiting) {
+                Decision::Run => {
+                    if let Some(job) = lines.choose() {
+                        lines.running = true;
+                        return Next::Job(job);
+                    }
+                    None
+                }
+                Decision::Act(step) if !lines.closed => return Next::Act(step),
+                Decision::Act(_) => None,
+                Decision::Wait(nap) => nap,
+            };
             if lines.closed {
-                return None;
+                return Next::Closed;
             }
-            lines = self
-                .changed
-                .wait(lines)
-                .unwrap_or_else(PoisonError::into_inner);
+            lines = match nap {
+                Some(nap) => {
+                    let waited = self.changed.wait_timeout(lines, nap.min(MAX_NAP));
+                    waited.unwrap_or_else(PoisonError::into_inner).0
+                }
+                None => self
+                    .changed
+                    .wait(lines)
+                    .unwrap_or_else(PoisonError::into_inner),
+            };
         }
     }
 
-    /// The job of the last [`Self::pop`] has run.
+    /// Something that [`Self::next`]'s decision reads has changed.
+    pub(crate) fn wake(&self) {
+        // taken, so that the change is not made between the decision and the wait
+        drop(self.lines());
+        self.changed.notify_all();
+    }
+
+    /// Whether a job waits.
+    pub(crate) fn waiting(&self) -> bool {
+        self.lines().waiting()
+    }
+
+    /// Takes every waiting job out; the queues stay open.
+    pub(crate) fn drain(&self) -> Vec<T> {
+        let mut lines = self.lines();
+        let Lines { first, second, .. } = &mut *lines;
+        first.drain(..).chain(second.drain(..)).collect()
+    }
+
+    /// The job of the last [`Self::next`] has run.
     pub(crate) fn done(&self) {
         self.lines().running = false;
     }
@@ -139,8 +202,7 @@ impl<T: Waiting> Queue<T> {
     /// Whether a job runs or waits.
     pub(crate) fn busy(&self) -> bool {
         let mut lines = self.lines();
-        lines.forget_the_abandoned();
-        lines.running || !lines.first.is_empty() || !lines.second.is_empty()
+        lines.waiting() || lines.running
     }
 
     /// No job gets in from now on; those that wait are still taken.
@@ -154,7 +216,8 @@ impl<T: Waiting> Queue<T> {
         let mut lines = self.lines();
         lines.closed = true;
         lines.running = false;
-        let Lines { first, second, .. } = &mut *lines;
-        first.drain(..).chain(second.drain(..)).collect()
+        drop(lines);
+        self.changed.notify_all();
+        self.drain()
     }
 }

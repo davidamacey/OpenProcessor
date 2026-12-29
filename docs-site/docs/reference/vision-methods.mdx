@@ -97,7 +97,13 @@ queue, `bulk` and `backfill` in another, each with its own 16 places. The first 
 still gets a turn after 8 calls of the first. A call that names no class is `bulk`: send `interactive` for a
 person's click.
 
-**When it cannot answer**, the call says why before your picture is decoded:
+**Loading when needed.** A segmenter set to load on demand (`SEGMENTER_LOAD=on_demand`) holds no card memory
+until somebody asks for a mask, and `Capabilities` lists its model as on demand. A call waits up to 10 seconds, or
+until its deadline, for the load. A load that takes longer goes on, and the call answers `MODEL_LOADING`: send it
+again. So does a call whose load found no room on the card.
+
+**When it cannot answer**, the call says why; only `MODEL_LOADING` of a segmenter that loads on demand can come
+after your picture was decoded:
 
 | Reason | What it means |
 |---|---|

@@ -20,3 +20,9 @@ def test_configured_but_silent_says_what_to_check() -> None:
 
 def test_ready_has_no_next_step() -> None:
     assert segmenter_words(configured=True, reachable=True)[1] is None
+
+
+def test_waiting_for_memory_is_said_as_such_with_nothing_to_fix() -> None:
+    message, step = segmenter_words(configured=True, reachable=True, waiting=True)
+    assert message == 'The segmenter is waiting for memory on the graphics card.'
+    assert step is None

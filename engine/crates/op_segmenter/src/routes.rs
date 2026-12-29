@@ -16,6 +16,7 @@ use op_segment::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 
+use crate::wait;
 use crate::wire::{
     HealthResponse, MAX_PROMPTS, PromptResult, PromptsRequest, PromptsResponse, SegmentRequest,
     SegmentResponse, prompt_spec,
@@ -25,6 +26,13 @@ use crate::wire::{
 pub const BODY_LIMIT: usize = 64 << 20;
 /// How long a request waits for its answer before it is given up with 504.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a request waits for the load of an on-demand model before it is told to come again. The
+/// Python callers give up at 30 s.
+pub const LOAD_WAIT: Duration = Duration::from_secs(20);
+/// `Retry-After` of a full queue, in seconds.
+const QUEUE_RETRY_AFTER: &str = "1";
+/// `Retry-After` of a model that is not loaded yet, in seconds.
+const LOAD_RETRY_AFTER: &str = "5";
 /// How many requests are in flight at once, decoding or waiting for the model: the model thread's second
 /// queue, one running job and two decoding. A request beyond it answers 503 before its body is decoded.
 pub const MAX_IN_FLIGHT: usize = crate::QUEUE_CAPACITY + 3;
@@ -71,7 +79,7 @@ pub fn router(app: App) -> Router {
 pub struct ApiError {
     status: StatusCode,
     detail: String,
-    retry_after: bool,
+    retry_after: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -84,7 +92,15 @@ impl ApiError {
         Self {
             status,
             detail: detail.into(),
-            retry_after: false,
+            retry_after: None,
+        }
+    }
+
+    /// 503 that says when to come again: busy, not broken.
+    fn busy(detail: impl Into<String>, retry_after: &'static str) -> Self {
+        Self {
+            retry_after: Some(retry_after),
+            ..Self::new(StatusCode::SERVICE_UNAVAILABLE, detail)
         }
     }
 
@@ -100,10 +116,8 @@ impl From<SegmentError> for ApiError {
             SegmentError::NotReady(_) | SegmentError::Stopped => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, detail)
             }
-            SegmentError::QueueFull => Self {
-                retry_after: true,
-                ..Self::new(StatusCode::SERVICE_UNAVAILABLE, detail)
-            },
+            SegmentError::QueueFull => Self::busy(detail, QUEUE_RETRY_AFTER),
+            SegmentError::WaitingForMemory => Self::busy(detail, LOAD_RETRY_AFTER),
             SegmentError::BadImage(_) => Self::new(StatusCode::BAD_REQUEST, detail),
             SegmentError::BadPrompt(_) | SegmentError::TooManyRuns => Self::unprocessable(detail),
             SegmentError::Model(_) => {
@@ -124,10 +138,10 @@ impl IntoResponse for ApiError {
             }),
         )
             .into_response();
-        if self.retry_after {
+        if let Some(seconds) = self.retry_after {
             response
                 .headers_mut()
-                .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+                .insert(header::RETRY_AFTER, HeaderValue::from_static(seconds));
         }
         response
     }
@@ -141,6 +155,8 @@ async fn health(State(app): State<Arc<App>>) -> Json<HealthResponse> {
     let (status, reason, loaded) = match app.segmenter.status() {
         Status::Ready => ("healthy", None, true),
         Status::Loading => ("loading", None, false),
+        Status::Idle => ("idle", None, false),
+        Status::WaitingForMemory => ("waiting_for_memory", None, false),
         Status::NotReady(reason) => ("not_ready", Some(reason), false),
     };
     Json(HealthResponse {
@@ -152,6 +168,7 @@ async fn health(State(app): State<Arc<App>>) -> Json<HealthResponse> {
         instances: u8::from(loaded),
         max_candidates: MAX_CANDIDATES,
         default_min_score: DEFAULT_MIN_SCORE,
+        on_demand: app.segmenter.on_demand(),
     })
 }
 
@@ -159,8 +176,10 @@ async fn health(State(app): State<Arc<App>>) -> Json<HealthResponse> {
 fn admit(app: &App) -> Result<tokio::sync::OwnedSemaphorePermit, ApiError> {
     match app.segmenter.status() {
         Status::Ready => {}
-        Status::Loading => return Err(SegmentError::NotReady("model still loading".into()).into()),
         Status::NotReady(reason) => return Err(SegmentError::NotReady(reason).into()),
+        // a model loaded on demand is loaded for the job
+        Status::Loading | Status::Idle | Status::WaitingForMemory if app.segmenter.on_demand() => {}
+        _ => return Err(SegmentError::NotReady("model still loading".into()).into()),
     }
     Arc::clone(&app.in_flight)
         .try_acquire_owned()
@@ -187,9 +206,11 @@ async fn run(
         prompts,
         return_masks,
     })?;
-    let outcomes = tokio::time::timeout(app.timeout, reply)
+    let answered = wait::answered(app.segmenter.changes(), reply, LOAD_WAIT);
+    let outcomes = tokio::time::timeout(app.timeout, answered)
         .await
         .map_err(|_| ApiError::new(StatusCode::GATEWAY_TIMEOUT, "segmentation timed out"))?
+        .ok_or_else(|| ApiError::busy("the model is still loading", LOAD_RETRY_AFTER))?
         .map_err(|_| SegmentError::Stopped)??;
     Ok((outcomes, started.elapsed().as_secs_f64() * 1000.0))
 }

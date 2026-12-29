@@ -3,7 +3,9 @@
 //! for the engine over gRPC on a port of its own (plan 39).
 //!
 //! * [`settings`]: `SEGMENTER_LISTEN_PORT`, `SEGMENTER_GRPC_PORT`, `SEGMENTER_LOG_LEVEL`,
-//!   `SEGMENTER_MODEL_DIR` and `SEGMENTER_PRECISION`, and the refusal to start with a retired setting.
+//!   `SEGMENTER_MODEL_DIR`, `SEGMENTER_PRECISION`, `SEGMENTER_LOAD`, `SEGMENTER_IDLE_UNLOAD_S` and
+//!   `SEGMENTER_NEED_MIB`, and the refusal to start with a retired setting.
+//! * [`card`]: the card's UUID and free memory, through NVML.
 //! * [`wire`]: the request and response bodies.
 //! * [`routes`]: the router, its bounds and its error answers.
 //! * [`grpc`]: the gRPC service.
@@ -11,11 +13,13 @@
 //! * [`probe`]: `op-segmenter health`.
 #![forbid(unsafe_code)]
 
+pub mod card;
 pub mod grpc;
 pub mod probe;
 pub mod routes;
 pub mod serve;
 pub mod settings;
+mod wait;
 pub mod wire;
 
 /// How many jobs wait for the model thread, in each of its two queues.

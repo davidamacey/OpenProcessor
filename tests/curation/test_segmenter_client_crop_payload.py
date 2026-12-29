@@ -8,7 +8,12 @@ from typing import Any
 import httpx
 import pytest
 
-from scripts.curation.worker.client import SegmenterClient
+from scripts.curation.worker.client import (
+    SegmenterAllHostsDownError,
+    SegmenterClient,
+    SegmenterRequestFailedError,
+)
+from src.services.detection import segmenter_state
 
 
 pytestmark = pytest.mark.asyncio
@@ -53,3 +58,51 @@ async def test_crop_path_ignores_polygons_the_server_sends() -> None:
 async def test_disabled_client_returns_empty_without_a_call() -> None:
     sam = SegmenterClient(base_url=None, source_name='sam3')
     assert await sam.segment_multi(_JPEG) == []
+
+
+def _clocked(monkeypatch: pytest.MonkeyPatch, handler: Any) -> SegmenterClient:
+    """A client whose clock moves only when the busy wait sleeps."""
+    sam = _client(handler)
+    at = [1000.0]
+
+    async def sleep(seconds: float) -> None:
+        at[0] += seconds
+
+    monkeypatch.setattr(segmenter_state, '_sleep', sleep)
+    sam._now = lambda: at[0]
+    return sam
+
+
+async def test_a_loading_segmenter_is_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    replies = [
+        httpx.Response(503, headers={'Retry-After': '5'}),
+        httpx.Response(200, json={'candidates': [{'bbox_norm': [0, 0, 1, 1], 'score': 0.9}]}),
+    ]
+    sam = _clocked(monkeypatch, lambda _r: replies.pop(0))
+    assert len(await sam.segment_multi(_JPEG)) == 1
+
+
+@pytest.mark.parametrize(
+    ('headers', 'calls_made'),
+    [
+        # busy for longer than the wait: the circuit stays closed, and the fourth item is asked too
+        ({'Retry-After': '30'}, 4 * 7),
+        # without the header it is an outage: three of them open the circuit
+        ({}, 3),
+    ],
+)
+async def test_a_busy_answer_does_not_open_the_circuit(
+    monkeypatch: pytest.MonkeyPatch, headers: dict[str, str], calls_made: int
+) -> None:
+    asked: list[int] = []
+
+    def handler(_r: httpx.Request) -> httpx.Response:
+        asked.append(1)
+        assert len(asked) < 100, 'the wait has no end'
+        return httpx.Response(503, headers=headers)
+
+    sam = _clocked(monkeypatch, handler)
+    for _ in range(4):
+        with pytest.raises((SegmenterRequestFailedError, SegmenterAllHostsDownError)):
+            await sam.segment_multi(_JPEG)
+    assert len(asked) == calls_made

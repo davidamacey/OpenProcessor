@@ -2934,9 +2934,12 @@ services:
       - SEGMENTER_LOG_LEVEL=${SEGMENTER_LOG_LEVEL:-info}
       - SEGMENTER_MODEL_DIR=/models/sam3
       - SEGMENTER_PRECISION=${SEGMENTER_PRECISION:-bf16}
+      - SEGMENTER_LOAD=${SEGMENTER_LOAD:-start}
+      - SEGMENTER_IDLE_UNLOAD_S=${SEGMENTER_IDLE_UNLOAD_S:-0}
+      - SEGMENTER_NEED_MIB=${SEGMENTER_NEED_MIB:-2881}
       - CUDA_CACHE_PATH=/var/cache/op-segmenter/cuda
     healthcheck:
-      # `op-segmenter health` asks GET /health and succeeds only when the model is loaded.
+      # `op-segmenter health` asks GET /health and succeeds when the model is loaded, or loads when needed.
       test: ["CMD", "op-segmenter", "health"]
       interval: 15s
       timeout: 5s

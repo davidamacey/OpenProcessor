@@ -365,7 +365,7 @@ impl View<'_> {
         let state = match masks {
             MaskState::Ready(_) => ModelState::Loaded,
             // installed and not in memory yet
-            MaskState::Loading(_) => ModelState::OnDemand,
+            MaskState::OnDemand(_) | MaskState::Loading(_) => ModelState::OnDemand,
             MaskState::Failed(_) | MaskState::Unreachable => ModelState::NotInstalled,
         };
         let model = |name: &str| ModelCapability {

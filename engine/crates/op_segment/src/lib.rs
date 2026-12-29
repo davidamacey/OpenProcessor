@@ -6,6 +6,7 @@
 //! * [`segmenter`]: the [`Segmenter`] trait the service holds, and the job types.
 //! * [`queue`]: the two queues in front of the model thread, and which job is next.
 //! * [`model`]: [`SegmentModel`], `sam3rs::Sam3` on one thread behind them.
+//! * [`residency`]: when a model loaded on demand is loaded and given back.
 //! * [`shapes`]: one object's clicks, and the model over a 1008x1008 picture (plan 39).
 //! * [`masks`]: words and clicks on such a picture to masks at its display size, and the embedding kept.
 //!
@@ -19,6 +20,7 @@ pub mod error;
 pub mod masks;
 pub mod model;
 pub mod queue;
+pub mod residency;
 pub mod segmenter;
 pub mod shapes;
 
@@ -35,6 +37,7 @@ pub use masks::{
 };
 pub use model::{Engine, Sam3Config, SegmentModel};
 pub use queue::Priority;
+pub use residency::{Card, CardFacts, Clock, KEEP_FREE_BYTES, LEASE_SILENCE, LoadError, OnDemand};
 pub use sam3rs::{Detection, PointPrompt, Precision, RgbImage};
 pub use segmenter::{
     Job, JobResult, MAX_PROMPT_BYTES, MasksReply, MasksResult, PromptOutcome, PromptSpec, Reply,

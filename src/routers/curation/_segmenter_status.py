@@ -7,8 +7,10 @@ from src.services.detection.segmenter_health import segmenter_availability, segm
 
 
 async def segmenter_status() -> SegmenterAvailability:
-    configured, reachable = await segmenter_availability()
-    message, next_step = segmenter_words(configured=configured, reachable=reachable)
+    configured, reachable, waiting = await segmenter_availability()
+    message, next_step = segmenter_words(
+        configured=configured, reachable=reachable, waiting=waiting
+    )
     return SegmenterAvailability(
         configured=configured, reachable=reachable, message=message, next_step=next_step
     )

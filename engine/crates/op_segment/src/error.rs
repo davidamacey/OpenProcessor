@@ -11,6 +11,9 @@ pub enum SegmentError {
     /// The bounded queue in front of the model thread is full.
     #[error("the segmentation queue is full")]
     QueueFull,
+    /// The load the job waited for was refused: the card has no room for the model now.
+    #[error("The segmenter is waiting for memory on the graphics card.")]
+    WaitingForMemory,
     /// The model thread has stopped.
     #[error("the segmenter has stopped")]
     Stopped,

@@ -138,7 +138,8 @@ pub struct PromptsResponse {
 /// The answer of `GET /health`.
 #[derive(Debug, Serialize)]
 pub struct HealthResponse {
-    /// `healthy`, `loading` or `not_ready`.
+    /// `healthy`, `loading` or `not_ready`; of a model loaded on demand also `idle` (not on the card)
+    /// and `waiting_for_memory` (not on the card, and its last load was refused).
     pub status: &'static str,
     /// Why the service is not ready and will not become so without an operator.
     pub reason: Option<String>,
@@ -154,4 +155,7 @@ pub struct HealthResponse {
     pub max_candidates: usize,
     /// The score floor of a request that omits `min_score`.
     pub default_min_score: f32,
+    /// The model is loaded when it is needed; said only then.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub on_demand: bool,
 }

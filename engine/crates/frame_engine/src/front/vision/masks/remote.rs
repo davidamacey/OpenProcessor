@@ -73,11 +73,13 @@ impl Masks for RemoteMasks {
     async fn shapes(&self, ask: MaskAsk) -> Result<Vec<pb::PromptResult>, Refusal> {
         let within = ask.within;
         let ends = Instant::now() + within;
+        // as the call starts: the poll may see the model loaded before the call has ended
+        let loads = matches!(self.state(), MaskState::OnDemand(_));
         let mut request = Request::new(wire(ask));
         // the channel holds the call to it, and the segmenter's server reads it too
         request.set_timeout(within);
         let reply = self.client.clone().masks(request).await;
-        let reply = reply.map_err(|status| refused(&status, Instant::now() >= ends))?;
+        let reply = reply.map_err(|status| refused(&status, Instant::now() >= ends, loads))?;
         reply.into_inner().answers.into_iter().map(result).collect()
     }
 
@@ -88,7 +90,8 @@ impl Masks for RemoteMasks {
 
 async fn poll(mut client: SegmenterClient<Channel>, said: watch::Sender<MaskState>) {
     loop {
-        let mut request = Request::new(seg::StateRequest {});
+        // no lease: the segmenter's own guard says when the model is loaded
+        let mut request = Request::new(seg::StateRequest::default());
         request.set_timeout(POLL_LIMIT);
         let answered = tokio::time::timeout(POLL_LIMIT, client.state(request)).await;
         let now = match answered {
@@ -110,6 +113,8 @@ async fn poll(mut client: SegmenterClient<Channel>, said: watch::Sender<MaskStat
 fn state_of(reply: &seg::StateReply) -> MaskState {
     let model = reply.model.clone();
     match reply.residency() {
+        Residency::Idle => MaskState::OnDemand(model),
+        Residency::Loading if reply.on_demand => MaskState::OnDemand(model),
         Residency::Loading => MaskState::Loading(model),
         Residency::Ready => MaskState::Ready(model),
         Residency::Failed => MaskState::Failed(model),
@@ -120,6 +125,9 @@ fn state_of(reply: &seg::StateReply) -> MaskState {
 fn say(state: &MaskState) {
     match state {
         MaskState::Unreachable => tracing::warn!("the segmenter does not answer"),
+        MaskState::OnDemand(model) => {
+            tracing::info!("the segmenter loads {model} when a call needs it");
+        }
         MaskState::Loading(model) => tracing::info!("the segmenter is loading {model}"),
         MaskState::Ready(model) => tracing::info!("the segmenter serves {model}"),
         MaskState::Failed(model) => {
@@ -224,9 +232,18 @@ fn timed_out(status: &Status) -> bool {
     .any(<dyn std::error::Error>::is::<tonic::TimeoutExpired>)
 }
 
-/// What a failed call means to the caller; `late` when the call's time was up.
-fn refused(status: &Status, late: bool) -> Refusal {
+/// What a failed call means to the caller; `late` when the call's time was up, `loads` when the model
+/// was not loaded as the call started.
+fn refused(status: &Status, late: bool, loads: bool) -> Refusal {
     let not_there = || Refusal::new(Reason::EngineNotReady).retry_after(SEGMENTER_RETRY);
+    let loading = || Refusal::new(Reason::ModelLoading).retry_after(SEGMENTER_RETRY);
+    let ran_out = late
+        || timed_out(status)
+        || matches!(status.code(), Code::DeadlineExceeded | Code::Cancelled);
+    // the time ran out while the model was on its way: the load goes on, and the call is worth another try
+    if ran_out && loads {
+        return loading();
+    }
     if late || timed_out(status) {
         return Refusal::new(Reason::Deadline);
     }
@@ -237,6 +254,8 @@ fn refused(status: &Status, late: bool) -> Refusal {
     }
     match status.code() {
         Code::Unavailable => not_there(),
+        // loaded on demand and not loaded yet
+        Code::FailedPrecondition => loading(),
         Code::ResourceExhausted => Refusal::new(Reason::QueueFull).retry_after(LIMIT_RETRY_AFTER),
         // the segmenter ends a call at the time it was given
         Code::DeadlineExceeded | Code::Cancelled => Refusal::new(Reason::Deadline),

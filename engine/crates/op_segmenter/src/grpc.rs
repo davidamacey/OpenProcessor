@@ -5,10 +5,14 @@
 //! (`grpc-timeout`) passes, tonic drops the call, and with it the job's pending answer, so a job that has
 //! not started leaves its queue.
 //!
+//! A model loaded on demand is waited for at most 10 s: the call then ends `FAILED_PRECONDITION`, as one
+//! whose load was refused for memory does, and the load goes on.
+//!
 //! No log line and no status holds a word, a point or a box: the model's own error texts can hold them,
 //! so they are dropped here.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use op_segment::{
     FoundMask, MaskJob, MaskOutcome, MaskPrompt, Priority, PromptSpec, SegmentError, Segmenter,
@@ -19,15 +23,21 @@ use op_segment_proto::v1::prompt_answer::Outcome;
 use op_segment_proto::v1::prompt_error::Reason;
 use op_segment_proto::v1::segmenter_server::{Segmenter as Rpc, SegmenterServer};
 use op_segment_proto::v1::{
-    Bounds, Candidate, Candidates, MaskRuns, MasksReply, MasksRequest, Point,
-    Priority as AskedPriority, PromptAnswer, PromptError, Residency, StateReply, StateRequest,
+    Bounds, Candidate, Candidates, LoadReply, LoadRequest, MaskRuns, MasksReply, MasksRequest,
+    Point, Priority as AskedPriority, PromptAnswer, PromptError, Residency, StateReply,
+    StateRequest, UnloadReply, UnloadRequest,
 };
 use op_segment_proto::{MAX_REPLY_BYTES, MAX_REQUEST_BYTES};
 use tonic::{Request, Response};
 
+use crate::wait;
+
 /// The model's name on both ports.
 pub const MODEL: &str = "sam3";
 const MODEL_FAILED: &str = "the model failed on this picture";
+const NOT_LOADED: &str = "the model is not loaded yet";
+/// The longest a call for masks waits for a load (plan 39 section D3).
+pub const LOAD_WAIT: Duration = Duration::from_secs(10);
 
 /// `op.segment.v1.Segmenter` over the model.
 pub struct MaskService {
@@ -35,9 +45,15 @@ pub struct MaskService {
 }
 
 impl MaskService {
+    /// The service over `segmenter`.
+    #[must_use]
+    pub fn new(segmenter: Arc<dyn Segmenter>) -> Self {
+        Self { segmenter }
+    }
+
     /// The service, with the message limits of the contract.
     pub fn server(segmenter: Arc<dyn Segmenter>) -> SegmenterServer<Self> {
-        SegmenterServer::new(Self { segmenter })
+        SegmenterServer::new(Self::new(segmenter))
             .max_decoding_message_size(MAX_REQUEST_BYTES)
             .max_encoding_message_size(MAX_REPLY_BYTES)
     }
@@ -45,18 +61,43 @@ impl MaskService {
 
 #[tonic::async_trait]
 impl Rpc for MaskService {
-    async fn state(&self, _: Request<StateRequest>) -> Result<Response<StateReply>, tonic::Status> {
+    async fn state(
+        &self,
+        request: Request<StateRequest>,
+    ) -> Result<Response<StateReply>, tonic::Status> {
+        let asked = request.into_inner();
+        self.segmenter.polled(asked.leases, asked.load_refused);
         let (residency, reason) = match self.segmenter.status() {
             Status::Loading => (Residency::Loading, String::new()),
             Status::Ready => (Residency::Ready, String::new()),
+            Status::Idle | Status::WaitingForMemory => (Residency::Idle, String::new()),
             Status::NotReady(reason) => (Residency::Failed, reason),
         };
+        let card = self.segmenter.card();
         Ok(Response::new(StateReply {
             model: MODEL.into(),
             residency: residency.into(),
             reason,
             busy: self.segmenter.busy(),
+            load_wanted: self.segmenter.load_wanted(),
+            need_bytes: card.need_bytes,
+            gpu_uuid: card.uuid,
+            on_demand: self.segmenter.on_demand(),
         }))
+    }
+
+    async fn load(&self, _: Request<LoadRequest>) -> Result<Response<LoadReply>, tonic::Status> {
+        self.segmenter.load();
+        Ok(Response::new(LoadReply {}))
+    }
+
+    async fn unload(
+        &self,
+        _: Request<UnloadRequest>,
+    ) -> Result<Response<UnloadReply>, tonic::Status> {
+        // a model thread that is gone holds nothing it could still give back
+        let unloaded = self.segmenter.unload().await.unwrap_or(false);
+        Ok(Response::new(UnloadReply { unloaded }))
     }
 
     async fn masks(
@@ -72,11 +113,13 @@ impl Rpc for MaskService {
         // before the job takes a place in the model's queue
         job.check().map_err(refused)?;
         let display = job.display;
-        let outcomes = self
+        let reply = self
             .segmenter
             .submit_masks(job, priority)
-            .map_err(refused)?
+            .map_err(refused)?;
+        let outcomes = wait::answered(self.segmenter.changes(), reply, LOAD_WAIT)
             .await
+            .ok_or_else(|| tonic::Status::failed_precondition(NOT_LOADED))?
             .map_err(|_| refused(SegmentError::Stopped))?
             .map_err(refused)?;
         let answers = outcomes
@@ -126,6 +169,7 @@ fn refused(error: SegmentError) -> tonic::Status {
             tonic::Status::unavailable(error.to_string())
         }
         SegmentError::QueueFull => tonic::Status::resource_exhausted(error.to_string()),
+        SegmentError::WaitingForMemory => tonic::Status::failed_precondition(error.to_string()),
         SegmentError::BadPrompt(_) => tonic::Status::invalid_argument(error.to_string()),
         SegmentError::BadImage(_) | SegmentError::TooManyRuns | SegmentError::Model(_) => {
             tracing::error!("the model failed on a call for masks");

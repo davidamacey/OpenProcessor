@@ -103,7 +103,7 @@ export interface ModelClassMappingResponse {
 }
 
 export type ModelStatus =
-  'ready' | 'not_ready' | 'unavailable' | 'not_configured' | 'not_installed';
+  'ready' | 'busy' | 'not_ready' | 'unavailable' | 'not_configured' | 'not_installed';
 export type ModelKind = 'frame_engine' | 'vlm' | 'external';
 
 export interface ModelInfo {

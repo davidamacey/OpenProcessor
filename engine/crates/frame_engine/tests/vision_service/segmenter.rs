@@ -131,9 +131,23 @@ impl Segmenter for Fake {
         Ok(Response::new(seg::StateReply {
             model: "sam3".to_owned(),
             residency: residency.into(),
-            reason: String::new(),
-            busy: false,
+            on_demand: residency == Residency::Idle,
+            ..seg::StateReply::default()
         }))
+    }
+
+    async fn load(
+        &self,
+        _request: Request<seg::LoadRequest>,
+    ) -> Result<Response<seg::LoadReply>, Status> {
+        Err(Status::unimplemented("the engine books no memory yet"))
+    }
+
+    async fn unload(
+        &self,
+        _request: Request<seg::UnloadRequest>,
+    ) -> Result<Response<seg::UnloadReply>, Status> {
+        Err(Status::unimplemented("the engine books no memory yet"))
     }
 
     async fn masks(

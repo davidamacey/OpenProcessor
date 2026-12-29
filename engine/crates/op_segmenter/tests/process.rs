@@ -132,7 +132,11 @@ async fn both_ports_are_served_until_the_process_is_told_to_stop() {
     let mut client = SegmenterClient::new(endpoint.connect().await.unwrap());
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        let state = client.state(StateRequest {}).await.unwrap().into_inner();
+        let state = client
+            .state(StateRequest::default())
+            .await
+            .unwrap()
+            .into_inner();
         if state.residency() == Residency::Failed {
             assert!(
                 state.reason.contains("op-segmenter-test-no-weights"),
@@ -159,6 +163,47 @@ async fn both_ports_are_served_until_the_process_is_told_to_stop() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
     assert!(ended.success(), "{ended:?}");
+}
+
+/// A service told to load on demand, on a machine whose card it cannot read, says so from its start: a
+/// load it cannot guard is never tried.
+#[tokio::test]
+async fn on_demand_without_a_card_to_read_is_failed_and_says_why() {
+    let mut child = bin()
+        .env("SEGMENTER_LISTEN_PORT", "0")
+        .env("SEGMENTER_GRPC_PORT", "0")
+        .env("SEGMENTER_LOAD", "on_demand")
+        .env("CUDA_VISIBLE_DEVICES", "")
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    let _child = Running(child);
+    let (line_tx, line_rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in lines.map_while(Result::ok) {
+            let _ = line_tx.send(line);
+        }
+    });
+    let listening: serde_json::Value = loop {
+        let line = line_rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        if line.contains("the segmenter is listening") {
+            break serde_json::from_str(&line).unwrap();
+        }
+    };
+    let address = listening["grpc"].as_str().unwrap();
+    let port = address.rsplit_once(':').unwrap().1;
+    let endpoint = Endpoint::from_shared(format!("http://127.0.0.1:{port}")).unwrap();
+    let mut client = SegmenterClient::new(endpoint.connect().await.unwrap());
+    let state = client.state(StateRequest::default()).await.unwrap();
+    let state = state.into_inner();
+    assert_eq!(state.residency(), Residency::Failed);
+    assert!(state.on_demand);
+    assert_eq!(
+        state.reason,
+        "SAM 3 cannot be loaded on demand: CUDA_VISIBLE_DEVICES shows no card"
+    );
 }
 
 /// Set, a run of the test below is the segmenter itself: the service of the binary over a model that panics.

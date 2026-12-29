@@ -521,7 +521,12 @@ async fn each_priority_has_its_own_places_and_the_state_says_busy() {
     let queued = Arc::clone(&watched.queued);
     let host = host(Arc::new(watched)).await;
     let busy = async || {
-        let state = host.client.clone().state(StateRequest {}).await.unwrap();
+        let state = host
+            .client
+            .clone()
+            .state(StateRequest::default())
+            .await
+            .unwrap();
         state.into_inner().busy
     };
     assert!(!busy().await);
@@ -602,8 +607,9 @@ impl Segmenter for Still {
     fn submit_masks(&self, _: MaskJob, _: QueuePriority) -> Result<PendingMasks, SegmentError> {
         Err(match &self.0 {
             Status::Ready => SegmentError::QueueFull,
-            Status::Loading => SegmentError::NotReady("model still loading".into()),
             Status::NotReady(reason) => SegmentError::NotReady(reason.clone()),
+            Status::WaitingForMemory => SegmentError::WaitingForMemory,
+            Status::Loading | Status::Idle => SegmentError::NotReady("model still loading".into()),
         })
     }
 }
@@ -635,14 +641,14 @@ async fn the_state_is_told_and_a_call_that_cannot_be_taken_says_why() {
         ),
     ] {
         let mut host = host(Arc::new(Still(status))).await;
-        let state = host.client.state(StateRequest {}).await.unwrap();
+        let state = host.client.state(StateRequest::default()).await.unwrap();
         assert_eq!(
             state.into_inner(),
             StateReply {
                 model: "sam3".into(),
                 residency: residency.into(),
                 reason: reason.into(),
-                busy: false,
+                ..StateReply::default()
             }
         );
         let refused = host
@@ -734,8 +740,7 @@ async fn a_prompt_fails_alone_with_its_reason() {
     assert_eq!(error_of(&answers[3]), too_many);
 }
 
-/// The most this process has held, in KiB (`VmHWM`, `proc_pid_status(5)`). nextest runs each test in a
-/// process of its own.
+/// The most this process has held, in KiB (`VmHWM`, `proc_pid_status(5)`).
 #[cfg(target_os = "linux")]
 fn peak_kib() -> u64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
@@ -746,10 +751,44 @@ fn peak_kib() -> u64 {
         .unwrap_or_else(|| panic!("no VmHWM in /proc/self/status"))
 }
 
+/// Set, a run of the memory test is the one that measures.
+#[cfg(target_os = "linux")]
+const MEASURING: &str = "SEGMENTER_TEST_MEASURING";
+
+/// Run the test `name` of this file alone in a process of its own, within three times [`PATIENCE`]:
+/// `cargo test` runs the tests of a file in one, and the peak is of the whole process.
+#[cfg(target_os = "linux")]
+fn alone(name: &str) {
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name])
+        .env(MEASURING, "1")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ends = std::time::Instant::now() + 3 * PATIENCE;
+    while child.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() > ends {
+            child.kill().unwrap();
+            panic!("{name} did not end");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let out = child.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    // a name that matches no test passes too: it must have run
+    assert!(out.status.success() && said.contains("1 passed"), "{said}");
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn thirty_two_masks_hold_no_more_for_a_display_of_ten_thousand_squared_than_for_a_small_one()
 {
+    if std::env::var_os(MEASURING).is_none() {
+        alone(
+            "thirty_two_masks_hold_no_more_for_a_display_of_ten_thousand_squared_than_for_a_small_one",
+        );
+        return;
+    }
     let mut host = host(model(4, None).await).await;
     let prompts: Vec<Prompt> = (0..32_u8)
         .map(|i| {
@@ -772,7 +811,8 @@ async fn thirty_two_masks_hold_no_more_for_a_display_of_ten_thousand_squared_tha
         peaks.push(peak_kib());
     }
     // one mask at that size is 97,656 KiB
-    let grown = peaks[2] - peaks[1];
+    // the kernel's counters are approximate: a later reading may be a little lower
+    let grown = peaks[2].saturating_sub(peaks[1]);
     assert!(grown < 16 * 1024, "{grown} KiB more, of {peaks:?}");
 }
 

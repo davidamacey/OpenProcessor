@@ -2394,6 +2394,45 @@ bf16 (default), tf32 or fp32 (the parity reference).
 service = "front"
 
 [[setting]]
+name = "SEGMENTER_LOAD"
+class = "B"
+group = "VLM and segmenter"
+kind = "tuning"
+default = "start"
+summary = "When the segmenter loads its model: start or on_demand."
+detail = """
+start (default) loads the model when the segmenter starts and keeps it on the card. on_demand loads it when
+a mask, a labeling pass or a test needs it, so it takes no card memory until then. A load that would leave
+less than 1,024 MiB of the card free is refused and asked again by the next request.
+"""
+service = "front"
+
+[[setting]]
+name = "SEGMENTER_IDLE_UNLOAD_S"
+class = "B"
+group = "VLM and segmenter"
+kind = "tuning"
+default = "0"
+summary = "Seconds without work after which an on-demand segmenter gives its card memory back; 0 never."
+detail = """
+Only with SEGMENTER_LOAD=on_demand. The model is never given back while it works or has work waiting.
+"""
+service = "front"
+
+[[setting]]
+name = "SEGMENTER_NEED_MIB"
+class = "B"
+group = "VLM and segmenter"
+kind = "tuning"
+default = "2881"
+summary = "Card memory in MiB that one load of the segmenter's model is booked with."
+detail = """
+An on-demand load needs this much card memory free, and 1,024 MiB more. The default is the most that is safe
+beside the photo library on a 12 GB card; it is not a measurement of the model.
+"""
+service = "front"
+
+[[setting]]
 name = "VLM_DTYPE"
 class = "B"
 group = "VLM and segmenter"

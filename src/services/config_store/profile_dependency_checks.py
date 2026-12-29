@@ -13,6 +13,7 @@ from src.config.env import env_str
 from src.db.repos.classes import ClassRegistryError
 from src.services.config_store.profile_field_checks import _needs_ocr_models
 from src.services.config_store.profile_issues import IssueBuilder, region_issue as _issue
+from src.services.detection.segmenter_state import takes_work
 from src.services.models.model_readiness import installed_models, ocr_input_problem
 
 
@@ -331,7 +332,7 @@ async def _check_segmenter(
             status, last_error = await segmenter_health()
         except (httpx.HTTPError, OSError, ValueError) as exc:
             status, last_error = 'unavailable', str(exc)
-        if status != 'ready':
+        if not takes_work(status):
             severity = 'error' if for_activation else 'warning'
             issues.append(
                 _issue(

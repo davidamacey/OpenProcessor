@@ -3,13 +3,15 @@
 
 use std::error::Error;
 use std::process::ExitCode;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
 use op_config::Env;
-use op_segment::{Sam3Config, SegmentModel};
+use op_segment::{Card, CardFacts, OnDemand, Sam3Config, SegmentError, SegmentModel};
+use op_segmenter::card::{CardError, NoCard, NvmlCard};
 use op_segmenter::serve::{SHUTDOWN_GRACE, Stopped, log_panics_by_place, serve_model, stop_signal};
-use op_segmenter::settings::{Settings, start};
+use op_segmenter::settings::{LoadMode, Settings, start};
 use op_segmenter::{QUEUE_CAPACITY, probe};
 use tokio::net::TcpListener;
 use tracing::level_filters::LevelFilter;
@@ -44,7 +46,47 @@ fn init_logging(level: LevelFilter) {
         .init();
 }
 
+/// The model as the settings say, loading now or waiting to be needed, on the card `opened` reads.
+fn start_model(
+    settings: &Settings,
+    opened: Result<NvmlCard, CardError>,
+) -> Result<SegmentModel, SegmentError> {
+    let config = Sam3Config {
+        dir: settings.model_dir.clone(),
+        precision: settings.precision,
+        queue_capacity: QUEUE_CAPACITY,
+    };
+    let (uuid, card, fault): (String, Arc<dyn Card>, _) = match opened {
+        Ok(card) => (card.uuid().to_owned(), Arc::new(card), None),
+        Err(why) => {
+            tracing::warn!("{why}");
+            (String::new(), Arc::new(NoCard), Some(why))
+        }
+    };
+    let facts = CardFacts {
+        uuid,
+        need_bytes: settings.need_bytes,
+    };
+    let model = match settings.load {
+        LoadMode::Start => SegmentModel::start_sam3(config)?,
+        LoadMode::OnDemand => SegmentModel::start_sam3_on_demand(
+            config,
+            OnDemand {
+                card,
+                // without the card's free memory a load cannot be guarded
+                fault: fault.map(|why| format!("SAM 3 cannot be loaded on demand: {why}")),
+                need_bytes: settings.need_bytes,
+                idle_unload: settings.idle_unload,
+                clock: Arc::new(Instant::now),
+            },
+        )?,
+    };
+    Ok(model.with_card(facts))
+}
+
 fn run_service(settings: &Settings) -> Result<(), Box<dyn Error>> {
+    // NVML's calls block: it is opened before there is an async worker
+    let card = NvmlCard::open(settings.visible_devices.as_deref());
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -57,11 +99,7 @@ fn run_service(settings: &Settings) -> Result<(), Box<dyn Error>> {
             grpc = %grpc_listener.local_addr()?,
             "the segmenter is listening"
         );
-        let model = SegmentModel::start_sam3(Sam3Config {
-            dir: settings.model_dir.clone(),
-            precision: settings.precision,
-            queue_capacity: QUEUE_CAPACITY,
-        })?;
+        let model = start_model(settings, card)?;
         let ended = Box::pin(serve_model(
             model,
             listener,

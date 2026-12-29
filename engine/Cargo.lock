@@ -3557,6 +3557,7 @@ dependencies = [
  "clap",
  "http-body-util",
  "image",
+ "nvml-wrapper",
  "op_config",
  "op_segment",
  "op_segment_proto",

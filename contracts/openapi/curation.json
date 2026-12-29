@@ -78216,7 +78216,7 @@
         "type": "object"
       },
       "SegmenterAvailability": {
-        "description": "The segmenter every open-vocabulary run needs. ``configured``: a\nsegmenter URL is set; ``reachable``: it answered its health probe and has\nits model loaded (never true when not configured). The same fact\n``GET /models/status`` reports in its segmenter row.",
+        "description": "The segmenter every open-vocabulary run needs. ``configured``: a\nsegmenter URL is set; ``reachable``: it answered its health probe and takes\nwork: its model is loaded, loads when a call needs it, or is waiting for\ncard memory (never true when not configured). The same fact\n``GET /models/status`` reports in its segmenter row.",
         "properties": {
           "configured": {
             "title": "Configured",

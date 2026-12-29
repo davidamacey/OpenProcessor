@@ -23,7 +23,7 @@ use op_segmenter::serve::{Stopped, serve};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tower::ServiceExt;
 
 const CASES: &str = include_str!(concat!(
@@ -32,11 +32,15 @@ const CASES: &str = include_str!(concat!(
 ));
 
 type Handler = dyn Fn(Job) -> Result<Reply, SegmentError> + Send + Sync;
+/// Where the test answers the job that was taken last.
+type Held = Arc<Mutex<Option<oneshot::Sender<JobResult>>>>;
 
 struct Stub {
     status: Mutex<Status>,
     handler: Box<Handler>,
     seen: Mutex<Vec<Vec<PromptSpec>>>,
+    /// Set for a model that is loaded on demand: its status, as it changes.
+    changes: Option<watch::Sender<Status>>,
 }
 
 impl Stub {
@@ -48,7 +52,31 @@ impl Stub {
             status: Mutex::new(status),
             handler: Box::new(handler),
             seen: Mutex::default(),
+            changes: None,
         })
+    }
+
+    /// A model loaded on demand that starts in `status`; its jobs are answered by the test.
+    fn on_demand(status: Status) -> (Arc<Self>, Held) {
+        let held = Held::default();
+        let keeps = Arc::clone(&held);
+        let mut stub = Self::new(status.clone(), move |_| {
+            let (tx, rx) = oneshot::channel();
+            *keeps.lock().unwrap() = Some(tx);
+            Ok(rx)
+        });
+        if let Some(stub) = Arc::get_mut(&mut stub) {
+            stub.changes = Some(watch::Sender::new(status));
+        }
+        (stub, held)
+    }
+
+    /// The status the model is in from now on.
+    fn becomes(&self, status: Status) {
+        *self.status.lock().unwrap() = status.clone();
+        if let Some(changes) = &self.changes {
+            changes.send_replace(status);
+        }
     }
 
     /// A stub that answers every prompt with one candidate scored by its position.
@@ -60,6 +88,17 @@ impl Stub {
 impl Segmenter for Stub {
     fn status(&self) -> Status {
         self.status.lock().unwrap().clone()
+    }
+
+    fn on_demand(&self) -> bool {
+        self.changes.is_some()
+    }
+
+    fn changes(&self) -> watch::Receiver<Status> {
+        match &self.changes {
+            Some(changes) => changes.subscribe(),
+            None => watch::channel(self.status()).1,
+        }
     }
 
     fn device(&self) -> String {
@@ -680,4 +719,74 @@ async fn shutdown_gives_up_on_a_request_that_outlasts_the_grace() {
         .await
         .unwrap();
     assert_eq!(ended.unwrap().unwrap(), Stopped::GraceExpired);
+}
+
+const WAITING: &str = "The segmenter is waiting for memory on the graphics card.";
+
+#[tokio::test]
+async fn a_model_loaded_on_demand_says_its_state_and_takes_jobs_before_it_is_loaded() {
+    for (status, said) in [
+        (Status::Idle, "idle"),
+        (Status::WaitingForMemory, "waiting_for_memory"),
+        (Status::Loading, "loading"),
+    ] {
+        let (stub, _held) = Stub::on_demand(status);
+        let (code, _, body) = call(router(App::new(stub.clone())), "GET", "/health", None).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(
+            (&body["status"], &body["loaded"], &body["on_demand"]),
+            (&json!(said), &json!(false), &json!(true))
+        );
+        assert_eq!(body["reason"], Value::Null);
+    }
+}
+
+/// Run one request on the on-demand `stub`, then do as `then` says.
+async fn asked_of(
+    stub: &Arc<Stub>,
+    then: impl Future<Output = ()>,
+) -> (StatusCode, Option<String>, Value) {
+    let app = router(App::new(stub.clone()));
+    let request = call(app, "POST", "/segment", Some(segment_body()));
+    tokio::join!(request, then).0
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_waits_twenty_seconds_for_a_load_and_is_told_to_come_again() {
+    let (stub, _held) = Stub::on_demand(Status::Idle);
+    let started = tokio::time::Instant::now();
+    let (code, retry, body) = asked_of(&stub, async {}).await;
+    assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(retry.as_deref(), Some("5"));
+    assert_eq!(body["detail"], "the model is still loading");
+    assert_eq!(started.elapsed().as_secs(), 20);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_load_that_ends_in_time_is_not_the_bound_of_the_segmentation() {
+    let (stub, held) = Stub::on_demand(Status::Idle);
+    let (code, _, body) = asked_of(&stub, async {
+        tokio::time::sleep(Duration::from_secs(19)).await;
+        stub.becomes(Status::Ready);
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        let reply = held.lock().unwrap().take().unwrap();
+        reply.send(Ok(vec![Ok(vec![candidate(0.9)])])).unwrap();
+    })
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_load_refused_for_memory_is_busy_and_not_an_outage() {
+    let (stub, held) = Stub::on_demand(Status::Idle);
+    let (code, retry, body) = asked_of(&stub, async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        stub.becomes(Status::WaitingForMemory);
+        let reply = held.lock().unwrap().take().unwrap();
+        reply.send(Err(SegmentError::WaitingForMemory)).unwrap();
+    })
+    .await;
+    assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(retry.as_deref(), Some("5"));
+    assert_eq!(body["detail"], WAITING);
 }

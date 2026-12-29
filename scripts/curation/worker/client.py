@@ -55,6 +55,7 @@ from src.services.curation.metrics import (
 )
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.segmenter_http import DEFAULT_MAX_CANDIDATES
+from src.services.detection.segmenter_state import post_until_not_busy, retry_after_s
 
 
 logger = get_logger('curation_worker')
@@ -243,7 +244,8 @@ class SegmenterClient:
 
         Returns the response on success or ``None`` if every attempt
         failed. Each timeout-class failure counts as one circuit-breaker
-        failure on this host (after final attempt).
+        failure on this host (after final attempt). A busy answer is waited
+        out; the one returned when it lasts is for the caller to tell apart.
 
         If ``timing`` is provided, the dict is mutated in place with two
         bookmarks per call: ``post_started`` (just before ``.post()``)
@@ -258,14 +260,18 @@ class SegmenterClient:
             try:
                 if timing is not None:
                     timing['post_started'] = self._now()
-                resp = await self._client.post(
-                    f'{url}/segment',
-                    json=payload,
-                    timeout=self.timeout_s,
+                resp = await post_until_not_busy(
+                    lambda: self._client.post(
+                        f'{url}/segment',
+                        json=payload,
+                        timeout=self.timeout_s,
+                    ),
+                    now=self._now,
                 )
                 if timing is not None:
                     timing['post_returned'] = self._now()
-                resp.raise_for_status()
+                if retry_after_s(resp) is None:
+                    resp.raise_for_status()
             except (httpx.ReadTimeout, httpx.ConnectTimeout) as exc:
                 last_exc = exc
                 if timing is not None:
@@ -397,6 +403,11 @@ class SegmenterClient:
             self._record_timings(url, t0, timing, outcome='error', t_end=None)
             await self._on_failure(url)
             raise SegmenterRequestFailedError(f'segmenter request to {url} failed')
+        if retry_after_s(resp) is not None:
+            # busy is not broken: the circuit stays closed, and the item is asked again later
+            self._record_timings(url, t0, timing, outcome='error', t_end=None)
+            await self._on_success(url)
+            raise SegmenterRequestFailedError(f'segmenter at {url} is still busy')
 
         try:
             body = resp.json()
