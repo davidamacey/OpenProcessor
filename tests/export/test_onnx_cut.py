@@ -17,7 +17,7 @@ import onnx
 import onnxruntime as ort
 import pytest
 from onnx import TensorProto, helper, numpy_helper
-from ultralytics.nn.tasks import PoseModel
+from ultralytics.nn.tasks import ClassificationModel, OBBModel, PoseModel, SegmentationModel
 
 from src.utils.http_download import sha256_file
 
@@ -209,8 +209,9 @@ def test_a_map_that_cannot_be_grouped_into_rows_is_refused(tmp_path: Path) -> No
         dataclasses.replace(good, tensor='absent'),
         dataclasses.replace(good, layout='nrc'),
         dataclasses.replace(good, role=''),
+        dataclasses.replace(good, layout='nc'),
     ):
-        with pytest.raises(onnx_cut.CutError, match='not a four-dimensional nchw output'):
+        with pytest.raises(onnx_cut.CutError, match='not a four-dimensional nchw or nc output'):
             onnx_cut.outputs_to_rows(source, tmp_path / 'bad.onnx', [bad])
     mixed = [good, dataclasses.replace(_maps()[1], shape=(-1, 5, -1, -1))]
     with pytest.raises(onnx_cut.CutError, match='differ in channels'):
@@ -314,7 +315,7 @@ def test_a_head_that_is_not_a_detection_head_has_no_cut(converted, tmp_path: Pat
     pt, folder, _ = converted
     prepared = yolo_source.prepare(folder, pt, tmp_path, [(SIZE, SIZE)])
     model = onnx.load(str(prepared.onnx_path))
-    spec = {'layers': [{'index': 22, 'type': 'Segment', 'attrs': {}}]}
+    spec = {'layers': [{'index': 22, 'type': 'DetectV5', 'attrs': {}}]}
     with pytest.raises(onnx_cut.CutError, match='no product route'):
         yolo_source.cut_map(spec, model)
 
@@ -467,3 +468,82 @@ def test_a_pose_export_is_cut_at_box_class_and_keypoint_maps_and_proved(
     last = 'one2one_cv4_kpts' if name == 'yolo26n-pose' else 'cv4'
     assert len(prepared.cut[2].sources) == 3
     assert all(f'/{last}.' in source for source in prepared.cut[2].sources)
+
+
+@pytest.mark.export
+@pytest.mark.parametrize('name', ['yolo26n-obb', 'yolo11n-obb'])
+def test_an_oriented_export_is_cut_at_box_class_and_angle_maps_and_proved(
+    tmp_path: Path, name: str
+) -> None:
+    model = _synthetic(f'{name}.yaml', kind=OBBModel, task='obb')
+    pt = _save(model, tmp_path / f'{name}.pt')
+    src = yolo.load_pt(pt, 'https://example.test/synthetic.pt')
+    folder = tmp_path / 'model'
+    yolo.convert(src, folder, 'tiny', 1)
+    yolo.verify(folder, src, 'tiny', 1, _images())
+
+    prepared = yolo_source.prepare(folder, pt, tmp_path / 'work', [(SIZE, SIZE)])
+
+    assert [(c.tensor, c.role) for c in prepared.cut] == [
+        ('box_rows', 'box'),
+        ('cls_rows', 'cls'),
+        ('angle_rows', 'angle'),
+    ]
+    assert prepared.cut[2].shape == (-1, -1, 1)
+    last = 'one2one_cv4' if name == 'yolo26n-obb' else 'cv4'
+    assert len(prepared.cut[2].sources) == 3
+    assert all(f'/{last}.' in source for source in prepared.cut[2].sources)
+
+
+@pytest.mark.export
+@pytest.mark.parametrize('name', ['yolo26n-seg', 'yolo11n-seg'])
+def test_a_segment_export_is_cut_at_its_maps_and_prototypes_and_proved(
+    tmp_path: Path, name: str
+) -> None:
+    model = _synthetic(f'{name}.yaml', kind=SegmentationModel, task='segment')
+    pt = _save(model, tmp_path / f'{name}.pt')
+    src = yolo.load_pt(pt, 'https://example.test/synthetic.pt')
+    folder = tmp_path / 'model'
+    yolo.convert(src, folder, 'tiny', 1)
+    yolo.verify(folder, src, 'tiny', 1, _images())
+
+    prepared = yolo_source.prepare(folder, pt, tmp_path / 'work', [(SIZE, SIZE)])
+
+    assert [(c.tensor, c.role, c.levels) for c in prepared.cut] == [
+        ('box_rows', 'box', (8, 16, 32)),
+        ('cls_rows', 'cls', (8, 16, 32)),
+        ('coef_rows', 'coef', (8, 16, 32)),
+        ('proto_rows', 'proto', (4,)),
+    ]
+    session = ort.InferenceSession(str(prepared.onnx_path), providers=['CPUExecutionProvider'])
+    coefficients, protos = session.run(
+        ['coef_rows', 'proto_rows'], {prepared.input_name: _images()['img1']}
+    )
+    nm = prepared.cut[2].shape[2]
+    assert protos.shape == (1, (SIZE // 4) ** 2, nm)
+    assert coefficients.shape == (1, sum((SIZE // s) ** 2 for s in (8, 16, 32)), nm)
+
+
+@pytest.mark.export
+@pytest.mark.parametrize('name', ['yolo26n-cls', 'yolo11n-cls'])
+def test_a_classifier_export_is_cut_after_its_linear_layer_and_proved(
+    tmp_path: Path, name: str
+) -> None:
+    model = _synthetic(f'{name}.yaml', nc=5, kind=ClassificationModel, task='classify')
+    pt = _save(model, tmp_path / f'{name}.pt')
+    src = yolo.load_pt(pt, 'https://example.test/synthetic.pt')
+    folder = tmp_path / 'model'
+    yolo.convert(src, folder, 'tiny', 1)
+    yolo.verify(folder, src, 'tiny', 1, _images())
+
+    prepared = yolo_source.prepare(folder, pt, tmp_path / 'work', [(SIZE, SIZE)])
+
+    assert [(c.tensor, c.role, c.shape, c.levels) for c in prepared.cut] == [
+        ('logits_rows', 'logits', (-1, 1, 8), (1,))
+    ]
+    (source,) = prepared.cut[0].sources
+    assert source.endswith('/linear/Gemm_output_0')
+    session = ort.InferenceSession(str(prepared.onnx_path), providers=['CPUExecutionProvider'])
+    (rows,) = session.run(['logits_rows'], {prepared.input_name: _images()['img1']})
+    assert rows.shape == (1, 1, 8)
+    assert (rows[0, 0, 5:] == -65504.0).all()

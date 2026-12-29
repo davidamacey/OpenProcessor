@@ -37,6 +37,7 @@ from trt import (
     engine_key as ek,
 )
 from trt.sources import yolo as yolo_source
+from ultralytics.nn.tasks import ClassificationModel
 from weights import common, public_images, yolo
 from yolo_tiny import SIZE, save as _save, synthetic as _synthetic
 
@@ -573,6 +574,41 @@ def test_a_checkpoint_that_is_not_the_one_converted_is_refused(ctx: be.Context) 
     with pytest.raises(be.BuildError, match='is not the'):
         be.build_one(need(), ctx, FakeBackend())
     assert engines(ctx) == []
+
+
+class _OneRow(FakeBackend):
+    """A classifier's graph answers one row for each image at every shape."""
+
+    @staticmethod
+    def resolved(graph: Any, profiles: Sequence[bk.Profile]) -> list[bk.Resolved]:
+        def at(profile: bk.Profile) -> dict[str, list[int]]:
+            return {
+                o.name: [profile.max_batch, 1, o.type.tensor_type.shape.dim[2].dim_value]
+                for o in graph.output
+            }
+
+        return [bk.Resolved(at_min=at(p), at_opt=at(p), at_max=at(p)) for p in profiles]
+
+
+def test_a_classifier_engine_records_its_one_row_of_logits_at_level_one(ctx: be.Context) -> None:
+    folder = ctx.models_dir / 'mine-cls' / '1'
+    folder.parent.mkdir(parents=True)
+    checkpoint = ctx.source_dir / 'mine-cls.pt'
+    _save(
+        _synthetic('yolo26n-cls.yaml', nc=5, kind=ClassificationModel, task='classify'), checkpoint
+    )
+    src = yolo.load_pt(checkpoint, 'upload:mine-cls')
+    yolo.convert(src, folder, 'mine-cls', 1)
+    yolo.verify(folder, src, 'mine-cls', 1, _images())
+    shutil.copy(checkpoint, folder / 'source.pt')
+    wanted = need('fp32', profiles=(ek.ShapeRange.fixed((64, 64)),))
+    wanted = dataclasses.replace(wanted, model='mine-cls')
+
+    engine = ek.read_engine_json(be.build_one(wanted, ctx, _OneRow()).folder)
+
+    assert [(o.role, o.levels, o.layout) for o in engine.io.outputs] == [('logits', [1], 'nrc')]
+    assert [(c.tensor, c.shape) for c in engine.cut] == [('logits_rows', [-1, 1, 8])]
+    assert [o.shape for o in engine.profiles[0].outputs] == [[8, 1, 8]]
 
 
 def test_a_missing_checkpoint_and_an_unknown_recipe_are_refused(

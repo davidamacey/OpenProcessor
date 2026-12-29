@@ -171,8 +171,11 @@ class InputTensor(IoTensor):
 class OutputTensor(IoTensor):
     """One engine output and the identity of the buffer it fills, which a reader binds by and refuses a mismatch of
     (two outputs may have the same size): ``role`` (``box``: the head's raw box maps, ``cls``: the class
-    probabilities), ``levels`` (the stride of each level, in the order the levels' rows follow each other) and
-    ``sources`` (the ONNX tensor of each level it was made from, in the same order). ``layout`` is ``nrc``:
+    probabilities, ``kpt``: the raw key-point maps, ``angle``: the raw angle maps, ``logits``: a classifier's one
+    row of padded logits, ``coef``: the raw mask-coefficient maps, ``proto``: the prototypes of a segmentation
+    head), ``levels`` (the stride of each level, in the order the levels' rows follow each other; ``[1]`` for
+    ``logits``) and ``sources`` (the ONNX tensor of each level it was made from, in the same order). ``layout``
+    is ``nrc``:
     ``[batch][rows][C]``, ``rows`` the ``H * W`` rows of the first level in ``y * W + x`` order, then the next
     level's, as the lowered program lays out its flat anchor buffers."""
 

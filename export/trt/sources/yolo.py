@@ -1,13 +1,18 @@
-"""YOLO detectors and pose models: the ONNX of the pinned checkpoint, the cut at the head's convolutions, the
-identity proof.
+"""YOLO detectors, pose, oriented-box, classification and segmentation models: the ONNX of the pinned checkpoint,
+the cut at the head's last layers, the identity proof.
 
 The trunk of an Ultralytics detector ends at the per-level box and class maps of its head (the last
 convolution of each ``cv2`` and ``cv3`` branch, or of ``one2one_cv2`` and ``one2one_cv3`` for YOLO26); a pose
-head adds its per-level key-point maps (``cv4``; YOLO26's ``one2one_cv4_kpts``). The frame engine's own kernels
-decode, select and suppress (plan 09 section 3.2). Each kind of map is one *role* of the engine's outputs
-(``box``, ``cls``, ``kpt``), by which a reader binds the buffer it fills. The branch names, the number of
-levels, ``reg_max``, the class count and the key-point shape are read from ``model.json``'s ``spec`` (written by
-``weights/yolo_spec.py``); nothing is copied from it.
+head adds its per-level key-point maps (``cv4``; YOLO26's ``one2one_cv4_kpts``) and an oriented-box head its
+per-level angle maps (``cv4``; YOLO26's ``one2one_cv4``), raw: the engine's decode applies the model's angle
+form. A segmentation head adds its per-level mask-coefficient maps (``cv4``; YOLO26's ``one2one_cv4``) and the
+output of its prototype module (``proto``), after that module's last activation. A classifier's trunk ends at
+its logits, after the linear layer and before the softmax, one row for each image, padded as the lowered
+program pads them. The frame engine's own kernels decode, select and suppress, and take a classifier's softmax
+(plan 09 section 3.2). Each kind of map is one *role* of the engine's outputs (``box``, ``cls``, ``kpt``,
+``angle``, ``coef``, ``proto``, ``logits``), by which a reader binds the buffer it fills. The branch names, the
+number of levels, ``reg_max``, the class count and the key-point shape are read from ``model.json``'s ``spec``
+(written by ``weights/yolo_spec.py``); nothing is copied from it.
 
 Steps (plan 09 section 4.1): export the pinned ``.pt`` with Ultralytics (``format=onnx, dynamic=True, nms=False``,
 the v0.7.0 recipe minus the unrolled NMS that the cut removes), find the cut tensors by the head's node names,
@@ -17,7 +22,7 @@ photos, at the converters' bar. A mismatch writes no engine.
 
 Docs read: Ultralytics 8.4.220 export (``YOLO.export``: ``format``, ``imgsz``, ``dynamic``, ``simplify``,
 ``nms``, ``device``); ONNX Runtime 1.30 ``InferenceSession``; ``export/weights/yolo_numpy.py`` (``head.boxes``,
-``head.scores`` and ``head.kpts`` are the branches' maps flattened level after level).
+``head.scores``, ``head.kpts`` and ``head.angle_branch`` are the branches' maps flattened level after level).
 """
 
 from __future__ import annotations
@@ -44,10 +49,33 @@ FAMILY = 'yolo'
 DETECT_HEADS = frozenset({'Detect'})
 #: Heads whose cut adds the key-point maps (role ``kpt``) to a detection head's two.
 POSE_HEADS = frozenset({'Pose', 'Pose26'})
+#: Heads whose cut adds the angle maps (role ``angle``) to a detection head's two.
+OBB_HEADS = frozenset({'OBB', 'OBB26'})
+#: Heads whose cut adds the mask-coefficient maps (role ``coef``) and the prototypes (role ``proto``).
+SEGMENT_HEADS = frozenset({'Segment', 'Segment26'})
+#: The prototype module doubles the first level once (its one transposed convolution), so its stride is that
+#: level's divided by this.
+PROTO_UPSAMPLE = 2
+#: Heads cut after their linear layer: one output, the role ``logits``.
+CLASSIFY_HEADS = frozenset({'Classify'})
 #: The ``model.json`` tasks of the heads above.
-CUT_TASKS = frozenset({'detect', 'pose'})
-#: The raw map of the NumPy forward that the buffer of each role is proved against.
-NUMPY_MAPS = {'box': 'head.boxes', 'cls': 'head.scores', 'kpt': 'head.kpts'}
+CUT_TASKS = frozenset({'detect', 'pose', 'obb', 'classify', 'segment'})
+#: The raw map of the NumPy forward that the buffer of each role is proved against. ``head.angle`` is not the one:
+#: ``OBB`` has shifted it already.
+NUMPY_MAPS = {
+    'box': 'head.boxes',
+    'cls': 'head.scores',
+    'kpt': 'head.kpts',
+    'angle': 'head.angle_branch',
+    'coef': 'head.coeffs',
+    'proto': 'head.protos',
+    'logits': 'head.logits',
+}
+#: A classifier's logits are padded to a multiple of this (``yolors`` ``heads/classify.rs`` ``padded_classes``).
+LOGITS_WIDTH_STEP = 4
+#: What the padding columns hold: the lowest finite FP16 value. The graph cannot hold the minus infinity of the
+#: lowered program (FP16 overflows to it), and the tail's ``exp(x - max)`` of this is zero all the same.
+LOGITS_PADDING = float(np.finfo(np.float16).min)
 FLOAT32 = 'float32'
 #: The class branch's last convolution carries a sigmoid in the lowered program (``yolors``
 #: ``heads/branches.rs`` ``cls_branch``): its flat buffer holds probabilities, so the engine's class rows do too.
@@ -109,21 +137,60 @@ def _head_maps(head: dict[str, Any]) -> list[tuple[str, str, int]]:
         count, dims = attrs['kpt_shape']
         # YOLO26 ends its key points in a 1x1 branch of their own; YOLO11 in the one branch
         maps.append(('kpt', attrs['kpt_tail'] or attrs['kpt_branch'], count * dims))
+    elif head['type'] in OBB_HEADS:
+        maps.append(('angle', attrs['angle_branch'], attrs['ne']))
+    elif head['type'] in SEGMENT_HEADS:
+        maps.append(('coef', attrs['mask_branch'], attrs['nm']))
     return maps
 
 
+def _logits_cut(head: dict[str, Any], model: onnx.ModelProto) -> CutTensor:
+    """The linear layer's output of a ``Classify`` head, ``[B, nc]``: one row, so its one level is ``1``."""
+    tensor = onnx_cut.the_tensor_leaving(
+        model, f'{_node_base(model)}/model.{head["index"]}/linear/'
+    )
+    return CutTensor(
+        tensor,
+        'logits',
+        (-1, head['attrs']['nc']),
+        FLOAT32,
+        layout='nc',
+        role='logits',
+        levels=(1,),
+    )
+
+
+def _proto_cut(head: dict[str, Any], model: onnx.ModelProto) -> CutTensor:
+    """The prototypes of a segmentation head, ``[B, nm, H / 4, W / 4]``: what leaves its prototype module."""
+    attrs = head['attrs']
+    tensor = onnx_cut.the_tensor_leaving(model, f'{_node_base(model)}/model.{head["index"]}/proto/')
+    return CutTensor(
+        tensor,
+        'proto.0',
+        (-1, attrs['nm'], -1, -1),
+        FLOAT32,
+        role='proto',
+        levels=(int(attrs['strides'][0]) // PROTO_UPSAMPLE,),
+    )
+
+
 def cut_map(spec: dict[str, Any], model: onnx.ModelProto) -> list[CutTensor]:
-    """The per-level maps of a detection or pose head (the last convolution of each branch): box maps level by
-    level, then class maps, then a pose head's key-point maps; ``role`` is ``box``, ``cls`` or ``kpt`` and
-    ``levels`` the level's stride.
+    """The outputs a tail reads: a classifier's logits, or the per-level maps of a detection, pose, oriented-box or
+    segmentation head (the last convolution of each branch): box maps level by level, then class maps, then a pose
+    head's key-point maps, an oriented head's angle maps or a segmentation head's coefficient maps and its one
+    prototype map; ``role`` is ``logits``, ``box``, ``cls``, ``kpt``, ``angle``, ``coef`` or ``proto`` and ``levels``
+    the level's stride.
 
     Raises:
-        CutError: The head is not a detection or pose head, or a level's branch does not end in one tensor.
+        CutError: The head is not one of these, or a branch does not end in one tensor.
     """
     head = spec['layers'][-1]
-    if head['type'] not in DETECT_HEADS | POSE_HEADS:
+    if head['type'] in CLASSIFY_HEADS:
+        return [_logits_cut(head, model)]
+    if head['type'] not in DETECT_HEADS | POSE_HEADS | OBB_HEADS | SEGMENT_HEADS:
         raise CutError(
-            f'a {head["type"]} head has no product route; only detection and pose heads are cut'
+            f'a {head["type"]} head has no product route; only detection, pose, oriented-box, segmentation and '
+            'classification heads are cut'
         )
     attrs = head['attrs']
     base = f'{_node_base(model)}/model.{head["index"]}/'
@@ -141,12 +208,17 @@ def cut_map(spec: dict[str, Any], model: onnx.ModelProto) -> list[CutTensor]:
                     levels=(int(attrs['strides'][level]),),
                 )
             )
+    if head['type'] in SEGMENT_HEADS:
+        out.append(_proto_cut(head, model))
     return out
 
 
 def output_rows(prepared: Prepared, output: CutTensor, shape: tuple[int, int]) -> int:
-    """Rows of ``output`` (a flat anchor buffer) at the input ``shape``: the cells of its levels."""
+    """Rows of ``output`` at the input ``shape``: a classifier's one row of logits, else the cells of the levels
+    of a flat anchor buffer."""
     del prepared
+    if output.role == 'logits':
+        return 1
     height, width = shape
     return sum((height // stride) * (width // stride) for stride in output.levels)
 
@@ -158,13 +230,15 @@ def prepare(
     input shapes: a detector's graph is dynamic in them, so they are not read).
 
     Raises:
-        CutError: The model is not a detector or a pose model, or its graph cannot be cut as one.
+        CutError: The model is of no cut task, or its graph cannot be cut as one of it.
         IdentityError: The cut graph does not carry ``model.safetensors``' weights.
     """
     del shapes
     manifest = common.require_loadable(folder)
     if manifest.task not in CUT_TASKS:
-        raise CutError(f'{folder}: task {manifest.task!r}; only detectors and pose models are cut')
+        raise CutError(
+            f'{folder}: task {manifest.task!r}; only the tasks {sorted(CUT_TASKS)} are cut'
+        )
     size = int(manifest.input_shape[-1])
     full = export_onnx(checkpoint, work, size)
     proto = onnx.load(str(full), load_external_data=False)
@@ -176,9 +250,35 @@ def prepare(
         dtype, _ = onnx_cut.output_description(cut_graph, c.tensor)
         if dtype != FLOAT32:
             raise CutError(f'{c.tensor}: the cut tensor is {dtype}, the tail reads {FLOAT32}')
-    rows = onnx_cut.outputs_to_rows(maps_path, cut_path, cuts, sigmoid_roles=SIGMOID_ROLES)
+    padding = {
+        c.role: (-(-c.shape[1] // LOGITS_WIDTH_STEP) * LOGITS_WIDTH_STEP, LOGITS_PADDING)
+        for c in cuts
+        if c.layout == 'nc'
+    }
+    rows = onnx_cut.outputs_to_rows(
+        maps_path, cut_path, cuts, sigmoid_roles=SIGMOID_ROLES, row_padding=padding
+    )
     prove_identity(cut_path, rows, folder, manifest.spec, size)
     return Prepared(cut_path, input_name, tuple(rows), sha256_file(cut_path), size)
+
+
+def _compared(
+    role: str, forward_map: np.ndarray, buffer: np.ndarray
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """The NumPy map of ``role`` and the engine buffer in one layout, ``None`` when the buffer's padding is not
+    ``LOGITS_PADDING``.
+
+    A classifier's forward holds ``[B, nc]`` and its buffer ``[B, 1, padded]``: the real columns are compared, and
+    the padding apart, or its size would hide an error in a real logit from a bar relative to the largest value.
+    A head's forward holds ``[B, C, anchors]`` (the prototypes ``[B, C, H, W]``), its buffer ``[B, rows, C]``.
+    """
+    if role != 'logits':
+        # the prototypes are ``[B, nm, H, W]``: their cells are the rows, as the anchors of a flat map are
+        return forward_map.reshape(*forward_map.shape[:2], -1).transpose(0, 2, 1), buffer
+    classes = forward_map.shape[1]
+    if not (buffer[:, 0, classes:] == LOGITS_PADDING).all():
+        return None
+    return forward_map, buffer[:, 0, :classes]
 
 
 def prove_identity(
@@ -188,17 +288,19 @@ def prove_identity(
 
     Each engine output is the flat anchor buffer of one role, ``[B, anchors, C]`` with the levels' rows one after
     another (``y * W + x`` within a level): the box buffer holds the raw box maps, the class buffer the sigmoid of the
-    raw class maps and a pose model's key-point buffer the raw key-point maps. The NumPy forward holds
-    ``[B, C, anchors]`` raw maps in the same level order, so it is transposed the same way. A wrong level order or a
-    missing transpose changes the numbers, and this is where it is caught.
+    raw class maps, a pose model's key-point buffer the raw key-point maps and an oriented model's angle buffer the
+    raw angle maps; a segmentation model's coefficient buffer the raw coefficient maps and its prototype buffer the
+    cells of the prototypes. The NumPy forward holds ``[B, C, anchors]`` raw maps in the same level order, so it is
+    transposed the same way. A wrong level order or a missing transpose changes the numbers, and this is where it
+    is caught. A classifier's buffer is its one row of logits (:func:`_compared`).
 
     The raw values are held to ``reference.RTOL``, the bar the converter held the same weights to; the class buffer is
     then held to the sigmoid of the graph's own raw values (``SIGMOID_ATOL``). Both run on the CPU before any TensorRT
     build: this says which weights the graph carries, not how precise an engine is.
 
     Raises:
-        IdentityError: A raw map differs from the NumPy forward by more than ``reference.RTOL``, or the class buffer is
-            not the sigmoid of its raw maps.
+        IdentityError: A raw map differs from the NumPy forward by more than ``reference.RTOL``, the class buffer is
+            not the sigmoid of its raw maps, or a classifier's padding is not ``LOGITS_PADDING``.
     """
     import onnxruntime as ort
 
@@ -220,8 +322,15 @@ def prove_identity(
         theirs = dict(zip(names, session.run(names, {input_name: image}), strict=True))
         for cut in cuts:
             name = f'{photo}.{cut.role}'
-            expected[name] = mine[NUMPY_MAPS[cut.role]].transpose(0, 2, 1)
-            actual[name] = theirs[raw_of.get(cut.tensor, cut.tensor)]
+            pair = _compared(
+                cut.role, mine[NUMPY_MAPS[cut.role]], theirs[raw_of.get(cut.tensor, cut.tensor)]
+            )
+            if pair is None:
+                raise IdentityError(
+                    f'{cut_path}: the cut graph is not the weights of {folder}: the padding of {name} is not '
+                    f'{LOGITS_PADDING}'
+                )
+            expected[name], actual[name] = pair
             if cut.tensor in raw_of:
                 off = np.abs(theirs[cut.tensor] - yolo_numpy.sigmoid(actual[name])).max()
                 if not off <= SIGMOID_ATOL:
