@@ -15,7 +15,7 @@ use std::sync::Arc;
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaViewMut};
 use gpu_runtime::TransferSink;
 
-use super::{Bound, CudaRunError, Readback, Runner};
+use super::{Bound, CudaRunError, Readback, Runner, wait_for_card};
 
 /// What a best-class read answered: each row's best index and value, and the images a guarded
 /// session flagged (a NaN or an infinity in a trunk output): their rows are not an answer.
@@ -140,8 +140,7 @@ impl Bound {
             &[index.slice(..rows)],
             &[value.slice(..rows)],
         )?;
-        block.sink().stream_wait();
-        runner.stream.synchronize()?;
+        wait_for_card(block.sink().as_ref(), runner.stream.as_ref())?;
         let kept = block.take_kept(&layout)?;
         Ok(BestRead {
             index: kept.counts.into_iter().next().unwrap_or_default(),
