@@ -29,7 +29,7 @@ use super::plate_reader::PlateReaderBuilder;
 use super::reid::{self, ReidManifest};
 use super::rows::{
     BlendshapeForward, EmbedForward, LandmarkForward, OcrDetForward, OcrRecForward, PlateForward,
-    Reduction, RowsRun, ScrfdForward,
+    Reduction, RowsRun, ScrfdForward, SlotValues,
 };
 use super::rows_precision::RowsNet;
 use super::trt::embed::{self, RowsPlacement, Serving, TrtRowsPlacement};
@@ -671,12 +671,12 @@ impl<D: DeviceBackend> Job<'_, D> {
             placement.clone(),
         );
         let open = open(move |ctx| {
-            let run = match &placed.trt {
-                Some(p) => sessions.trt_rows(ctx, &at, p)?,
-                None => sessions.plate(ctx, &at, &m)?,
+            let (run, values) = match &placed.trt {
+                Some(p) => (sessions.trt_rows(ctx, &at, p)?, SlotValues::Probabilities),
+                None => (sessions.plate(ctx, &at, &m)?, SlotValues::Logits),
             };
             sessions.record_rows(ctx.id, &placed);
-            Ok(Box::new(PlateForward::new(run, spec.classes)))
+            Ok(Box::new(PlateForward::new(run, spec.classes, values)))
         });
         let wiring = self.wiring(open);
         if let Some(bytes) = placement.lease() {
