@@ -1,4 +1,4 @@
-"""A NumPy FP32 forward of an Ultralytics detection graph, built only from ``model.json``'s ``spec`` and the
+"""A NumPy forward of an Ultralytics detection graph, built only from ``model.json``'s ``spec`` and the
 safetensors tensors (plan section 6.6).
 
 This is the converter's check that the file alone reproduces the source framework: nothing here imports torch,
@@ -26,6 +26,10 @@ first sums 1x1-convolved, nearest-upsampled P4 and P5 into P3); its masks are ``
 ``upsample=True`` (:func:`process_masks`). The pose head follows ``Pose.forward_head`` / ``Pose26.forward_head`` and
 ``kpts_decode`` (export branch). Rows of both are ``[box, score, class, extras]``, the extras gathered with the box
 by ``Detect.postprocess`` (end to end) or kept by ``NMSModel`` (NMS).
+
+The arithmetic is in the type of the arrays it is handed: float32 tensors and input give a float32 forward (what the
+engine computes), float64 ones a float64 forward end to end (what the converter checks a torch source in). So no
+array here is cast to a fixed type, and constants are Python scalars, which take the type of the array beside them.
 """
 
 from __future__ import annotations
@@ -40,7 +44,6 @@ from weights.common import ConversionError
 
 Spec = Mapping[str, Any]
 Tensors = Mapping[str, np.ndarray]
-_F32 = np.float32
 
 
 # ----------------------------------------------------------------------------------------------- shapes
@@ -77,17 +80,17 @@ def _shapes(desc: Spec, path: str, out: dict[str, tuple[int, ...]]) -> None:
 
 def silu(x: np.ndarray) -> np.ndarray:
     with np.errstate(over='ignore'):
-        return (x / (1.0 + np.exp(-x))).astype(_F32)
+        return np.asarray(x / (1.0 + np.exp(-x)))
 
 
 def sigmoid(x: np.ndarray) -> np.ndarray:
     with np.errstate(over='ignore'):
-        return (1.0 / (1.0 + np.exp(-x))).astype(_F32)
+        return np.asarray(1.0 / (1.0 + np.exp(-x)))
 
 
 def softmax(x: np.ndarray, axis: int) -> np.ndarray:
     e = np.exp(x - x.max(axis=axis, keepdims=True))
-    return np.asarray(e / e.sum(axis=axis, keepdims=True), dtype=_F32)
+    return np.asarray(e / e.sum(axis=axis, keepdims=True))
 
 
 def conv2d(
@@ -107,13 +110,14 @@ def conv2d(
     sh, sw = stride
     ho = (xp.shape[2] - kh) // sh + 1
     wo = (xp.shape[3] - kw) // sw + 1
-    out = np.empty((n, o, ho, wo), dtype=_F32)
+    dtype = np.result_type(x, w)
+    out = np.empty((n, o, ho, wo), dtype=dtype)
     og = o // groups
     for g in range(groups):
         xs = xp[:, g * cg : (g + 1) * cg]
         ws = w[g * og : (g + 1) * og]
         if cg == 1 and groups == c:  # depthwise: one tap at a time, no im2col
-            acc = np.zeros((n, og, ho, wo), dtype=_F32)
+            acc = np.zeros((n, og, ho, wo), dtype=dtype)
             for i in range(kh):
                 for j in range(kw):
                     tap = xs[:, :, i : i + sh * ho : sh, j : j + sw * wo : sw]
@@ -126,7 +130,7 @@ def conv2d(
             cols = win.transpose(1, 2, 0, 3, 4).reshape(ho * wo, cg * kh * kw)
             res = cols @ ws.reshape(og, -1).T  # (ho*wo, og)
             out[k, g * og : (g + 1) * og] = res.T.reshape(og, ho, wo)
-    return out + b.reshape(1, -1, 1, 1).astype(_F32)
+    return np.asarray(out + b.reshape(1, -1, 1, 1).astype(dtype, copy=False))
 
 
 def max_pool(x: np.ndarray, k: int) -> np.ndarray:
@@ -134,7 +138,7 @@ def max_pool(x: np.ndarray, k: int) -> np.ndarray:
     p = k // 2
     xp = np.pad(x, ((0, 0), (0, 0), (p, p), (p, p)), mode='constant', constant_values=-np.inf)
     win = np.lib.stride_tricks.sliding_window_view(xp, (k, k), axis=(2, 3))
-    return win.max(axis=(4, 5)).astype(_F32)
+    return np.asarray(win.max(axis=(4, 5)))
 
 
 _HEADS = (
@@ -184,12 +188,12 @@ class YoloNumpy:
         }
 
     def run(self, image: np.ndarray) -> dict[str, np.ndarray]:
-        """``image``: float32 ``[B, 3, H, W]`` in 0..1. Keys: ``model.<i>`` per layer before the head,
+        """``image``: float ``[B, 3, H, W]`` in 0..1. Keys: ``model.<i>`` per layer before the head,
         ``head.boxes`` and ``head.scores`` (raw), ``head.decoded`` (a ``Detect`` head: ``[B, 4 + nc, A]`` xyxy pixels
         and class probabilities), ``output`` (the served ``[B, max_det, 6]`` rows)."""
         outs: dict[int, Any] = {}
         record: dict[str, np.ndarray] = {}
-        x = image.astype(_F32)
+        x = image
         for layer in self.layers[:-1]:
             i, src = layer['index'], layer['from']
             inp = (
@@ -326,7 +330,7 @@ class YoloNumpy:
         heads, kd, hd = a['num_heads'], a['key_dim'], a['head_dim']
         qkv = self._module(kids['qkv'], f'{path}.qkv', x).reshape(b, heads, 2 * kd + hd, n)
         q, k, v = qkv[:, :, :kd], qkv[:, :, kd : 2 * kd], qkv[:, :, 2 * kd :]
-        attn = softmax((q * _F32(a['scale'])).transpose(0, 1, 3, 2) @ k, axis=-1)
+        attn = softmax((q * float(a['scale'])).transpose(0, 1, 3, 2) @ k, axis=-1)
         mixed = (v @ attn.transpose(0, 1, 3, 2)).reshape(b, c, h, w)
         pe = self._module(kids['pe'], f'{path}.pe', v.reshape(b, c, h, w))
         return self._module(kids['proj'], f'{path}.proj', mixed + pe)
@@ -364,23 +368,20 @@ class YoloNumpy:
             raw = self._module(head['children']['m']['children'][str(i)], f'{prefix}.m.{i}', f)
             b, _, h, w = raw.shape
             y = sigmoid(raw.reshape(b, a['na'], a['no'], h, w).transpose(0, 1, 3, 4, 2))
-            gx, gy = np.meshgrid(np.arange(w, dtype=_F32), np.arange(h, dtype=_F32))
-            grid = np.stack([gx, gy], axis=-1)[None, None] - _F32(0.5)
-            xy = (y[..., :2] * _F32(2) + grid) * _F32(stride)
-            wh = (y[..., 2:4] * _F32(2)) ** 2 * anchors[i].reshape(1, a['na'], 1, 1, 2)
-            xyxy = np.concatenate([xy - wh / _F32(2), xy + wh / _F32(2)], axis=-1)
+            gx, gy = np.meshgrid(np.arange(w, dtype=y.dtype), np.arange(h, dtype=y.dtype))
+            grid = np.stack([gx, gy], axis=-1)[None, None] - 0.5
+            xy = (y[..., :2] * 2 + grid) * float(stride)
+            wh = (y[..., 2:4] * 2) ** 2 * anchors[i].reshape(1, a['na'], 1, 1, 2)
+            xyxy = np.concatenate([xy - wh / 2, xy + wh / 2], axis=-1)
             boxes.append(xyxy.reshape(b, -1, 4))
             scores.append((y[..., 4:5] * y[..., 5:]).reshape(b, -1, a['nc']))
-        return (
-            np.concatenate(boxes, axis=1).astype(_F32),
-            np.concatenate(scores, axis=1).astype(_F32),
-        )
+        return np.concatenate(boxes, axis=1), np.concatenate(scores, axis=1)
 
     def _conv_transpose(self, _desc: Spec, path: str, x: np.ndarray) -> Any:
         """``ConvTranspose2d(c, c, 2, 2)``: each input pixel writes its own 2x2 block (kernel equals stride)."""
         w, b = self.tensors[f'{path}.weight'], self.tensors[f'{path}.bias']
         n, _, h, wd = x.shape
-        y = np.einsum('nchw,coab->nohawb', x, w, optimize=False).astype(_F32)
+        y = np.einsum('nchw,coab->nohawb', x, w, optimize=False)
         return y.reshape(n, w.shape[1], 2 * h, 2 * wd) + b.reshape(1, -1, 1, 1)
 
     def _protos(self, head: Spec, feats: list[np.ndarray]) -> np.ndarray:
@@ -408,24 +409,23 @@ class YoloNumpy:
         y = raw.reshape(raw.shape[0], count, dims, -1)
         centre, stride = points[:, None], strides[:, None]
         if a['kpt_form'] == 'scaled':
-            xy = (y[:, :, :2] * _F32(2) + (centre - _F32(0.5))) * stride
+            xy = (y[:, :, :2] * 2 + (centre - 0.5)) * stride
         elif a['kpt_form'] == 'plain':
             xy = (y[:, :, :2] + centre) * stride
         else:
             raise ConversionError(f'unknown keypoint form {a["kpt_form"]!r}')
         out = xy if dims == 2 else np.concatenate([xy, sigmoid(y[:, :, 2:3])], axis=2)
-        return np.asarray(
-            out.reshape(raw.shape[0], count * dims, -1).transpose(0, 2, 1), dtype=_F32
-        )
+        return np.asarray(out.reshape(raw.shape[0], count * dims, -1).transpose(0, 2, 1))
 
     def _linear(self, _desc: Spec, path: str, x: np.ndarray) -> Any:
         weight, bias = self.tensors[f'{path}.weight'], self.tensors[f'{path}.bias']
-        return (x @ weight.T + bias).astype(_F32)
+        return np.asarray(x @ weight.T + bias)
 
     def _classify_logits(self, head: Spec, path: str, feats: list[np.ndarray]) -> np.ndarray:
         """``Classify.forward`` without the softmax: ``Conv``, mean over the map, ``Linear``."""
         x = feats[0] if len(feats) == 1 else np.concatenate(feats, axis=1)
-        pooled = self._child(head, 'conv', path, x).mean(axis=(2, 3), dtype=_F32)
+        maps = self._child(head, 'conv', path, x)
+        pooled = maps.mean(axis=(2, 3), dtype=maps.dtype)
         return np.asarray(self._child(head, 'linear', path, pooled))
 
     def _angle_raw(self, head: Spec, feats: list[np.ndarray]) -> np.ndarray:
@@ -436,7 +436,7 @@ class YoloNumpy:
             return raw
         if a['angle'] != 'sigmoid_shifted':
             raise ConversionError(f'unknown angle form {a["angle"]!r}')
-        return ((sigmoid(raw) - _F32(0.25)) * _F32(np.pi)).astype(_F32)
+        return np.asarray((sigmoid(raw) - 0.25) * np.pi)
 
     def _obb_postprocess(
         self,
@@ -465,16 +465,18 @@ class YoloNumpy:
         if reg_max == 1:
             return raw_boxes
         bins = softmax(raw_boxes.reshape(b, 4, reg_max, anchors), axis=2)
-        return np.tensordot(bins, np.arange(reg_max, dtype=_F32), axes=([2], [0])).astype(_F32)
+        return np.asarray(np.tensordot(bins, np.arange(reg_max, dtype=bins.dtype), axes=([2], [0])))
 
     def _anchors(self, head: Spec, feats: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
         """Cell centres ``[1, 2, A]`` and strides ``[1, 1, A]`` (``make_anchors`` with offset 0.5)."""
         points, strides = [], []
         for f, stride in zip(feats, head['attrs']['strides'], strict=True):
             h, w = f.shape[2:]
-            sx, sy = np.meshgrid(np.arange(w, dtype=_F32) + 0.5, np.arange(h, dtype=_F32) + 0.5)
+            sx, sy = np.meshgrid(
+                np.arange(w, dtype=f.dtype) + 0.5, np.arange(h, dtype=f.dtype) + 0.5
+            )
             points.append(np.stack([sx, sy], axis=-1).reshape(-1, 2))
-            strides.append(np.full((h * w, 1), stride, dtype=_F32))
+            strides.append(np.full((h * w, 1), stride, dtype=f.dtype))
         return np.concatenate(points).T[None], np.concatenate(strides).T[None]
 
     def _decode(self, head: Spec, feats: list[np.ndarray], raw_boxes: np.ndarray) -> np.ndarray:
@@ -483,7 +485,7 @@ class YoloNumpy:
         pts, st = self._anchors(head, feats)
         x1y1 = pts - dist[:, :2]
         x2y2 = pts + dist[:, 2:]
-        return np.asarray(np.concatenate([x1y1, x2y2], axis=1) * st, dtype=_F32)
+        return np.asarray(np.concatenate([x1y1, x2y2], axis=1) * st)
 
     def _postprocess(
         self,
@@ -524,7 +526,7 @@ def topk_rows(
     b, anchors, nc = scores.shape
     k = min(max_det, anchors)
     width = 6 + (0 if extra is None else extra.shape[2])
-    out = np.zeros((b, k, width), dtype=_F32)
+    out = np.zeros((b, k, width), dtype=np.result_type(boxes, scores))
     for i in range(b):
         _, anchor_idx = _topk_lower_index(scores[i].max(axis=1), k)
         flat = scores[i][anchor_idx].reshape(-1)
@@ -532,7 +534,7 @@ def topk_rows(
         rows = anchor_idx[pos // nc]
         out[i, :, :4] = boxes[i][rows]
         out[i, :, 4] = top
-        out[i, :, 5] = (pos % nc).astype(_F32)
+        out[i, :, 5] = pos % nc
         if extra is not None:
             out[i, :, 6:] = extra[i][rows]
     return out
@@ -542,41 +544,40 @@ def dist2rbox(dist: np.ndarray, angle: np.ndarray, points: np.ndarray) -> np.nda
     """``utils/tal.py`` ``dist2rbox`` along dim 1: ``[B, 4, A]`` distances, ``[B, 1, A]`` angle, ``[1, 2, A]`` points to
     ``[B, 4, A]`` centre x, centre y, width, height."""
     lt, rb = dist[:, :2], dist[:, 2:]
-    cos, sin = np.cos(angle).astype(_F32), np.sin(angle).astype(_F32)
-    half = (rb - lt) / _F32(2)
+    cos, sin = np.cos(angle), np.sin(angle)
+    half = (rb - lt) / 2
     xf, yf = half[:, 0:1], half[:, 1:2]
     x, y = xf * cos - yf * sin, xf * sin + yf * cos
     xy = np.concatenate([x, y], axis=1) + points
-    return np.asarray(np.concatenate([xy, lt + rb], axis=1), dtype=_F32)
+    return np.asarray(np.concatenate([xy, lt + rb], axis=1))
 
 
 def _covariance(boxes: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``utils/metrics.py`` ``_get_covariance_matrix``: ``(a, b, c)`` of ``[[a, c], [c, b]]``, each ``[N, 1]``."""
-    a = boxes[:, 2:3] * boxes[:, 2:3] / _F32(12)
-    b = boxes[:, 3:4] * boxes[:, 3:4] / _F32(12)
+    a = boxes[:, 2:3] * boxes[:, 2:3] / 12
+    b = boxes[:, 3:4] * boxes[:, 3:4] / 12
     theta = boxes[:, 4:5]
-    cos, sin = np.cos(theta).astype(_F32), np.sin(theta).astype(_F32)
+    cos, sin = np.cos(theta), np.sin(theta)
     cos2, sin2 = cos * cos, sin * sin
     return a * cos2 + b * sin2, a * sin2 + b * cos2, (a - b) * cos * sin
 
 
 def batch_probiou(obb1: np.ndarray, obb2: np.ndarray, eps: float = 1e-7) -> np.ndarray:
     """``utils/metrics.py`` ``batch_probiou``: the probabilistic IoU of ``[N, 5]`` against ``[M, 5]`` xywhr boxes."""
-    e = _F32(eps)
     x1, y1 = obb1[:, 0:1], obb1[:, 1:2]
     x2, y2 = obb2[:, 0][None], obb2[:, 1][None]
     a1, b1, c1 = _covariance(obb1)
     a2, b2, c2 = (v[:, 0][None] for v in _covariance(obb2))
     det = (a1 + a2) * (b1 + b2) - (c1 + c2) * (c1 + c2)
     t1 = (
-        ((a1 + a2) * ((y1 - y2) * (y1 - y2)) + (b1 + b2) * ((x1 - x2) * (x1 - x2))) / (det + e)
-    ) * _F32(0.25)
-    t2 = (((c1 + c2) * (x2 - x1) * (y1 - y2)) / (det + e)) * _F32(0.5)
+        ((a1 + a2) * ((y1 - y2) * (y1 - y2)) + (b1 + b2) * ((x1 - x2) * (x1 - x2))) / (det + eps)
+    ) * 0.25
+    t2 = (((c1 + c2) * (x2 - x1) * (y1 - y2)) / (det + eps)) * 0.5
     own = np.clip(a1 * b1 - c1 * c1, 0, None) * np.clip(a2 * b2 - c2 * c2, 0, None)
-    t3 = np.log(det / (_F32(4) * np.sqrt(own) + e) + e) * _F32(0.5)
-    bd = np.clip(t1 + t2 + t3, e, _F32(100))
-    hd = np.sqrt(_F32(1) - np.exp(-bd) + e)
-    return np.asarray(_F32(1) - hd, dtype=_F32)
+    t3 = np.log(det / (4 * np.sqrt(own) + eps) + eps) * 0.5
+    bd = np.clip(t1 + t2 + t3, eps, 100)
+    hd = np.sqrt(1 - np.exp(-bd) + eps)
+    return np.asarray(1 - hd)
 
 
 def fast_nms_rotated(boxes: np.ndarray, scores: np.ndarray, iou: float) -> np.ndarray:
@@ -591,7 +592,7 @@ def fast_nms_rotated(boxes: np.ndarray, scores: np.ndarray, iou: float) -> np.nd
         -scores, kind='stable'
     )  # equal scores: lower index first (torch's argsort is unspecified)
     ious = np.triu(batch_probiou(boxes[order], boxes[order]), 1)
-    return order[(ious > _F32(iou)).sum(axis=0) <= 0]
+    return order[(ious > iou).sum(axis=0) <= 0]
 
 
 def obb_nms_rows(
@@ -604,19 +605,19 @@ def obb_nms_rows(
     """
     b, _, _ = scores.shape
     max_det = post['max_det']
-    out = np.zeros((b, max_det, 7), dtype=_F32)
-    offset = _F32(0 if post['agnostic'] else 7680)
+    out = np.zeros((b, max_det, 7), dtype=np.result_type(boxes, scores, theta))
+    offset = 0 if post['agnostic'] else 7680
     for i in range(b):
         best = scores[i].max(axis=1)
         cls = scores[i].argmax(axis=1)
-        sel = np.flatnonzero(best > _F32(post['conf']))
+        sel = np.flatnonzero(best > post['conf'])
         box, conf, j, ang = boxes[i][sel], best[sel], cls[sel], theta[i][sel]
         shifted = np.concatenate(
-            [box[:, :2] + j[:, None].astype(_F32) * offset, box[:, 2:4], ang], axis=1
+            [box[:, :2] + j[:, None].astype(box.dtype) * offset, box[:, 2:4], ang], axis=1
         )
         keep = fast_nms_rotated(shifted, conf, post['iou'])[:max_det]
         rows = np.concatenate(
-            [box[keep], conf[keep, None], j[keep, None].astype(_F32), ang[keep]], axis=1
+            [box[keep], conf[keep, None], j[keep, None].astype(box.dtype), ang[keep]], axis=1
         )
         out[i, : len(keep)] = rows
     return out
@@ -640,13 +641,13 @@ def nms_rows(
     b, _, nc = scores.shape
     max_det = post['max_det']
     width = 6 + (0 if extra is None else extra.shape[2])
-    out = np.zeros((b, max_det, width), dtype=_F32)
+    out = np.zeros((b, max_det, width), dtype=np.result_type(boxes, scores))
     for i in range(b):
         score = scores[i].max(axis=1)
         cls = scores[i].argmax(axis=1)
-        sel = np.flatnonzero(score > _F32(post['conf']))
+        sel = np.flatnonzero(score > post['conf'])
         box, score, cls = boxes[i][sel], score[sel], cls[sel]
-        scaled = box * _F32(1.0 / max(nc, 1)) / _F32(size)
+        scaled = box * (1.0 / max(nc, 1)) / size
         order = np.argsort(-score, kind='stable')
         keep: list[int] = []
         alive = np.ones(len(order), dtype=bool)
@@ -658,11 +659,10 @@ def nms_rows(
             rest = order[pos + 1 :]
             alive[pos + 1 :] &= _iou_vs(scaled[cur], scaled[rest]) <= post['iou']
         keep = keep[:max_det]
-        columns = [box[keep], score[keep, None], cls[keep, None].astype(_F32)]
+        columns = [box[keep], score[keep, None], cls[keep, None].astype(box.dtype)]
         if extra is not None:
             columns.append(extra[i][sel][keep])
-        rows = np.concatenate(columns, axis=1).astype(_F32)
-        out[i, : len(keep)] = rows
+        out[i, : len(keep)] = np.concatenate(columns, axis=1)
     return out
 
 
@@ -672,17 +672,15 @@ def bilinear_resize(x: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     column repeating."""
 
     def axis(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        src = np.maximum(
-            (np.arange(n_out, dtype=_F32) + _F32(0.5)) * _F32(n_in / n_out) - _F32(0.5), 0
-        )
+        src = np.maximum((np.arange(n_out, dtype=x.dtype) + 0.5) * (n_in / n_out) - 0.5, 0)
         lo = np.minimum(src.astype(np.int64), n_in - 1)
         hi = np.minimum(lo + 1, n_in - 1)
-        return lo, hi, (src - lo).astype(_F32)
+        return lo, hi, (src - lo).astype(x.dtype)
 
     ylo, yhi, yl = axis(x.shape[1], size[0])
     xlo, xhi, xl = axis(x.shape[2], size[1])
     rows = x[:, ylo] * (1 - yl)[None, :, None] + x[:, yhi] * yl[None, :, None]
-    return np.asarray(rows[:, :, xlo] * (1 - xl) + rows[:, :, xhi] * xl, dtype=_F32)
+    return np.asarray(rows[:, :, xlo] * (1 - xl) + rows[:, :, xhi] * xl)
 
 
 def process_masks(
@@ -697,9 +695,9 @@ def process_masks(
     nm, mh, mw = protos.shape
     if coeffs.shape[0] == 0:
         return np.zeros((0, *shape), dtype=np.uint8)
-    logits = (coeffs.astype(_F32) @ protos.reshape(nm, -1)).reshape(-1, mh, mw)
+    logits = (coeffs @ protos.reshape(nm, -1)).reshape(-1, mh, mw)
     masks = (bilinear_resize(logits, shape) > 0).astype(np.uint8)
-    cols = np.arange(shape[1], dtype=_F32)[None, None, :]
-    rows = np.arange(shape[0], dtype=_F32)[None, :, None]
+    cols = np.arange(shape[1])[None, None, :]
+    rows = np.arange(shape[0])[None, :, None]
     x1, y1, x2, y2 = (boxes[:, i, None, None] for i in range(4))
     return masks * ((cols >= x1) & (cols < x2) & (rows >= y1) & (rows < y2)).astype(np.uint8)

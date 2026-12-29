@@ -41,24 +41,19 @@ for _dir in (ROOT / 'export', ROOT):
         sys.path.insert(0, str(_dir))
 
 from weights import common, reference, yolo, yolo_numpy, yolo_onnx, yolo_spec
-from yolo_tiny import SIZE, export_onnx as _export_onnx, save as _save, synthetic as _synthetic
+from yolo_tiny import (
+    SIZE,
+    export_onnx as _export_onnx,
+    images as _images,
+    save as _save,
+    synthetic as _synthetic,
+)
 
 from scripts.native_parity import oracle_ort, oracle_yolo_task
 
 
 SCHEMA = ROOT / 'contracts' / 'json' / 'model_manifest_v1.json'
 URL = 'https://example.test/synthetic.pt'
-
-
-def _images() -> dict[str, np.ndarray]:
-    rng = np.random.default_rng(
-        5
-    )  # blocky patches: a flat noise image gives every anchor the same answer
-    blocks = {i: rng.random((1, 3, 8, 8), dtype=np.float32) ** i for i in (1, 2)}
-    return {
-        f'img{i}': np.kron(b, np.ones((1, 1, SIZE // 8, SIZE // 8), np.float32))
-        for i, b in blocks.items()
-    }
 
 
 @pytest.fixture(scope='module')

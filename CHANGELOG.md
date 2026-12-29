@@ -22,6 +22,7 @@ history of this codebase and was never published. This release is `[0.8.0]`.
 ### Fixed
 
 - A file edited in place no longer keeps the earlier people beside the new ones.
+- A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
 
 ## [0.8.0] - 2026-12-17
 
