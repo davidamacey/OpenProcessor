@@ -141,6 +141,8 @@ the release (docs and README, the 12 GB card, the Triton rename, the leak check,
 and one full round. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 [`38_shared_service_in_080_cards.md`](v080_rust/38_shared_service_in_080_cards.md) cards the part of the
 shared engine service that is in 0.8.0 (sign-in, the task methods, the client package, the engine alone).
+[`39_ai_masks_plan.md`](v080_rust/39_ai_masks_plan.md) plans masks from clicks, boxes and words, on a picture and
+over a range of a video, served by the engine through the segmenter: the contract, the choice of model, the cards.
 
 ## Reference docs
 
