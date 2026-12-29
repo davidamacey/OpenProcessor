@@ -20,6 +20,9 @@ pub enum SegmentError {
     /// One prompt of a request is not acceptable.
     #[error("{0}")]
     BadPrompt(String),
+    /// A mask's run lengths do not fit the answer: its own, or those of the masks before it.
+    #[error("the mask has too many runs for one answer")]
+    TooManyRuns,
     /// The model failed on this image or prompt.
     #[error("segmentation failed: {0}")]
     Model(String),

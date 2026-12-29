@@ -105,9 +105,10 @@ impl From<SegmentError> for ApiError {
                 ..Self::new(StatusCode::SERVICE_UNAVAILABLE, detail)
             },
             SegmentError::BadImage(_) => Self::new(StatusCode::BAD_REQUEST, detail),
-            SegmentError::BadPrompt(_) => Self::unprocessable(detail),
+            SegmentError::BadPrompt(_) | SegmentError::TooManyRuns => Self::unprocessable(detail),
             SegmentError::Model(_) => {
-                tracing::error!("{detail}");
+                // the model's text can hold words of the prompt: it goes to their sender, not to the log
+                tracing::error!("the model failed on a request");
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, detail)
             }
         }
@@ -145,7 +146,7 @@ async fn health(State(app): State<Arc<App>>) -> Json<HealthResponse> {
     Json(HealthResponse {
         status,
         reason,
-        model: "sam3",
+        model: crate::grpc::MODEL,
         device: app.segmenter.device(),
         loaded,
         instances: u8::from(loaded),

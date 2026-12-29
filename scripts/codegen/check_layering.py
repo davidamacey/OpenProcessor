@@ -252,8 +252,13 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     # The core (kalman, assoc, lifecycle, config, sort) names no workspace crate; the NvDCF-equivalent's
     # kernels (plan section 6.7, `dcf/`) are the reason for the row.
     'gpu_track': frozenset({'gpu_runtime', 'gpu_nn', 'gpu_parity'}),
-    'op_segment': frozenset(),
-    'op_segmenter': frozenset({'op_segment', 'op_config'}),
+    # A leaf: the outline and the run lengths of a mask.
+    'mask_outline': frozenset(),
+    # `gpu_parity` is the dev-dependency the device test reads its inputs through.
+    'op_segment': frozenset({'mask_outline', 'gpu_parity'}),
+    # A leaf: the internal contract between the engine and the segmenter.
+    'op_segment_proto': frozenset(),
+    'op_segmenter': frozenset({'op_segment', 'op_segment_proto', 'op_config'}),
     # The repository tool (`cargo xtask`): the kernel toolchain; no crate depends on it.
     'xtask': frozenset(),
 }
@@ -276,7 +281,9 @@ PLANNED_CRATES = frozenset(
         'ppocr_rs',
         'gpu_video',
         'gpu_track',
+        'mask_outline',
         'op_segment',
+        'op_segment_proto',
         'op_segmenter',
     }
 )

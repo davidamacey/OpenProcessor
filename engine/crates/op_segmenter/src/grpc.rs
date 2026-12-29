@@ -1,0 +1,170 @@
+//! The gRPC side: masks of one picture for the engine (`op.segment.v1`, plan 39 section D2).
+//!
+//! A thin adapter over the [`Segmenter`]: a call is one mask job on the model thread, and waiting for it
+//! holds no thread. When the caller goes away or its deadline (`grpc-timeout`) passes, tonic drops the
+//! call, and with it the job's pending answer, so a job that has not started is skipped.
+//!
+//! No log line and no status holds a word, a point or a box: the model's own error texts can hold them,
+//! so they are dropped here.
+
+use std::sync::Arc;
+
+use op_segment::{
+    FoundMask, MaskJob, MaskOutcome, MaskPrompt, PromptSpec, SegmentError, Segmenter, Shape, Status,
+};
+use op_segment_proto::v1::prompt::Kind;
+use op_segment_proto::v1::prompt_answer::Outcome;
+use op_segment_proto::v1::prompt_error::Reason;
+use op_segment_proto::v1::segmenter_server::{Segmenter as Rpc, SegmenterServer};
+use op_segment_proto::v1::{
+    Bounds, Candidate, Candidates, MaskRuns, MasksReply, MasksRequest, Point, PromptAnswer,
+    PromptError, Residency, StateReply, StateRequest,
+};
+use op_segment_proto::{MAX_REPLY_BYTES, MAX_REQUEST_BYTES};
+use tonic::{Request, Response};
+
+/// The model's name on both ports.
+pub const MODEL: &str = "sam3";
+const MODEL_FAILED: &str = "the model failed on this picture";
+
+/// `op.segment.v1.Segmenter` over the model.
+pub struct MaskService {
+    segmenter: Arc<dyn Segmenter>,
+}
+
+impl MaskService {
+    /// The service, with the message limits of the contract.
+    pub fn server(segmenter: Arc<dyn Segmenter>) -> SegmenterServer<Self> {
+        SegmenterServer::new(Self { segmenter })
+            .max_decoding_message_size(MAX_REQUEST_BYTES)
+            .max_encoding_message_size(MAX_REPLY_BYTES)
+    }
+}
+
+#[tonic::async_trait]
+impl Rpc for MaskService {
+    async fn state(&self, _: Request<StateRequest>) -> Result<Response<StateReply>, tonic::Status> {
+        let (residency, reason) = match self.segmenter.status() {
+            Status::Loading => (Residency::Loading, String::new()),
+            Status::Ready => (Residency::Ready, String::new()),
+            Status::NotReady(reason) => (Residency::Failed, reason),
+        };
+        Ok(Response::new(StateReply {
+            model: MODEL.into(),
+            residency: residency.into(),
+            reason,
+        }))
+    }
+
+    async fn masks(
+        &self,
+        request: Request<MasksRequest>,
+    ) -> Result<Response<MasksReply>, tonic::Status> {
+        let job = job(request.into_inner())?;
+        // before the job takes a place in the model's queue
+        job.check().map_err(refused)?;
+        let display = job.display;
+        let outcomes = self
+            .segmenter
+            .submit_masks(job)
+            .map_err(refused)?
+            .await
+            .map_err(|_| refused(SegmentError::Stopped))?
+            .map_err(refused)?;
+        let answers = outcomes
+            .into_iter()
+            .enumerate()
+            .map(|(index, outcome)| answer(index, outcome, display))
+            .collect();
+        Ok(Response::new(MasksReply { answers }))
+    }
+}
+
+fn job(request: MasksRequest) -> Result<MaskJob, tonic::Status> {
+    let points =
+        |points: Vec<Point>| -> Vec<[f32; 2]> { points.into_iter().map(|p| [p.x, p.y]).collect() };
+    let prompts = request
+        .prompts
+        .into_iter()
+        .enumerate()
+        .map(|(index, prompt)| match prompt.kind {
+            Some(Kind::Words(words)) => Ok(MaskPrompt::Words(PromptSpec {
+                text: words.text,
+                min_score: words.score_min,
+                max_candidates: words.max_candidates as usize,
+            })),
+            Some(Kind::Shape(shape)) => Ok(MaskPrompt::Shape(Shape {
+                include: points(shape.include),
+                exclude: points(shape.exclude),
+            })),
+            None => Err(tonic::Status::invalid_argument(format!(
+                "prompt {index}: neither words nor a shape"
+            ))),
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(MaskJob {
+        square: request.square,
+        display: (request.display_width_px, request.display_height_px),
+        prompts,
+        want_runs: request.want_runs,
+        want_outline: request.want_outlines,
+    })
+}
+
+/// The status of a call that failed whole.
+fn refused(error: SegmentError) -> tonic::Status {
+    match error {
+        SegmentError::NotReady(_) | SegmentError::Stopped => {
+            tonic::Status::unavailable(error.to_string())
+        }
+        SegmentError::QueueFull => tonic::Status::resource_exhausted(error.to_string()),
+        SegmentError::BadPrompt(_) => tonic::Status::invalid_argument(error.to_string()),
+        SegmentError::BadImage(_) | SegmentError::TooManyRuns | SegmentError::Model(_) => {
+            tracing::error!("the model failed on a call for masks");
+            tonic::Status::internal(MODEL_FAILED)
+        }
+    }
+}
+
+fn answer(index: usize, outcome: MaskOutcome, display: (u32, u32)) -> PromptAnswer {
+    let outcome = match outcome {
+        Ok(found) => Outcome::Found(Candidates {
+            candidates: found.into_iter().map(|f| candidate(f, display)).collect(),
+        }),
+        Err(error) => {
+            let (reason, message) = if matches!(error, SegmentError::TooManyRuns) {
+                (Reason::TooManyRuns, error.to_string())
+            } else {
+                tracing::error!(prompt = index, "the model failed on a prompt");
+                (Reason::ModelFailed, MODEL_FAILED.to_owned())
+            };
+            Outcome::Error(PromptError {
+                reason: reason.into(),
+                message,
+            })
+        }
+    };
+    PromptAnswer {
+        outcome: Some(outcome),
+    }
+}
+
+fn candidate(found: FoundMask, (width_px, height_px): (u32, u32)) -> Candidate {
+    let [x1, y1, x2, y2] = found.bbox_norm.map(|v| v as f32);
+    Candidate {
+        r#box: Some(Bounds { x1, y1, x2, y2 }),
+        score: found.score,
+        mask: found.runs.map(|runs| MaskRuns {
+            height_px,
+            width_px,
+            runs,
+        }),
+        outline_xy: found
+            .outline
+            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .map(|v| v as f32)
+            .collect(),
+    }
+}

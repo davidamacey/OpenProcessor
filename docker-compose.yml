@@ -2919,6 +2919,9 @@ services:
       # SEGMENTER_PORT (the host-side port env.template maps above): fixed at 8000, matching the port
       # mapping, the healthcheck and OP_SEGMENTER_URL; do not source it from .env.
       - SEGMENTER_LISTEN_PORT=8000
+      # The gRPC port for the engine, reached over the compose network only. It has no sign-in, so it is
+      # published nowhere (tests/compose/test_ports_names_and_project_name.py).
+      - SEGMENTER_GRPC_PORT=8001
       - SEGMENTER_LOG_LEVEL=${SEGMENTER_LOG_LEVEL:-info}
       - SEGMENTER_MODEL_DIR=/models/sam3
       - SEGMENTER_PRECISION=${SEGMENTER_PRECISION:-bf16}

@@ -78,6 +78,15 @@ never reads as "no hit".
 
 There is no batch route: `POST /segment/batch` of the Python service was never called and is gone.
 
+### gRPC: masks from words and clicks
+
+A second port serves `op.segment.v1` for the engine
+([`segment.proto`](../../engine/crates/op_segment_proto/proto/op/segment/v1/segment.proto) states every
+field, limit and status): `State` says whether the model takes calls, and `Masks` answers up to 32
+prompts, words or clicks, on one 1008x1008 picture with run lengths at the display size and outlines.
+The picture last asked about stays encoded on the card, so a further click on it skips that step.
+The port has no sign-in and is internal: compose publishes it on no host port.
+
 **Coordinate frame:** `bbox_norm` is normalized to the **submitted image**. When that image is a crop
 of a larger frame, re-projecting to the source frame is the caller's job (the worker does it before
 persisting).
@@ -106,6 +115,7 @@ The weights are three files in one directory, mounted read-only at `SEGMENTER_MO
 | Variable | Default | Purpose |
 |---|---|---|
 | `SEGMENTER_LISTEN_PORT` | `8000` | HTTP port inside the container. Distinct from `SEGMENTER_PORT`, the host-side port compose maps. |
+| `SEGMENTER_GRPC_PORT` | `8001` | gRPC port inside the container, for the engine. Never publish it. |
 | `SEGMENTER_LOG_LEVEL` | `info` | `error`, `warn`, `info`, `debug`, `trace` or `off`. |
 | `SEGMENTER_MODEL_DIR` | `/models/sam3` | The directory with the three weight files. |
 | `SEGMENTER_PRECISION` | `bf16` | `bf16`, `tf32` or `fp32`. |

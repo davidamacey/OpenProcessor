@@ -1,0 +1,131 @@
+// What the engine asks the segmenter (plan 39 section D2). Internal: both ends ship together, so later
+// cards add to it. The port is published nowhere, and no sign-in stands between the two.
+syntax = "proto3";
+
+package op.segment.v1;
+
+service Segmenter {
+  // Which model is served and whether it takes calls now. It never waits for the model.
+  rpc State(StateRequest) returns (StateReply);
+  // Masks of one picture, from words and from clicks. The picture last encoded is kept, so the next
+  // call with the same square skips that step.
+  //
+  // INVALID_ARGUMENT: a request outside the limits below, refused before the model is asked.
+  // RESOURCE_EXHAUSTED: the model's queue is full.
+  // UNAVAILABLE: the model is not ready (State says why) or the segmenter is stopping.
+  // INTERNAL: the model failed on the picture.
+  // No message holds a word of a prompt, a point or a box.
+  rpc Masks(MasksRequest) returns (MasksReply);
+}
+
+message StateRequest {}
+
+enum Residency {
+  RESIDENCY_UNSPECIFIED = 0; // never sent
+  RESIDENCY_LOADING = 1;
+  RESIDENCY_READY = 2;
+  // The model did not load or has stopped, and will not serve without an operator.
+  RESIDENCY_FAILED = 3;
+}
+
+message StateReply {
+  string model = 1; // "sam3"
+  Residency residency = 2;
+  // Why the residency is RESIDENCY_FAILED; empty otherwise.
+  string reason = 3;
+}
+
+// Normalized to the displayed picture, 0.0 to 1.0.
+message Point {
+  float x = 1;
+  float y = 2;
+}
+
+// Everything that matches the words.
+message Words {
+  string text = 1; // 1 to 512 bytes
+  // The most candidates, best first. The caller always states it.
+  uint32 max_candidates = 2; // 1 to 128
+  // Only candidates that score above it. The model gives none at or below 0.5.
+  float score_min = 3; // 0.0 to 1.0
+}
+
+// One object, clicked on. Include and exclude together: 1 to 14 points.
+message Shape {
+  repeated Point include = 1; // at least 1
+  repeated Point exclude = 2;
+}
+
+message Prompt {
+  oneof kind {
+    Words words = 1;
+    Shape shape = 2;
+  }
+}
+
+message MasksRequest {
+  // The whole displayed picture scaled to 1008 x 1008, rows of RGB, 8 bits a channel.
+  bytes square = 1; // exactly 3048192 bytes
+  // The displayed picture's own size: the size of the answered runs. The model never sees it.
+  uint32 display_width_px = 2; // 1 to 16384
+  uint32 display_height_px = 3; // 1 to 16384
+  repeated Prompt prompts = 4; // 1 to 32
+  bool want_runs = 5;
+  bool want_outlines = 6;
+}
+
+// Normalized to the displayed picture, 0.0 to 1.0.
+message Bounds {
+  float x1 = 1;
+  float y1 = 2;
+  float x2 = 3;
+  float y2 = 4;
+}
+
+// COCO's uncompressed run lengths: the pixels down each column, columns from left to right, runs
+// alternating with background first (0 when the first pixel is in the mask).
+message MaskRuns {
+  uint32 height_px = 1;
+  uint32 width_px = 2;
+  repeated uint32 runs = 3; // max 262144, and 2097152 in one reply
+}
+
+message Candidate {
+  // Words: the detector's own box. A shape: the smallest box around the mask.
+  Bounds box = 1;
+  // Words: how sure the detector is. A shape: the predicted overlap of the mask.
+  float score = 2;
+  // Set with want_runs.
+  MaskRuns mask = 3;
+  // The largest outer contour as x, y, x, y, ... (packed floats, so that a full reply stays below 16 MiB).
+  // Empty without want_outlines, or for a mask too thin for one.
+  repeated float outline_xy = 4; // max 512, two a point
+}
+
+message Candidates {
+  // Words: best first. A shape: one, or none when its mask is empty.
+  repeated Candidate candidates = 1;
+}
+
+message PromptError {
+  enum Reason {
+    REASON_UNSPECIFIED = 0; // never sent
+    // A mask has more than 262144 runs, or the reply already holds 2097152.
+    REASON_TOO_MANY_RUNS = 1;
+    REASON_MODEL_FAILED = 2;
+  }
+  Reason reason = 1;
+  string message = 2;
+}
+
+message PromptAnswer {
+  oneof outcome {
+    Candidates found = 1;
+    // This prompt alone failed.
+    PromptError error = 2;
+  }
+}
+
+message MasksReply {
+  repeated PromptAnswer answers = 1; // one per prompt, in the order of the prompts
+}

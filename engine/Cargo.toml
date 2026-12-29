@@ -19,6 +19,7 @@ members = [
     "crates/frame_engine_cubins",
     "crates/frame_engine_loadgen",
     "crates/libraw_sys",
+    "crates/mask_outline",
     "crates/op_api",
     "crates/op_config",
     "crates/op_engine_client",
@@ -29,6 +30,7 @@ members = [
     "crates/op_phone_core",
     "crates/op_phone_ffi",
     "crates/op_segment",
+    "crates/op_segment_proto",
     "crates/op_segmenter",
     "crates/op_server",
     "crates/op_storage",
@@ -277,6 +279,10 @@ opt-level = 2
 # The host reference of the PE tower at 3073 tokens (`vit_rs/tests/rect_buckets.rs`) takes minutes
 # unoptimised.
 [profile.dev.package.vit_rs]
+opt-level = 2
+
+# The segmenter's tests write run lengths of 1008 x 1008 masks at displays of 10,000 pixels a side.
+[profile.dev.package.mask_outline]
 opt-level = 2
 
 [profile.dev.package.sha2]

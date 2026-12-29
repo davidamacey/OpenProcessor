@@ -57,15 +57,18 @@ COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.jso
 # never share a target folder, and the RUN first touches every input under /repo (the target mount
 # excepted) so a commit-time export never reuses stale workspace artifacts (both reasons are written out in
 # docker/frame-engine/Dockerfile).
-# The licence texts of sam3rs (Apache-2.0 LICENSE and its NOTICE) are copied from the crate that was
-# built, so they are the ones of the pinned version.
+# The licence texts of sam3rs (Apache-2.0 LICENSE and its NOTICE) are copied from the source that was
+# built, which crate_source.sh asks `cargo metadata` for: a registry folder, or a git checkout under the
+# second cache mount. `install` stops the build on a missing file.
+COPY docker/segmenter/crate_source.sh /repo/docker/segmenter/crate_source.sh
 ARG CARGO_CACHE_SCOPE=default
 RUN --mount=type=cache,id=cargo-registry-segmenter,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=cargo-git-segmenter,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-segmenter,target=/repo/engine/target,sharing=locked \
     find /repo -path /repo/engine/target -prune -o -type f -exec touch {} + \
     && cargo build --release --locked --manifest-path engine/Cargo.toml -p op_segmenter \
     && install -D engine/target/release/op-segmenter /out/op-segmenter \
-    && sam3rs_src="$(ls -d /usr/local/cargo/registry/src/*/sam3rs-0.4.0)" \
+    && sam3rs_src="$(docker/segmenter/crate_source.sh sam3rs engine/Cargo.toml)" \
     && install -D -m 0644 "$sam3rs_src/LICENSE" /out/licenses/sam3rs/LICENSE \
     && install -D -m 0644 "$sam3rs_src/NOTICE" /out/licenses/sam3rs/NOTICE
 
@@ -99,6 +102,7 @@ ENV LD_LIBRARY_PATH=/opt/nvidia/lib \
     CUDA_CACHE_PATH=/var/cache/op-segmenter/cuda \
     CUDA_CACHE_MAXSIZE=2147483648 \
     SEGMENTER_LISTEN_PORT=8000 \
+    SEGMENTER_GRPC_PORT=8001 \
     SEGMENTER_MODEL_DIR=/models/sam3
 
 # The cache folder is owned by the service user, so a new named volume mounted here copies that owner
@@ -108,7 +112,7 @@ RUN mkdir -p /var/cache/op-segmenter/cuda /models/sam3 \
 
 USER segmenter
 
-EXPOSE 8000
+EXPOSE 8000 8001
 
 # Ready means the model is loaded: `op-segmenter health` exits 0 only when the local service answers
 # loaded. start-period is an upper bound for loading the weights and compiling the PTX on a cold cache;

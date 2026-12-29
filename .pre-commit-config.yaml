@@ -854,10 +854,10 @@ repos:
       - id: vision-goldens-drift
         priority: 100
         name: vision service goldens are in sync with the product's functions
-        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; for g in vision_spaces vision_token_goldens vision_mapping_goldens; do "$py" "scripts/codegen/$g.py" --check || exit 1; done'
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; for g in vision_spaces vision_token_goldens vision_mapping_goldens mask_run_goldens; do "$py" "scripts/codegen/$g.py" --check || exit 1; done'
         language: system
         pass_filenames: false
-        files: ^(contracts/json/vision_spaces\.json|tests/fixtures/(vision/.*|pe_text_ids)\.json|scripts/codegen/(vision_\w+|_vision_files|_contract_runtime)\.py|scripts/codegen/vision_token_corpus\.json|src/(config/(settings|faces|crop_encoder|library_plates|plate_text)|domain/(frame_engine_\w+|suppression|quality_signals|embedding_spaces|text_consensus)|clients/(pe_encoder|pe_text_backends)|services/(detection/(region_text\w*|cascade_detect/region_detector)|core_encoder|clip_text_encoder|engine_inference|engine_faces|engine_classify|near_duplicates/candidates|embedding_spaces/catalog|curation/ingest_(pose|classify)_items)|utils/(cache|affine|class_names)|routers/ocr)\.py|examples/embedding/catalog\.tsv|requirements/requirements\.txt|Dockerfile)$
+        files: ^(contracts/json/vision_spaces\.json|tests/fixtures/(vision/.*|pe_text_ids)\.json|scripts/codegen/(vision_\w+|mask_run_goldens|_vision_files|_contract_runtime)\.py|scripts/codegen/vision_token_corpus\.json|src/(config/(settings|faces|crop_encoder|library_plates|plate_text)|domain/(frame_engine_\w+|suppression|quality_signals|embedding_spaces|text_consensus)|clients/(pe_encoder|pe_text_backends)|services/(detection/(region_text\w*|cascade_detect/region_detector)|core_encoder|clip_text_encoder|engine_inference|engine_faces|engine_classify|near_duplicates/candidates|embedding_spaces/catalog|curation/ingest_(pose|classify)_items)|utils/(cache|affine|class_names)|routers/ocr)\.py|examples/embedding/catalog\.tsv|requirements/requirements\.txt|Dockerfile)$
 
       # The Rust capture mapping (engine/crates/op_media) is held to the Python parse_capture and
       # apply_location_policy by cases; the generator imports the domain package (pydantic), so it

@@ -10,6 +10,8 @@ use tracing::level_filters::LevelFilter;
 
 /// The port the service listens on (all interfaces: the container's network is the boundary).
 pub const LISTEN_PORT: &str = "SEGMENTER_LISTEN_PORT";
+/// The port of the gRPC service for the engine. No sign-in stands before it: it is published nowhere.
+pub const GRPC_PORT: &str = "SEGMENTER_GRPC_PORT";
 /// The log level: `error`, `warn`, `info`, `debug`, `trace` or `off`.
 pub const LOG_LEVEL: &str = "SEGMENTER_LOG_LEVEL";
 /// The directory with `model.safetensors`, `vocab.json` and `merges.txt`.
@@ -31,8 +33,10 @@ pub enum StartError {
 /// What the service runs with.
 #[derive(Debug, Clone)]
 pub struct Settings {
-    /// The address to listen on.
+    /// The address of the HTTP routes.
     pub listen: SocketAddr,
+    /// The address of the gRPC service.
+    pub grpc_listen: SocketAddr,
     /// The log level.
     pub log_level: LevelFilter,
     /// Where the weights are.
@@ -44,6 +48,8 @@ pub struct Settings {
 impl Settings {
     /// The port of a service that is not told one (the port the Python service used).
     pub const DEFAULT_PORT: u16 = 8000;
+    /// The gRPC port of a service that is not told one.
+    pub const DEFAULT_GRPC_PORT: u16 = 8001;
     /// The weights directory of a service that is not told one.
     pub const DEFAULT_MODEL_DIR: &'static str = "/models/sam3";
 
@@ -53,11 +59,10 @@ impl Settings {
     ///
     /// [`EnvError::Invalid`] for a value that does not parse.
     pub fn from_env(env: &Env) -> Result<Self, EnvError> {
+        let all = |port: u16| SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
         Ok(Self {
-            listen: SocketAddr::from((
-                Ipv4Addr::UNSPECIFIED,
-                env.get(LISTEN_PORT, Self::DEFAULT_PORT)?,
-            )),
+            listen: all(env.get(LISTEN_PORT, Self::DEFAULT_PORT)?),
+            grpc_listen: all(env.get(GRPC_PORT, Self::DEFAULT_GRPC_PORT)?),
             log_level: env.get(LOG_LEVEL, LevelFilter::INFO)?,
             model_dir: env.get(MODEL_DIR, PathBuf::from(Self::DEFAULT_MODEL_DIR))?,
             precision: env.get(PRECISION, Precision::Bf16)?,

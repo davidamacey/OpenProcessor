@@ -225,3 +225,17 @@ def test_no_service_reads_a_host_port_var_as_its_own_container_config() -> None:
     assert not collisions, (
         'host-port env var name(s) reused as in-container ENV default(s):\n' + '\n'.join(collisions)
     )
+
+
+def test_the_segmenters_grpc_port_is_published_by_no_compose_file() -> None:
+    """It has no sign-in: only the services on the compose network may reach it. The container
+    end of every published port of the segmenter is the HTTP one."""
+    files = [COMPOSE_PATH, *sorted((REPO_ROOT / 'deploy' / 'compose').glob('*.yml'))]
+    container_ends: list[str] = []
+    for path in files:
+        spec = (_load_yaml(path).get('services') or {}).get('segmenter') or {}
+        assert 'network_mode' not in spec, path.name
+        for entry in spec.get('ports') or []:
+            end = entry['target'] if isinstance(entry, dict) else str(entry).rsplit(':', 1)[-1]
+            container_ends.append(str(end))
+    assert container_ends == ['8000']

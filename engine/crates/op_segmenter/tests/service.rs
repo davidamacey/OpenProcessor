@@ -15,7 +15,8 @@ use axum::http::{Request, StatusCode, header};
 use base64::Engine as _;
 use http_body_util::BodyExt;
 use op_segment::{
-    Candidate, Job, JobResult, PromptOutcome, PromptSpec, Reply, SegmentError, Segmenter, Status,
+    Candidate, Job, JobResult, MaskJob, MasksReply, PromptOutcome, PromptSpec, Reply, SegmentError,
+    Segmenter, Status,
 };
 use op_segmenter::routes::{App, router};
 use op_segmenter::serve::{Stopped, serve};
@@ -68,6 +69,10 @@ impl Segmenter for Stub {
     fn submit(&self, job: Job) -> Result<Reply, SegmentError> {
         self.seen.lock().unwrap().push(job.prompts.clone());
         (self.handler)(job)
+    }
+
+    fn submit_masks(&self, _job: MaskJob) -> Result<MasksReply, SegmentError> {
+        unreachable!("the HTTP routes ask for no mask job")
     }
 }
 
@@ -465,6 +470,132 @@ async fn a_prompt_the_model_fails_on_carries_its_error_in_its_slot() {
             .contains("out of memory")
     );
     assert_eq!(answer["results"][1]["error"], Value::Null);
+}
+
+/// An answer as the wire has it: the status, `content-type`, `retry-after` and the body, with the time
+/// taken written as 0.
+async fn raw(app: Router, method: &str, path: &str, body: String) -> Value {
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    let status = response.status().as_u16();
+    let header = |name| {
+        let value = response.headers().get(name)?;
+        Some(value.to_str().unwrap().to_owned())
+    };
+    let (content_type, retry_after) = (header(header::CONTENT_TYPE), header(header::RETRY_AFTER));
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let mut text = String::from_utf8(bytes.to_vec()).unwrap();
+    if let Some((before, rest)) = text.split_once("\"elapsed_ms\":") {
+        let after = rest.trim_start_matches(|c: char| c.is_ascii_digit() || ".e-".contains(c));
+        text = format!("{before}\"elapsed_ms\":0{after}");
+    }
+    json!({"status": status, "content_type": content_type, "retry_after": retry_after, "body": text})
+}
+
+/// The model's own error, with a piece of the prompt in it.
+const MODEL_ERROR: &str = "token \"zebracorn</w>\" not in vocab";
+
+#[tokio::test]
+async fn the_http_answers_are_byte_equal_to_their_fixture() {
+    let echoing = || Stub::answering();
+    let failing = |error: fn() -> SegmentError| {
+        Stub::new(Status::Ready, move |_| match error() {
+            SegmentError::QueueFull => Err(SegmentError::QueueFull),
+            other => Ok(ready(Err(other))),
+        })
+    };
+    let with_status = |status| Stub::new(status, |_| unreachable!("an unready service"));
+    let body = |edit: Value| {
+        let mut body = segment_body();
+        for (k, v) in edit.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        body.to_string()
+    };
+    let one = || body(json!({}));
+    let never = Stub::new(Status::Ready, |_| {
+        let (tx, rx) = oneshot::channel::<JobResult>();
+        std::mem::forget(tx);
+        Ok(rx)
+    });
+    let mixed = Stub::new(Status::Ready, |_| {
+        let mut without = candidate(0.625);
+        without.mask_polygon = None;
+        Ok(ready(Ok(vec![
+            Err(SegmentError::Model(MODEL_ERROR.into())),
+            Ok(vec![candidate(0.75), without]),
+        ])))
+    });
+    let prompts = prompts_body(json!([
+        {"text_prompt": "zebracorn"}, {"text_prompt": ""}, {"text_prompt": "a car", "max_candidates": 2},
+    ]));
+    let health = |stub| (App::new(stub), "GET", "/health", String::new());
+    let segment = |stub, body| (App::new(stub), "POST", "/segment", body);
+    let calls = [
+        ("health", health(echoing())),
+        ("health loading", health(with_status(Status::Loading))),
+        (
+            "health not ready",
+            health(with_status(Status::NotReady(
+                "no weights in /models/sam3".into(),
+            ))),
+        ),
+        (
+            "one prompt",
+            segment(echoing(), body(json!({"return_masks": true}))),
+        ),
+        (
+            "several prompts",
+            (
+                App::new(mixed),
+                "POST",
+                "/segment/prompts",
+                prompts.to_string(),
+            ),
+        ),
+        ("not the request", segment(echoing(), "[1, 2]".into())),
+        (
+            "number out of range",
+            segment(echoing(), body(json!({"max_candidates": 0}))),
+        ),
+        (
+            "not an image",
+            segment(
+                echoing(),
+                body(json!({"crop_jpeg_b64": "bm90IGFuIGltYWdl"})),
+            ),
+        ),
+        ("loading", segment(with_status(Status::Loading), one())),
+        (
+            "queue full",
+            segment(failing(|| SegmentError::QueueFull), one()),
+        ),
+        (
+            "model failed",
+            segment(failing(|| SegmentError::Model(MODEL_ERROR.into())), one()),
+        ),
+        (
+            "timed out",
+            (
+                App::with_bounds(never, 1, Duration::from_millis(20)),
+                "POST",
+                "/segment",
+                one(),
+            ),
+        ),
+    ];
+    let expected: Value = serde_json::from_str(include_str!("fixtures/http_answers.json")).unwrap();
+    let mut got = serde_json::Map::new();
+    for (name, (app, method, path, body)) in calls {
+        got.insert(name.into(), raw(router(app), method, path, body).await);
+    }
+    let got = Value::Object(got);
+    assert_eq!(got, expected, "{got:#}");
 }
 
 async fn http(addr: std::net::SocketAddr, path: &str, body: &str) -> String {

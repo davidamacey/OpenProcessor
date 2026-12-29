@@ -172,7 +172,7 @@ The optional segmenter container (`docker/segmenter/`) serves Meta's SAM 3 to th
 
 ### Usage in This Project
 
-- `engine/crates/op_segment` calls `sam3rs::Sam3` (default features off: no Hugging Face client) and `engine/crates/op_segmenter` serves it over HTTP; no SAM 3 or sam3rs source is vendored into this repository
+- `engine/crates/op_segment` calls `sam3rs::Sam3` (default features off: no Hugging Face client) and `engine/crates/op_segmenter` serves it over HTTP and gRPC; no SAM 3 or sam3rs source is vendored into this repository
 - the image (`docker/segmenter/Dockerfile`) also carries NVIDIA's cuBLAS 13 from the `nvidia-cublas` pip wheel, pinned by version and SHA-256 in `docker/segmenter/cuda-pins.txt` (NVIDIA's CUDA user-space licence applies to that library)
 - Service-local attribution detail: [`docker/segmenter/NOTICE`](docker/segmenter/NOTICE)
 
@@ -590,7 +590,7 @@ Pinned exactly in `engine/Cargo.toml` (`[workspace.dependencies]`); `cargo deny`
 | `half` (Rust) | 2.7.1 | MIT OR Apache-2.0 | FP16 and BF16 values of the weights and the kernel inputs (https://github.com/VoidStarKat/half-rs) |
 | `safetensors` (Rust) | 0.8.0 | Apache-2.0 | reads the converted model weights (https://github.com/huggingface/safetensors) |
 | `memmap2` (Rust) | 0.9.12 | MIT OR Apache-2.0 | maps a weight file without a copy (https://github.com/RazrFalcon/memmap2-rs) |
-| `imageproc` (Rust) | 0.27.0 | MIT | contour tracing of a segment mask in `op_segment` (https://github.com/image-rs/imageproc) |
+| `imageproc` (Rust) | 0.27.0 | MIT | contour tracing of a segment mask in `mask_outline` (https://github.com/image-rs/imageproc) |
 | `prost-reflect` (Rust) | 0.16.5 | MIT OR Apache-2.0 | reads the model repository's text-format config by descriptor (https://github.com/andrewhickman/prost-reflect) |
 | `sam3rs` (Rust) | 0.4.0 | Apache-2.0 | SAM 3 inference in Rust, in `op_segment` behind `op_segmenter` (https://github.com/avencera/sam3rs) |
 | `cargo_metadata` (Rust) | 0.23.1 | MIT | the build tool reads the workspace graph (https://github.com/oli-obk/cargo_metadata) |

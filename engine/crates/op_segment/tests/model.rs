@@ -9,7 +9,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use op_segment::{
-    DecodedImage, Engine, Job, JobResult, PromptSpec, SegmentError, SegmentModel, Segmenter, Status,
+    DecodedImage, Engine, Job, JobResult, MaskJob, MasksResult, PromptSpec, SegmentError,
+    SegmentModel, Segmenter, Status,
 };
 
 fn job() -> Job {
@@ -24,6 +25,16 @@ fn job() -> Job {
     }
 }
 
+fn mask_job() -> MaskJob {
+    MaskJob {
+        square: Vec::new(),
+        display: (1, 1),
+        prompts: Vec::new(),
+        want_runs: false,
+        want_outline: false,
+    }
+}
+
 /// An engine that waits for a token before each job and says when it starts one.
 struct Gated {
     started: mpsc::Sender<()>,
@@ -35,6 +46,12 @@ impl Engine for Gated {
         let _ = self.started.send(());
         self.go.recv_timeout(Duration::from_secs(20)).unwrap();
         Ok(job.prompts.iter().map(|_| Ok(Vec::new())).collect())
+    }
+
+    fn masks(&mut self, _job: MaskJob) -> MasksResult {
+        let _ = self.started.send(());
+        self.go.recv_timeout(Duration::from_secs(20)).unwrap();
+        Ok((0..3).map(|_| Ok(Vec::new())).collect())
     }
 }
 
@@ -116,6 +133,10 @@ impl Engine for Never {
     fn run(&mut self, _job: Job) -> JobResult {
         unreachable!()
     }
+
+    fn masks(&mut self, _job: MaskJob) -> MasksResult {
+        unreachable!()
+    }
 }
 
 #[test]
@@ -138,6 +159,10 @@ fn a_model_that_fails_to_load_says_why() {
 struct Panics;
 impl Engine for Panics {
     fn run(&mut self, _job: Job) -> JobResult {
+        panic!("a CUDA error");
+    }
+
+    fn masks(&mut self, _job: MaskJob) -> MasksResult {
         panic!("a CUDA error");
     }
 }
@@ -177,4 +202,46 @@ fn a_job_whose_caller_gave_up_is_not_run() {
     assert!(running.blocking_recv().unwrap().is_ok());
     // the abandoned job never reaches the engine
     assert!(started.recv_timeout(Duration::from_millis(300)).is_err());
+}
+
+#[test]
+fn mask_jobs_share_the_queue_and_the_ones_nobody_waits_for_are_not_run() {
+    let (started_tx, started) = mpsc::channel();
+    let (go_tx, go) = mpsc::channel();
+    let model = SegmentModel::start("cuda:0", 2, move || {
+        Ok(Gated {
+            started: started_tx,
+            go,
+        })
+    })
+    .unwrap();
+    wait_ready(&model);
+    let running = model.submit_masks(mask_job()).unwrap();
+    started.recv_timeout(Duration::from_secs(20)).unwrap();
+    drop(model.submit_masks(mask_job()).unwrap());
+    let words = model.submit(job()).unwrap();
+    let refused = model.submit_masks(mask_job()).unwrap_err();
+    assert!(matches!(refused, SegmentError::QueueFull), "{refused}");
+    go_tx.send(()).unwrap();
+    go_tx.send(()).unwrap();
+    assert_eq!(running.blocking_recv().unwrap().unwrap().len(), 3);
+    assert_eq!(words.blocking_recv().unwrap().unwrap().len(), 1);
+    // only the words started after the first job
+    started.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert!(started.recv_timeout(Duration::from_millis(300)).is_err());
+}
+
+#[test]
+fn a_panic_on_a_mask_job_answers_it_and_stops_the_model() {
+    let model = SegmentModel::start("cuda:0", 2, || Ok(Panics)).unwrap();
+    wait_ready(&model);
+    let reply = model.submit_masks(mask_job()).unwrap();
+    assert!(matches!(
+        reply.blocking_recv().unwrap(),
+        Err(SegmentError::Model(_))
+    ));
+    assert!(matches!(
+        model.submit_masks(mask_job()),
+        Err(SegmentError::NotReady(_))
+    ));
 }

@@ -1201,6 +1201,7 @@ The 40-hex commit of VLM_MODEL on the Hugging Face hub that vLLM serves (--revis
 | `OP_VLM_WORKER_METRICS_PORT` | `4610` | wiring | workers | Metrics port of the VLM and auto-label workers; 0 turns it off. |
 | `OP_WORKER_METRICS_PORT` | `9808` | wiring | api | Metrics port of every Celery worker container; 0 turns it off. |
 | `PROMETHEUS_MULTIPROC_DIR` | unset | wiring | api | Folder Prometheus client processes share their metrics in; compose sets it. |
+| `SEGMENTER_GRPC_PORT` | `8001` | wiring | front | gRPC port the segmenter binds inside its container for the engine; published on no host port. |
 | `SEGMENTER_LISTEN_PORT` | `8000` | wiring | front | HTTP port the segmenter binds inside its container; not the host port SEGMENTER_PORT. |
 | `SEGMENTER_MODEL_DIR` | `/models/sam3` | wiring | front | Folder inside the segmenter container where its weights are mounted read-only. |
 | `WEB_CONCURRENCY` | unset | wiring | api | API worker count uvicorn reads; compose passes API_WORKERS here. |

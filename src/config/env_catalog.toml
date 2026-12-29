@@ -4619,6 +4619,15 @@ summary = "Folder Prometheus client processes share their metrics in; compose se
 service = "api"
 
 [[setting]]
+name = "SEGMENTER_GRPC_PORT"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = "8001"
+summary = "gRPC port the segmenter binds inside its container for the engine; published on no host port."
+service = "front"
+
+[[setting]]
 name = "SEGMENTER_LISTEN_PORT"
 class = "B"
 group = "Set by compose"

@@ -5,6 +5,7 @@ use tokio::sync::oneshot;
 use crate::candidate::{Candidate, DEFAULT_MAX_CANDIDATES, DEFAULT_MIN_SCORE, MAX_CANDIDATES};
 use crate::decode::DecodedImage;
 use crate::error::SegmentError;
+use crate::masks::{MaskJob, MaskOutcome};
 
 /// The longest prompt text accepted, in bytes (the model's tokenizer reads far fewer).
 pub const MAX_PROMPT_BYTES: usize = 512;
@@ -77,6 +78,10 @@ pub type JobResult = Result<Vec<PromptOutcome>, SegmentError>;
 /// The pending answer of a submitted job. It resolves once; dropping it tells the model thread to skip
 /// the job if the job has not started.
 pub type Reply = oneshot::Receiver<JobResult>;
+/// A mask job's results, one per prompt in order, or why the whole job failed.
+pub type MasksResult = Result<Vec<MaskOutcome>, SegmentError>;
+/// The pending answer of a mask job, as [`Reply`] is of a job.
+pub type MasksReply = oneshot::Receiver<MasksResult>;
 
 /// Whether the model can take jobs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,4 +110,11 @@ pub trait Segmenter: Send + Sync + 'static {
     /// when the queue has no room (the caller answers 503, never waits), [`SegmentError::Stopped`]
     /// when the model thread is gone.
     fn submit(&self, job: Job) -> Result<Reply, SegmentError>;
+
+    /// Queue a mask job, in the same queue and with the same refusals as [`Self::submit`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::submit`].
+    fn submit_masks(&self, job: MaskJob) -> Result<MasksReply, SegmentError>;
 }

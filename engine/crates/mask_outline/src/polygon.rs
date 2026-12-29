@@ -3,10 +3,12 @@
 //! Python took OpenCV's `findContours` (`RETR_EXTERNAL`, `CHAIN_APPROX_SIMPLE`), the contour of the
 //! largest area, and `approxPolyDP` at 0.5 % of the perimeter, doubled until at most 256 points held.
 //! This is the same method on `imageproc` (docs.rs/imageproc/0.27.0: `contours::find_contours`,
-//! `geometry::{arc_length, approximate_polygon_dp, contour_area}`), with the two OpenCV steps the
-//! library does not do: runs of collinear unit steps are merged into their end points (what
-//! `CHAIN_APPROX_SIMPLE` stores), and a closed contour is split at its point farthest from the first
-//! point before Douglas-Peucker runs on each half, as `approxPolyDP` does.
+//! `geometry::{arc_length, approximate_polygon_dp, contour_area}`), with the three OpenCV steps
+//! the library does not do. Runs of collinear unit steps are merged into their end points, which is what
+//! `CHAIN_APPROX_SIMPLE` stores. A closed contour is split at its point farthest from the first point
+//! before Douglas-Peucker runs on each half, as in `approxPolyDP`. And a background column stands before
+//! the picture: `find_contours` starts no outer contour at x = 0, so without it an object that the left
+//! edge cuts off has none.
 
 use imageproc::contours::{BorderType, find_contours};
 use imageproc::geometry::{approximate_polygon_dp, arc_length, contour_area};
@@ -24,10 +26,18 @@ const EPSILON_FRACTION: f64 = 0.005;
 /// whose contour is below a triangle, or one that is a line (no area).
 #[must_use]
 pub fn mask_polygon(mask: &[u8], width: usize, height: usize) -> Option<Vec<[f64; 2]>> {
+    if width == 0 || width.checked_mul(height)? != mask.len() {
+        return None;
+    }
+    let mut padded = Vec::with_capacity(mask.len() + height);
+    for row in mask.chunks_exact(width) {
+        padded.push(0);
+        padded.extend_from_slice(row);
+    }
     let image = image::GrayImage::from_raw(
-        u32::try_from(width).ok()?,
+        u32::try_from(width + 1).ok()?,
         u32::try_from(height).ok()?,
-        mask.to_vec(),
+        padded,
     )?;
     let mut largest: Option<(f64, Vec<Point<i32>>)> = None;
     for contour in find_contours::<i32>(&image) {
@@ -59,7 +69,7 @@ pub fn mask_polygon(mask: &[u8], width: usize, height: usize) -> Option<Vec<[f64
             .iter()
             .map(|p| {
                 [
-                    (f64::from(p.x) / w).clamp(0.0, 1.0),
+                    (f64::from(p.x - 1) / w).clamp(0.0, 1.0),
                     (f64::from(p.y) / h).clamp(0.0, 1.0),
                 ]
             })

@@ -62,6 +62,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Added
 
+- The segmenter makes masks from clicks and from words over an internal gRPC port (`op.segment.v1`, SAM 3): the picture is encoded once, every further click on it is answered from that. The engine's side follows; no app reaches the port by itself.
 - **The frame engine loads YOLO classification models.** A converted classification model in the model repository loads and answers `output0`, the probability of each class in the head's order, over the engine's `ModelInfer` tensor call; the names of the columns are the model's `class_names`. No ingest stage calls one. The reason `pose_head` of the metric `op_frame_engine_model_executor` is now `task_head`, given for every YOLO model that is neither a box detector nor a pose model.
 - **Pose models run on TensorRT.** A YOLO pose model has TensorRT engines like a box detector: the install builds them, and `auto` uses a current one, else the engine's own kernels. The rows are the same; their last digits may differ between the two executors. A pose engine that fails to build fails the install's engines step, as a detector's does; pose is still served on the engine's own kernels.
 - **The frame engine loads YOLO oriented-box models.** A converted oriented-box model in the model repository loads and answers `output0`, 300 rows of `cx, cy, w, h, score, class, angle` per image in the model's input pixels, over the engine's `ModelInfer` tensor call. The values are the model's own, with no angle rule applied; a call can set a score floor and a row limit. A class number is a column of the model's `class_names`. No ingest stage calls one.
@@ -174,6 +175,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- An object that the left edge of the picture cuts off has an outline: `mask_polygon` of the segmenter was null for it.
 - **Transcripts work with the current OpenTranscribe.** It dropped the status route OpenProcessor asked, so every video
   it was sent was marked as deleted there; an upload sent again under a new file id was lost; a transcript that was not
   ready was never asked for again. A video it has no free place for now waits its turn and is offered again within

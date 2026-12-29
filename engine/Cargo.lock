@@ -2862,6 +2862,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mask_outline"
+version = "0.8.0"
+dependencies = [
+ "fastrand",
+ "image",
+ "imageproc",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3512,14 +3524,27 @@ version = "0.8.0"
 dependencies = [
  "base64 0.23.1",
  "crossbeam-channel",
+ "gpu_parity",
  "image",
- "imageproc",
+ "mask_outline",
  "sam3rs",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "op_segment_proto"
+version = "0.8.0"
+dependencies = [
+ "prost",
+ "protox",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
 ]
 
 [[package]]
@@ -3533,10 +3558,13 @@ dependencies = [
  "image",
  "op_config",
  "op_segment",
+ "op_segment_proto",
+ "prost",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tonic",
  "tower",
  "tracing",
  "tracing-subscriber",
