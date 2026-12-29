@@ -504,6 +504,7 @@ fn plain_answer(
             .collect(),
         outputs,
         plates: plates::plates(plan, det.as_ref().map(|found| &found.main), frame),
+        square: None,
     };
     Ok((answer, files))
 }
@@ -537,6 +538,7 @@ fn refused_answer(plan: &EnginePlan, status: String) -> PhotoAnswer {
             .collect::<BTreeMap<_, _>>(),
         outputs: Vec::new(),
         plates: None,
+        square: None,
     }
 }
 

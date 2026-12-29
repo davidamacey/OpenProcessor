@@ -195,7 +195,7 @@ pub fn interleave_host(planar: &[u8]) -> Vec<u8> {
 /// One axis's taps as the kernel reads the packed set: per output index the first source index
 /// and its weights.
 #[cfg(any(test, feature = "test-support"))]
-fn taps(set: &Weights) -> Vec<(usize, Vec<f32>)> {
+pub(crate) fn taps(set: &Weights) -> Vec<(usize, Vec<f32>)> {
     let word = |at: usize| -> [u8; 4] { set.blob[at * 4..at * 4 + 4].try_into().unwrap_or([0; 4]) };
     (0..set.n)
         .map(|i| {

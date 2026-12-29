@@ -212,6 +212,7 @@ async fn the_hand_offs_come_in_the_python_order_and_each_stage_is_observed() {
             Event::ColourTable(_) => "colour table".into(),
             Event::Gather => "gather".into(),
             Event::Upload(_) => "upload".into(),
+            Event::ReadBack(_) => "read back".into(),
             Event::Renditions(_) => "renditions".into(),
             Event::Call { model, .. } => format!("call {model}"),
         })
@@ -934,5 +935,7 @@ mod region;
 mod region_fit;
 #[path = "tests_sources.rs"]
 mod sources;
+#[path = "tests_square.rs"]
+mod square;
 #[path = "text_tests.rs"]
 mod text;

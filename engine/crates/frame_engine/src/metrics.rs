@@ -36,7 +36,7 @@ pub const CONTENT_TYPE: &str = "application/openmetrics-text; version=1.0.0; cha
 /// Label set of a series split by pipeline stage.
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct ByStage {
-    /// Stage name, one of the contract's `stages`.
+    /// Stage name, one of the contract's `stages` or `square` (`photo::clock::SQUARE`).
     pub stage: String,
 }
 

@@ -294,6 +294,12 @@ impl<D: Device> PhotoCalls<D> {
         self.held_region = self.held_region.saturating_sub(region_bytes(bytes));
     }
 
+    /// Gives back a slice of `bytes` that [`Self::stage`] took and no call reads.
+    pub fn give_back(&mut self, slice: D::Input, bytes: usize) {
+        drop(slice);
+        self.release(bytes);
+    }
+
     /// Send one call reading `slice` (written, its stream waited for) without waiting for it.
     pub fn send(
         &mut self,

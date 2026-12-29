@@ -1,7 +1,8 @@
 //! The seam between one photo's flow and the card: what the flow hands to the pools (a decode
 //! with its round-1 writes, a launch of round-2 writes and blur sums, a crop JPEG), the region
 //! slices model inputs live in, the upload of values the host made into a slice (the second model
-//! of a branch reading what the host made of the first's answer), and the model call. The GPU pipeline (`engine.rs`) fills it with
+//! of a branch reading what the host made of the first's answer), the read-back of a slice the host is
+//! to have, and the model call. The GPU pipeline (`engine.rs`) fills it with
 //! `gpu_frame`; the photo tests fill it with host threads and a host slab, so the flow (stages,
 //! bounds, cancellation, failures) runs without a card.
 //!
@@ -388,6 +389,20 @@ pub trait Device: Send + Sync + 'static {
     /// The pool is shut down, or the job is cancelled, panics or, inside the handle, the bytes do not
     /// fill the slice or the copy fails.
     fn upload(&self, job: Upload<Self::Input>, cancel: &CancelToken) -> JobResult<Self::Input>;
+
+    /// Copies the first `bytes` of `slice` to the host on the finish pool and waits for the copy (one
+    /// wait). The slice is one a job wrote and waited for; it comes back with the bytes.
+    ///
+    /// # Errors
+    ///
+    /// The pool is shut down, or the job is cancelled, panics or, inside the handle, the slice is shorter
+    /// than `bytes`, its writer was not waited for or the copy fails. Each of them gives the slice back.
+    fn read_back(
+        &self,
+        slice: Self::Input,
+        bytes: usize,
+        cancel: &CancelToken,
+    ) -> JobResult<(Vec<u8>, Self::Input)>;
 
     /// Send one call; dropping the future cancels it and gives the slice back.
     fn infer(

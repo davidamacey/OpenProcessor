@@ -17,6 +17,7 @@ use tokio::sync::Notify;
 
 use crate::admission::{Overload, RequestClock};
 use crate::branches::plates::PlatesAnswer;
+use crate::branches::square::{self, Square};
 use crate::photo::derived_files::DerivedRequest;
 use crate::repository::ModelRepository;
 use crate::wire::EnginePlan;
@@ -170,6 +171,18 @@ pub struct PhotoAnswer {
     pub outputs: Vec<(String, Tensor)>,
     /// The number plates, where the plan asks for them; no answer of the tensor route carries them.
     pub plates: Option<PlatesAnswer>,
+    /// The whole picture as a square of pixels, where the plan asks for it; no answer of the tensor
+    /// route carries it.
+    pub square: Option<Square>,
+}
+
+/// Why a photo gave no square.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PhotoError {
+    /// The photo itself was refused: its status, one of the contract's and never `ok`.
+    Refused(String),
+    /// The request failed.
+    Failed(PipelineError),
 }
 
 /// The state of one request that every stage reads: its deadline, whose it is and how urgent, the
@@ -352,6 +365,35 @@ pub trait Pipeline: Send + Sync + 'static {
         &self,
         photo: Photo,
     ) -> impl Future<Output = Result<PhotoAnswer, PipelineError>> + Send;
+
+    /// The displayed picture of `photo` as a square of pixels, for a model outside this process: one decode
+    /// and nothing else. The photo's own plan, boxes and derived files are not looked at; its request
+    /// carries the deadline, the class and the cancel token. A pipeline that makes no square is an engine
+    /// fault, never an empty picture.
+    ///
+    /// # Errors
+    ///
+    /// [`PhotoError`]: the photo was refused, or the request failed.
+    fn square(&self, photo: Photo) -> impl Future<Output = Result<Square, PhotoError>> + Send {
+        let asked = Photo {
+            plan: square::alone(),
+            boxes: None,
+            derived: None,
+            ..photo
+        };
+        async move {
+            // boxed: the work of a photo is a large future, and this one is awaited inside a call
+            let answer = Box::pin(self.process(asked)).await;
+            let answer = answer.map_err(PhotoError::Failed)?;
+            if answer.status != "ok" {
+                return Err(PhotoError::Refused(answer.status));
+            }
+            answer.square.ok_or_else(|| {
+                let none = "this pipeline makes no square of a photo";
+                PhotoError::Failed(PipelineError::Engine(none.into()))
+            })
+        }
+    }
 
     /// After the drain, at a clean stop: give back what outlives the process's photos (the GPU
     /// pipeline stops its pools and frees its card memory).

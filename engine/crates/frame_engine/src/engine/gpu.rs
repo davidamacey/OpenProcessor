@@ -846,6 +846,27 @@ impl Device for Gpu {
         })
     }
 
+    fn read_back(
+        &self,
+        slice: Input,
+        bytes: usize,
+        cancel: &CancelToken,
+    ) -> JobResult<(Vec<u8>, Input)> {
+        self.finish.submit(cancel, move |t: &mut FinishThread| {
+            if slice.ready.is_some() {
+                // this thread's stream does not wait for the writer's event
+                return Err(GpuFault::Failed(
+                    "a slice read back before its writer was waited for".into(),
+                ));
+            }
+            let pinned = t.staging.at_least(bytes)?;
+            // the pending copy waits for the stream on every way out, before the slice drops
+            let copy = t.stream.copy_to_pinned(&slice.slice, 0, pinned, bytes)?;
+            let read = copy.wait()?.to_vec();
+            Ok((read, slice))
+        })
+    }
+
     fn renditions(&self, job: RenditionJob<Frame>, cancel: &CancelToken) -> JobResult<Rendered> {
         let shared = Arc::clone(&self.shared);
         self.launch.submit(cancel, move |t: &mut LaunchThread| {

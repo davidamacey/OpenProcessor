@@ -16,7 +16,7 @@
 //! Nothing is reserved: bulk work alone uses the whole budget, as if there were no gate. That holds
 //! because the gate's part of a photo falls and ends with its part of the budget (`GatedPermit`).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpu_frame::{Admission, AdmitError, Permit, TurnClass};
@@ -292,10 +292,57 @@ pub struct HostPermit {
     in_use: Gauge,
 }
 
+impl HostPermit {
+    /// Falls to `bytes` and gives the rest back at once; it never grows.
+    fn shrink_to(&mut self, bytes: u64) {
+        if let Some(permit) = &mut self.permit {
+            permit.shrink_to(bytes);
+        }
+        self.in_use.set(self.admission.in_use());
+    }
+}
+
 impl Drop for HostPermit {
     fn drop(&mut self) {
         drop(self.permit.take());
         self.in_use.set(self.admission.in_use());
+    }
+}
+
+/// A photo's one permit of the host budget where two owners need it one after the other: the decode on
+/// the lane ([`HostShare::for_decode`]), then the pixels the photo brings back to the host. It is asked
+/// for once and for the larger need, so no photo waits for host memory while it holds some.
+pub(super) struct HostShare(Arc<Mutex<HostPermit>>);
+
+impl HostShare {
+    pub(super) fn new(permit: HostPermit) -> Self {
+        Self(Arc::new(Mutex::new(permit)))
+    }
+
+    /// Falls to `bytes`, for every owner.
+    pub(super) fn shrink_to(&self, bytes: u64) {
+        let mut permit = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        permit.shrink_to(bytes);
+    }
+
+    /// What the lane holds: when it is dropped, the decode's bytes are free and `keep` stay held.
+    pub(super) fn for_decode(&self, keep: u64) -> DecodeShare {
+        DecodeShare {
+            share: Self(Arc::clone(&self.0)),
+            keep,
+        }
+    }
+}
+
+/// The decode's side of a [`HostShare`].
+pub(super) struct DecodeShare {
+    share: HostShare,
+    keep: u64,
+}
+
+impl Drop for DecodeShare {
+    fn drop(&mut self) {
+        self.share.shrink_to(self.keep);
     }
 }
 

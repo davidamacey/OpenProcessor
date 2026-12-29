@@ -264,6 +264,9 @@ pub struct EnginePlan {
     /// The number plates; no plan text asks for them ([`PlatesSpec`]).
     #[serde(skip)]
     pub plates: Option<PlatesSpec>,
+    /// The whole picture as a square of pixels ([`crate::branches::square`]); no plan text asks for it.
+    #[serde(skip)]
+    pub square: bool,
 }
 
 impl EnginePlan {
@@ -875,6 +878,7 @@ pub fn parse_plan(text: &[u8], has_boxes: bool, derived_work: bool) -> Parsed<En
             .map(classify::crop_classify)
             .transpose()?,
         plates: None,
+        square: false,
     };
     check_dependencies(&plan, has_boxes)?;
     Ok(plan)

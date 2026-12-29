@@ -8,7 +8,7 @@
 //! section 3.2), `ocr` and the renditions (`derivatives`, N1c), `signals` (the quality sums), `pose` (a key-point
 //! model run on the whole photo, plan 13 section 4.6), `classify_crops` (a classification model over
 //! the boxes of the crop list); every other branch the protocol knows answers `unsupported_branch`.
-//! `plates` is no branch of the protocol: the task layer alone asks for it.
+//! `plates` and `square` are no branches of the protocol: the task layer alone asks for them.
 
 pub mod area;
 pub mod classify;
@@ -24,6 +24,7 @@ pub mod plates;
 pub mod pose;
 pub mod region;
 pub mod signals;
+pub mod square;
 
 use std::borrow::Cow;
 
