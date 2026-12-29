@@ -7,7 +7,9 @@
 //! for the first stream of each context object (`cudakit::Gpu::open` makes one), and nvJPEG's free
 //! callbacks of `gpu_frame` do it on every decode. TensorRT's calls that make or destroy a runtime, an
 //! engine or an execution context (`gpu_trt`), and the end of a model's runner, which frees its
-//! sessions, are held to the same rule: an unload beside a load invalidated the load's capture. The gate
+//! sessions, are held to the same rule: an unload beside a load invalidated the load's capture. So are
+//! the creation and the destruction of an NVDEC decoder (`gpu_video`): a clip that began or ended
+//! while a text model captured a shape it saw for the second time failed that text call. The gate
 //! is the process's one rule that the two kinds of call take turns:
 //!
 //! * [`capture`] holds the gate for the whole capture; any number of captures hold it together.

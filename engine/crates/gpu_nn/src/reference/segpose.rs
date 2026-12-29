@@ -152,6 +152,23 @@ fn taps<R: Real>(o: usize, n_in: usize, n_out: usize) -> (usize, usize, R) {
     )
 }
 
+/// The value [`masks`] thresholds at output pixel `(y, x)`: `map`, `proto_hw` pixels, resized bilinearly
+/// to `out_hw`. The weights are not negative, so of two maps it keeps the order at every pixel.
+#[must_use]
+pub fn mask_value<R: Real>(
+    map: &[R],
+    (mh, mw): (usize, usize),
+    (out_h, out_w): (usize, usize),
+    (y, x): (usize, usize),
+) -> R {
+    let (ylo, yhi, ly) = taps::<R>(y, mh, out_h);
+    let (xlo, xhi, lx) = taps::<R>(x, mw, out_w);
+    let at = |yy: usize, xx: usize| map[yy * mw + xx];
+    let top = (R::ONE - lx) * at(ylo, xlo) + lx * at(ylo, xhi);
+    let bottom = (R::ONE - lx) * at(yhi, xlo) + lx * at(yhi, xhi);
+    (R::ONE - ly) * top + ly * bottom
+}
+
 /// The packed `uint8` masks `[batch][k][words]` (`yolo_masks_f32`): bilinear resize of the logits to
 /// `(out_h, out_w)`, `> 0`, zero outside the box of the row (`x1 <= column < x2`, `y1 <= row < y2`) and
 /// for a row whose score is not above zero; four pixels to a word, the first in the low byte.
@@ -177,15 +194,13 @@ pub fn masks<R: Real>(
                     if score > R::ZERO && p < out_h * out_w {
                         let (y, x) = (p / out_w, p % out_w);
                         let (fx, fy) = (R::from_f32(x as f32), R::from_f32(y as f32));
-                        if fx >= x1 && fx < x2 && fy >= y1 && fy < y2 {
-                            let (ylo, yhi, ly) = taps::<R>(y, mh, out_h);
-                            let (xlo, xhi, lx) = taps::<R>(x, mw, out_w);
-                            let at = |yy: usize, xx: usize| map[yy * mw + xx];
-                            let top = (R::ONE - lx) * at(ylo, xlo) + lx * at(ylo, xhi);
-                            let bottom = (R::ONE - lx) * at(yhi, xlo) + lx * at(yhi, xhi);
-                            if (R::ONE - ly) * top + ly * bottom > R::ZERO {
-                                packed |= 1 << (8 * lane);
-                            }
+                        if fx >= x1
+                            && fx < x2
+                            && fy >= y1
+                            && fy < y2
+                            && mask_value(map, proto_hw, out_hw, (y, x)) > R::ZERO
+                        {
+                            packed |= 1 << (8 * lane);
                         }
                     }
                 }

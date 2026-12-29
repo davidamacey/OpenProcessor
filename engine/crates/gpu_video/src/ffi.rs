@@ -647,7 +647,9 @@ pub struct Decoder {
 unsafe impl Send for Decoder {}
 
 impl Decoder {
-    /// Creates the decoder. The calling thread must have the CUDA context bound.
+    /// Creates the decoder, with no stream capture running in the process: beside one the driver
+    /// invalidates the capture (measured, as is the destruction in `Drop`; the calls made for each
+    /// picture do not). The calling thread must have the CUDA context bound.
     ///
     /// # Errors
     ///
@@ -656,7 +658,9 @@ impl Decoder {
         let mut handle: Handle = ptr::null_mut();
         let mut info = *info;
         // SAFETY: both pointers are live for the call.
-        let code = unsafe { (lib.fns.cuvidCreateDecoder)(&raw mut handle, &raw mut info) };
+        let code = gpu_ctx_gate::context_wide(|| unsafe {
+            (lib.fns.cuvidCreateDecoder)(&raw mut handle, &raw mut info)
+        });
         check("cuvidCreateDecoder", code)?;
         Ok(Self {
             lib: Arc::clone(lib),
@@ -762,9 +766,9 @@ impl Drop for Decoder {
     fn drop(&mut self) {
         // SAFETY: the handle is the one made in `create`, destroyed once; the owner binds the
         // context before dropping.
-        unsafe {
+        gpu_ctx_gate::context_wide(|| unsafe {
             (self.lib.fns.cuvidDestroyDecoder)(self.handle);
-        }
+        });
     }
 }
 
