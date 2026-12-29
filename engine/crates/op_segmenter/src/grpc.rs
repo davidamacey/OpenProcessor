@@ -1,8 +1,9 @@
 //! The gRPC side: masks of one picture for the engine (`op.segment.v1`, plan 39 section D2).
 //!
-//! A thin adapter over the [`Segmenter`]: a call is one mask job on the model thread, and waiting for it
-//! holds no thread. When the caller goes away or its deadline (`grpc-timeout`) passes, tonic drops the
-//! call, and with it the job's pending answer, so a job that has not started is skipped.
+//! A thin adapter over the [`Segmenter`]: a call is one mask job on the model thread, in the queue of its
+//! priority, and waiting for it holds no thread. When the caller goes away or its deadline
+//! (`grpc-timeout`) passes, tonic drops the call, and with it the job's pending answer, so a job that has
+//! not started leaves its queue.
 //!
 //! No log line and no status holds a word, a point or a box: the model's own error texts can hold them,
 //! so they are dropped here.
@@ -10,15 +11,16 @@
 use std::sync::Arc;
 
 use op_segment::{
-    FoundMask, MaskJob, MaskOutcome, MaskPrompt, PromptSpec, SegmentError, Segmenter, Shape, Status,
+    FoundMask, MaskJob, MaskOutcome, MaskPrompt, Priority, PromptSpec, SegmentError, Segmenter,
+    Shape, Status,
 };
 use op_segment_proto::v1::prompt::Kind;
 use op_segment_proto::v1::prompt_answer::Outcome;
 use op_segment_proto::v1::prompt_error::Reason;
 use op_segment_proto::v1::segmenter_server::{Segmenter as Rpc, SegmenterServer};
 use op_segment_proto::v1::{
-    Bounds, Candidate, Candidates, MaskRuns, MasksReply, MasksRequest, Point, PromptAnswer,
-    PromptError, Residency, StateReply, StateRequest,
+    Bounds, Candidate, Candidates, MaskRuns, MasksReply, MasksRequest, Point,
+    Priority as AskedPriority, PromptAnswer, PromptError, Residency, StateReply, StateRequest,
 };
 use op_segment_proto::{MAX_REPLY_BYTES, MAX_REQUEST_BYTES};
 use tonic::{Request, Response};
@@ -53,6 +55,7 @@ impl Rpc for MaskService {
             model: MODEL.into(),
             residency: residency.into(),
             reason,
+            busy: self.segmenter.busy(),
         }))
     }
 
@@ -60,13 +63,18 @@ impl Rpc for MaskService {
         &self,
         request: Request<MasksRequest>,
     ) -> Result<Response<MasksReply>, tonic::Status> {
-        let job = job(request.into_inner())?;
+        let request = request.into_inner();
+        let priority = match request.priority() {
+            AskedPriority::First => Priority::First,
+            AskedPriority::Second | AskedPriority::Unspecified => Priority::Second,
+        };
+        let job = job(request)?;
         // before the job takes a place in the model's queue
         job.check().map_err(refused)?;
         let display = job.display;
         let outcomes = self
             .segmenter
-            .submit_masks(job)
+            .submit_masks(job, priority)
             .map_err(refused)?
             .await
             .map_err(|_| refused(SegmentError::Stopped))?

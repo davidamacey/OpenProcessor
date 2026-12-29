@@ -3,19 +3,15 @@
 
 use std::error::Error;
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use op_config::Env;
-use op_segment::{Sam3Config, SegmentModel, Segmenter};
-use op_segmenter::grpc::MaskService;
-use op_segmenter::routes::{App, router};
-use op_segmenter::serve::{SHUTDOWN_GRACE, Stopped, serve, serve_grpc, stop_signal};
+use op_segment::{Sam3Config, SegmentModel};
+use op_segmenter::serve::{SHUTDOWN_GRACE, Stopped, log_panics_by_place, serve_model, stop_signal};
 use op_segmenter::settings::{Settings, start};
 use op_segmenter::{QUEUE_CAPACITY, probe};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
 use tracing::level_filters::LevelFilter;
 
 #[derive(Debug, Parser)]
@@ -61,36 +57,19 @@ fn run_service(settings: &Settings) -> Result<(), Box<dyn Error>> {
             grpc = %grpc_listener.local_addr()?,
             "the segmenter is listening"
         );
-        let model: Arc<dyn Segmenter> = Arc::new(SegmentModel::start_sam3(Sam3Config {
+        let model = SegmentModel::start_sam3(Sam3Config {
             dir: settings.model_dir.clone(),
             precision: settings.precision,
             queue_capacity: QUEUE_CAPACITY,
-        })?);
-        // one signal for both servers: it is given by dropping the sender
-        let (running, stopping) = watch::channel(());
-        tokio::spawn(async move {
-            stop.await;
-            drop(running);
-        });
-        let stopped = || {
-            let mut stopping = stopping.clone();
-            async move {
-                let _ = stopping.changed().await;
-            }
-        };
-        let app = router(App::new(Arc::clone(&model)));
-        let http = serve(listener, app, stopped(), SHUTDOWN_GRACE);
-        let grpc = serve_grpc(
+        })?;
+        let ended = Box::pin(serve_model(
+            model,
+            listener,
             grpc_listener,
-            MaskService::server(model),
-            stopped(),
+            stop,
             SHUTDOWN_GRACE,
-        );
-        // an error of either ends the process
-        let ended: (Stopped, Stopped) = tokio::try_join!(
-            async { http.await.map_err(Box::<dyn Error>::from) },
-            async { grpc.await.map_err(Box::<dyn Error>::from) },
-        )?;
+        ))
+        .await?;
         if ended == (Stopped::Drained, Stopped::Drained) {
             tracing::info!("stopped, every request finished");
         } else {
@@ -110,6 +89,7 @@ fn main() -> ExitCode {
         Some(Command::Serve) | None => match start(&env) {
             Ok(settings) => {
                 init_logging(settings.log_level);
+                log_panics_by_place();
                 run_service(&settings)
             }
             Err(refusal) => {

@@ -5,13 +5,14 @@ syntax = "proto3";
 package op.segment.v1;
 
 service Segmenter {
-  // Which model is served and whether it takes calls now. It never waits for the model.
+  // Which model is served, whether it takes calls now and whether it has a job. It never waits for the
+  // model.
   rpc State(StateRequest) returns (StateReply);
   // Masks of one picture, from words and from clicks. The picture last encoded is kept, so the next
   // call with the same square skips that step.
   //
   // INVALID_ARGUMENT: a request outside the limits below, refused before the model is asked.
-  // RESOURCE_EXHAUSTED: the model's queue is full.
+  // RESOURCE_EXHAUSTED: the queue of the call's priority is full.
   // UNAVAILABLE: the model is not ready (State says why) or the segmenter is stopping.
   // INTERNAL: the model failed on the picture.
   // No message holds a word of a prompt, a point or a box.
@@ -33,6 +34,16 @@ message StateReply {
   Residency residency = 2;
   // Why the residency is RESIDENCY_FAILED; empty otherwise.
   string reason = 3;
+  // A job runs or waits, from this port or the HTTP one.
+  bool busy = 4;
+}
+
+// Which of the model's two queues a call waits in, 16 places each. A waiting call of the first is taken
+// before those of the second, and one of the second after 8 of the first.
+enum Priority {
+  PRIORITY_UNSPECIFIED = 0; // never sent; waits as the second
+  PRIORITY_FIRST = 1;       // the engine's live and interactive calls
+  PRIORITY_SECOND = 2;      // its bulk and backfill calls
 }
 
 // Normalized to the displayed picture, 0.0 to 1.0.
@@ -72,6 +83,7 @@ message MasksRequest {
   repeated Prompt prompts = 4; // 1 to 32
   bool want_runs = 5;
   bool want_outlines = 6;
+  Priority priority = 7;
 }
 
 // Normalized to the displayed picture, 0.0 to 1.0.

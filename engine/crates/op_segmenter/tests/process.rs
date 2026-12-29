@@ -1,5 +1,5 @@
-//! The binary: it refuses retired settings, `health` fails when nothing listens, and it serves both ports
-//! until it is told to stop.
+//! The binary: it refuses retired settings, `health` fails when nothing listens, it serves both ports
+//! until it is told to stop, and a panic of its model ends the process with a failure.
 
 #![expect(
     clippy::unwrap_used,
@@ -11,8 +11,13 @@ use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use op_segment::{Engine, Job, JobResult, MaskJob, MasksResult, SegmentModel, Segmenter, Status};
+use op_segment_proto::v1::prompt::Kind;
 use op_segment_proto::v1::segmenter_client::SegmenterClient;
-use op_segment_proto::v1::{Residency, StateRequest};
+use op_segment_proto::v1::{MasksRequest, Point, Priority, Prompt, Residency, Shape, StateRequest};
+use op_segmenter::serve::{RunError, SHUTDOWN_GRACE, log_panics_by_place, serve_model};
+use tokio::net::TcpListener;
+use tonic::Code;
 use tonic::transport::Endpoint;
 
 /// The binary with an empty environment, run by [`finish`].
@@ -154,4 +159,94 @@ async fn both_ports_are_served_until_the_process_is_told_to_stop() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
     assert!(ended.success(), "{ended:?}");
+}
+
+/// Set, a run of the test below is the segmenter itself: the service of the binary over a model that panics.
+const PANICKING: &str = "SEGMENTER_TEST_PANICKING";
+/// How it ends when the call was answered and the service then ended for the panic.
+const ENDED_FOR_THE_PANIC: i32 = 3;
+/// What the panic's message holds, as a model's error text can.
+const SECRET: &str = "zebracorn";
+
+struct Panics;
+
+impl Engine for Panics {
+    fn run(&mut self, _: Job) -> JobResult {
+        panic!("{SECRET}");
+    }
+
+    fn masks(&mut self, _: MaskJob) -> MasksResult {
+        panic!("{SECRET}");
+    }
+}
+
+/// Serves as `main` does, asks itself for one mask, and exits with what became of it.
+fn panicking_segmenter() -> ! {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .init();
+    log_panics_by_place();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let code = runtime.block_on(async {
+        let http = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let grpc = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = grpc.local_addr().unwrap();
+        let model = SegmentModel::start("cuda:0", 4, || Ok(Panics)).unwrap();
+        while model.status() != Status::Ready {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let asked = async {
+            let endpoint = Endpoint::from_shared(format!("http://{address}")).unwrap();
+            let mut client = SegmenterClient::new(endpoint.connect().await.unwrap());
+            let request = MasksRequest {
+                square: vec![0; 1008 * 1008 * 3],
+                display_width_px: 8,
+                display_height_px: 6,
+                prompts: vec![Prompt {
+                    kind: Some(Kind::Shape(Shape {
+                        include: vec![Point { x: 0.5, y: 0.5 }],
+                        exclude: vec![],
+                    })),
+                }],
+                want_runs: true,
+                want_outlines: false,
+                priority: Priority::First.into(),
+            };
+            client.masks(request).await.map_err(|status| status.code())
+        };
+        let never = std::future::pending();
+        let served = serve_model(model, http, grpc, never, SHUTDOWN_GRACE);
+        match tokio::join!(served, asked) {
+            (Err(RunError::Panicked), Err(Code::Internal)) => ENDED_FOR_THE_PANIC,
+            other => {
+                eprintln!("{other:?}");
+                1
+            }
+        }
+    });
+    std::process::exit(code);
+}
+
+#[test]
+fn a_panic_answers_the_call_and_ends_the_process_with_a_failure() {
+    if std::env::var_os(PANICKING).is_some() {
+        panicking_segmenter();
+    }
+    let out = finish(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "a_panic_answers_the_call_and_ends_the_process_with_a_failure",
+                "--exact",
+                "--nocapture",
+            ])
+            .env_clear()
+            .env(PANICKING, "1"),
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(ENDED_FOR_THE_PANIC), "{stderr}");
+    assert!(stderr.contains("a thread panicked"), "{stderr}");
+    assert!(!stderr.contains(SECRET), "{stderr}");
 }

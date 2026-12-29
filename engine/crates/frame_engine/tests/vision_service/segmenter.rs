@@ -132,6 +132,7 @@ impl Segmenter for Fake {
             model: "sam3".to_owned(),
             residency: residency.into(),
             reason: String::new(),
+            busy: false,
         }))
     }
 

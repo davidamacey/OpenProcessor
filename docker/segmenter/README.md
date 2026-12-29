@@ -32,7 +32,7 @@ cannot be read, 503 while the model is not ready (with the reason) or the queue 
   "model": "sam3",
   "device": "cuda:0",
   "loaded": true,               // the container healthcheck reads this flag
-  "instances": 1,               // 1 when loaded, else 0: one model thread behind a 16-job queue
+  "instances": 1,               // 1 when loaded, else 0: one model thread
   "max_candidates": 128,
   "default_min_score": 0.5
 }
@@ -85,6 +85,8 @@ A second port serves `op.segment.v1` for the engine
 field, limit and status): `State` says whether the model takes calls, and `Masks` answers up to 32
 prompts, words or clicks, on one 1008x1008 picture with run lengths at the display size and outlines.
 The picture last asked about stays encoded on the card, so a further click on it skips that step.
+A call states which of the model thread's two queues it waits in (see [Sizing](#sizing)), and `State`
+also says whether a job runs or waits.
 The port has no sign-in and is internal: compose publishes it on no host port.
 
 **Coordinate frame:** `bbox_norm` is normalized to the **submitted image**. When that image is a crop
@@ -128,8 +130,12 @@ to start while one is set (`src/config/retired_env.py`). The card is chosen by c
 
 ## Sizing
 
-One model thread serves every request, behind a bounded queue of 16 jobs; a full queue answers 503
-at once. SAM 3 needs a card with compute capability 8.0 or newer (Ampere or later) and driver r580
+One model thread serves every request, behind two queues of 16 jobs each. The first holds the
+engine's `live` and `interactive` calls, the second its `bulk` and `backfill` calls and the HTTP routes. A
+waiting job of the first is taken before those of the second, and one of the second after 8 of the first. A job
+runs to its end, and a caller that leaves takes its waiting job with it. A full queue is answered at once
+(HTTP 503, gRPC `RESOURCE_EXHAUSTED`) and leaves the other one open. A panic of the model thread answers the
+running and the waiting jobs and ends the process with a failure, so that compose starts it again. SAM 3 needs a card with compute capability 8.0 or newer (Ampere or later) and driver r580
 or newer. VRAM and timings are measured at the release's Gate 2 and recorded in
 [`docs/PERFORMANCE.md`](../../docs/PERFORMANCE.md).
 

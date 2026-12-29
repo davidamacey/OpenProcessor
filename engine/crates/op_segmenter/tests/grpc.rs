@@ -6,6 +6,7 @@
 )]
 
 use std::io::{Cursor, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -14,17 +15,17 @@ use axum::http;
 use base64::Engine as _;
 use op_segment::{
     Detection, Engine, Job, JobResult, Kept, MAX_CANDIDATES, MAX_JOB_PROMPTS, MAX_POINTS,
-    MAX_RUNS_PER_JOB, MaskJob, MasksReply as PendingMasks, MasksResult, PointPrompt, Reply,
-    RgbImage, SQUARE_SIDE, SegmentError, SegmentModel, Segmenter, SquareModel, Status, TrackedMask,
-    run_masks,
+    MAX_RUNS_PER_JOB, MaskJob, MasksReply as PendingMasks, MasksResult, PointPrompt,
+    Priority as QueuePriority, Reply, RgbImage, SQUARE_SIDE, SegmentError, SegmentModel, Segmenter,
+    SquareModel, Status, TrackedMask, run_masks,
 };
 use op_segment_proto::v1::prompt::Kind;
 use op_segment_proto::v1::prompt_answer::Outcome;
 use op_segment_proto::v1::prompt_error::Reason;
 use op_segment_proto::v1::segmenter_client::SegmenterClient;
 use op_segment_proto::v1::{
-    Bounds, Candidate, Candidates, MaskRuns, MasksReply, MasksRequest, Point, Prompt, PromptAnswer,
-    Residency, Shape, StateReply, StateRequest, Words,
+    Bounds, Candidate, Candidates, MaskRuns, MasksReply, MasksRequest, Point, Priority, Prompt,
+    PromptAnswer, Residency, Shape, StateReply, StateRequest, Words,
 };
 use op_segment_proto::{MAX_REPLY_BYTES, MAX_REQUEST_BYTES};
 use op_segmenter::grpc::MaskService;
@@ -32,7 +33,7 @@ use op_segmenter::routes::{App, router};
 use op_segmenter::serve::{Stopped, serve_grpc};
 use prost::Message;
 use tokio::net::TcpListener;
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::{Notify, Semaphore, oneshot};
 use tokio::task::JoinHandle;
 use tonic::Code;
 use tonic::transport::{Channel, Endpoint};
@@ -58,8 +59,10 @@ fn mask(strip: Option<usize>) -> Vec<u8> {
 }
 
 /// Reads "strip 3" as the third strip and "stripes" as the stripes. A click is in the strip it asks for;
-/// one in the lower half asks for the stripes, and one on the last row for a failure.
-struct Strips;
+/// one in the lower half asks for the stripes, and one on the last row for a failure. It counts the
+/// pictures it encodes.
+#[derive(Clone, Default)]
+struct Strips(Arc<AtomicUsize>);
 
 impl SquareModel for Strips {
     type Embedding = ();
@@ -67,6 +70,7 @@ impl SquareModel for Strips {
 
     fn encode(&self, square: &RgbImage) -> Result<(), String> {
         assert_eq!((square.width(), square.height()), (1008, 1008));
+        self.0.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -102,14 +106,26 @@ impl SquareModel for Strips {
     }
 }
 
-/// Says when a job starts and waits for a token before it runs it; without a gate it just runs.
+/// Says when a job starts and waits for a token before it runs it; without a gate it just runs. A job of
+/// the HTTP routes is said to hold 0 prompts.
 struct Stub {
+    strips: Strips,
     kept: Kept<()>,
     gate: Option<(mpsc::Sender<usize>, mpsc::Receiver<()>)>,
 }
 
+impl Stub {
+    fn enter(&self, prompts: usize) {
+        if let Some((started, go)) = &self.gate {
+            let _ = started.send(prompts);
+            go.recv_timeout(PATIENCE).unwrap();
+        }
+    }
+}
+
 impl Engine for Stub {
     fn run(&mut self, job: Job) -> JobResult {
+        self.enter(0);
         let text = &job.prompts[0].text;
         Err(SegmentError::Model(format!(
             "token \"{text}</w>\" not in vocab"
@@ -117,11 +133,8 @@ impl Engine for Stub {
     }
 
     fn masks(&mut self, job: MaskJob) -> MasksResult {
-        if let Some((started, go)) = &self.gate {
-            let _ = started.send(job.prompts.len());
-            go.recv_timeout(PATIENCE).unwrap();
-        }
-        run_masks(&Strips, &mut self.kept, job)
+        self.enter(job.prompts.len());
+        run_masks(&self.strips, &mut self.kept, job)
     }
 }
 
@@ -129,8 +142,17 @@ async fn model(
     queue: usize,
     gate: Option<(mpsc::Sender<usize>, mpsc::Receiver<()>)>,
 ) -> Arc<SegmentModel> {
+    started(queue, Strips::default(), gate).await
+}
+
+async fn started(
+    queue: usize,
+    strips: Strips,
+    gate: Option<(mpsc::Sender<usize>, mpsc::Receiver<()>)>,
+) -> Arc<SegmentModel> {
     let kept = Kept::default();
-    let model = SegmentModel::start("cuda:0", queue, move || Ok(Stub { kept, gate })).unwrap();
+    let model =
+        SegmentModel::start("cuda:0", queue, move || Ok(Stub { strips, kept, gate })).unwrap();
     for _ in 0..2000 {
         if model.status() == Status::Ready {
             return Arc::new(model);
@@ -201,6 +223,15 @@ fn request(prompts: Vec<Prompt>, (width, height): (u32, u32)) -> MasksRequest {
         prompts,
         want_runs: true,
         want_outlines: false,
+        priority: Priority::First.into(),
+    }
+}
+
+/// The same from a bulk caller.
+fn bulk(prompts: Vec<Prompt>) -> MasksRequest {
+    MasksRequest {
+        priority: Priority::Second.into(),
+        ..request(prompts, (80, 60))
     }
 }
 
@@ -297,10 +328,28 @@ async fn only_what_is_wanted_is_answered() {
     }
 }
 
-/// Tells when a caller of a mask job has gone: the service's end of the answer was dropped.
+/// Tells when a job got its place, and when the caller of a mask job has gone: the service's end of the
+/// answer was dropped.
 struct Watched {
     model: Arc<SegmentModel>,
+    queued: Arc<Semaphore>,
     left: Arc<Notify>,
+}
+
+impl Watched {
+    fn over(model: Arc<SegmentModel>) -> Self {
+        Self {
+            model,
+            queued: Arc::new(Semaphore::new(0)),
+            left: Arc::default(),
+        }
+    }
+}
+
+/// Waits until one more job has its place.
+async fn one_more(queued: &Semaphore) {
+    let place = tokio::time::timeout(PATIENCE, queued.acquire());
+    place.await.unwrap().unwrap().forget();
 }
 
 impl Segmenter for Watched {
@@ -312,12 +361,23 @@ impl Segmenter for Watched {
         self.model.device()
     }
 
-    fn submit(&self, job: Job) -> Result<Reply, SegmentError> {
-        self.model.submit(job)
+    fn busy(&self) -> bool {
+        self.model.busy()
     }
 
-    fn submit_masks(&self, job: MaskJob) -> Result<PendingMasks, SegmentError> {
-        let answer = self.model.submit_masks(job)?;
+    fn submit(&self, job: Job) -> Result<Reply, SegmentError> {
+        let reply = self.model.submit(job)?;
+        self.queued.add_permits(1);
+        Ok(reply)
+    }
+
+    fn submit_masks(
+        &self,
+        job: MaskJob,
+        priority: QueuePriority,
+    ) -> Result<PendingMasks, SegmentError> {
+        let answer = self.model.submit_masks(job, priority)?;
+        self.queued.add_permits(1);
         let (mut send, receive) = oneshot::channel();
         let left = Arc::clone(&self.left);
         tokio::spawn(async move {
@@ -334,12 +394,9 @@ impl Segmenter for Watched {
 async fn a_caller_that_left_or_ran_out_of_time_is_skipped() {
     let (started_tx, started) = mpsc::channel();
     let (go, go_rx) = mpsc::channel();
-    let left = Arc::new(Notify::new());
-    let host = host(Arc::new(Watched {
-        model: model(4, Some((started_tx, go_rx))).await,
-        left: Arc::clone(&left),
-    }))
-    .await;
+    let watched = Watched::over(model(4, Some((started_tx, go_rx))).await);
+    let left = Arc::clone(&watched.left);
+    let host = host(Arc::new(watched)).await;
     let call = |count: usize| {
         let mut client = host.client.clone();
         let asked = request(vec![on_strip(0); count], (80, 60));
@@ -403,6 +460,125 @@ async fn a_stop_lets_the_call_in_flight_finish() {
     assert_eq!(ended.unwrap().unwrap(), Stopped::Drained);
 }
 
+/// The body of `POST /segment` for a small picture.
+fn segment_post(text: &str) -> http::Request<Body> {
+    let mut jpeg = Cursor::new(Vec::new());
+    image::RgbImage::new(8, 6)
+        .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+        .unwrap();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(jpeg.into_inner());
+    let body = serde_json::json!({"crop_jpeg_b64": encoded, "text_prompt": text});
+    http::Request::post("/segment")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_call_of_the_first_priority_passes_the_http_routes_and_the_bulk_calls() {
+    let (started_tx, started) = mpsc::channel();
+    let (go, go_rx) = mpsc::channel();
+    let watched = Watched::over(model(4, Some((started_tx, go_rx))).await);
+    let queued = Arc::clone(&watched.queued);
+    let watched = Arc::new(watched);
+    let host = host(watched.clone()).await;
+    let call = |asked: MasksRequest| {
+        let mut client = host.client.clone();
+        tokio::spawn(async move { client.masks(asked).await })
+    };
+    let running = call(request(vec![on_strip(0)], (80, 60)));
+    one_more(&queued).await;
+    let started = tokio::task::spawn_blocking(move || {
+        assert_eq!(started.recv_timeout(PATIENCE).unwrap(), 1);
+        started
+    })
+    .await
+    .unwrap();
+
+    let routes = router(App::new(watched));
+    let http = tokio::spawn(routes.oneshot(segment_post("a car")));
+    one_more(&queued).await;
+    let behind = call(bulk(vec![on_strip(0); 2]));
+    one_more(&queued).await;
+    let person = call(request(vec![on_strip(0); 3], (80, 60)));
+    one_more(&queued).await;
+
+    for _ in 0..4 {
+        go.send(()).unwrap();
+    }
+    for answered in [running, behind, person] {
+        answered.await.unwrap().unwrap();
+    }
+    http.await.unwrap().unwrap();
+    // the click, then the HTTP job and the bulk call as they came
+    assert_eq!(started.try_iter().collect::<Vec<_>>(), [3, 0, 2]);
+}
+
+#[tokio::test]
+async fn each_priority_has_its_own_places_and_the_state_says_busy() {
+    let (started_tx, started) = mpsc::channel();
+    let (go, go_rx) = mpsc::channel();
+    let watched = Watched::over(model(1, Some((started_tx, go_rx))).await);
+    let queued = Arc::clone(&watched.queued);
+    let host = host(Arc::new(watched)).await;
+    let busy = async || {
+        let state = host.client.clone().state(StateRequest {}).await.unwrap();
+        state.into_inner().busy
+    };
+    assert!(!busy().await);
+    let call = |asked: MasksRequest| {
+        let mut client = host.client.clone();
+        tokio::spawn(async move { client.masks(asked).await })
+    };
+    let running = call(bulk(vec![on_strip(0)]));
+    one_more(&queued).await;
+    tokio::task::spawn_blocking(move || started.recv_timeout(PATIENCE).unwrap())
+        .await
+        .unwrap();
+    assert!(busy().await);
+    let behind = call(bulk(vec![on_strip(0)]));
+    one_more(&queued).await;
+    let refused = host.client.clone().masks(bulk(vec![on_strip(0)])).await;
+    assert_eq!(refused.unwrap_err().code(), Code::ResourceExhausted);
+    // a full second queue takes no place of the first
+    let person = call(request(vec![on_strip(0)], (80, 60)));
+    one_more(&queued).await;
+    for _ in 0..3 {
+        go.send(()).unwrap();
+    }
+    for answered in [running, behind, person] {
+        answered.await.unwrap().unwrap();
+    }
+    assert!(!busy().await);
+}
+
+/// One embedding is kept: a job that encodes nothing on it leaves it, another picture takes its place.
+#[tokio::test]
+async fn a_later_click_is_answered_without_a_second_encode_after_jobs_of_the_second_queue() {
+    let strips = Strips::default();
+    let encodes = Arc::clone(&strips.0);
+    let model = started(4, strips, None).await;
+    let mut host = host(model.clone()).await;
+    let click_on = |shade: u8, priority: Priority| {
+        let mut asked = request(vec![on_strip(1)], (80, 60));
+        asked.square.fill(shade);
+        asked.priority = priority.into();
+        asked
+    };
+    let mut after = async |asked: MasksRequest| {
+        host.client.masks(asked).await.unwrap();
+        encodes.load(Ordering::SeqCst)
+    };
+    assert_eq!(after(click_on(1, Priority::First)).await, 1);
+    // an HTTP job runs between: it encodes its own picture and keeps nothing
+    let http = router(App::new(model)).oneshot(segment_post("a car"));
+    http.await.unwrap();
+    assert_eq!(after(click_on(1, Priority::Second)).await, 1);
+    assert_eq!(after(click_on(1, Priority::First)).await, 1);
+    // a bulk call for masks of another picture: the one place is now its
+    assert_eq!(after(click_on(2, Priority::Second)).await, 2);
+    assert_eq!(after(click_on(1, Priority::First)).await, 3);
+}
+
 /// A segmenter that is in one state and has no room.
 struct Still(Status);
 
@@ -415,11 +591,15 @@ impl Segmenter for Still {
         "cuda:0".into()
     }
 
+    fn busy(&self) -> bool {
+        false
+    }
+
     fn submit(&self, _: Job) -> Result<Reply, SegmentError> {
         unreachable!("no HTTP call is made")
     }
 
-    fn submit_masks(&self, _: MaskJob) -> Result<PendingMasks, SegmentError> {
+    fn submit_masks(&self, _: MaskJob, _: QueuePriority) -> Result<PendingMasks, SegmentError> {
         Err(match &self.0 {
             Status::Ready => SegmentError::QueueFull,
             Status::Loading => SegmentError::NotReady("model still loading".into()),
@@ -462,6 +642,7 @@ async fn the_state_is_told_and_a_call_that_cannot_be_taken_says_why() {
                 model: "sam3".into(),
                 residency: residency.into(),
                 reason: reason.into(),
+                busy: false,
             }
         );
         let refused = host

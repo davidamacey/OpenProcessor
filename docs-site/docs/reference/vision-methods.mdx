@@ -91,6 +91,12 @@ A picture with a side above 16384 pixels has no `want_masks` (`IMAGE_TOO_LARGE`)
 outlines. A prompt whose masks pass the size limits of the contract fails alone, `MESSAGE_TOO_LARGE`. Words that
 state no `max_candidates` take up to 128.
 
+**Who goes first.** The segmenter does one thing at a time. Calls in the [queue
+classes](../guides/use-the-engine-from-another-app.mdx#queue-classes) `live` and `interactive` wait in one
+queue, `bulk` and `backfill` in another, each with its own 16 places. The first goes before the second, which
+still gets a turn after 8 calls of the first. A call that names no class is `bulk`: send `interactive` for a
+person's click.
+
 **When it cannot answer**, the call says why before your picture is decoded:
 
 | Reason | What it means |
@@ -99,7 +105,7 @@ state no `max_candidates` take up to 128.
 | `ENGINE_NOT_READY` | a segmenter is set and nothing answers at its address; try again |
 | `MODEL_LOADING` | the segmenter is loading the model; try again |
 | `MODEL_NOT_INSTALLED` | the segmenter has no model to serve; its log says why |
-| `QUEUE_FULL` | 16 mask calls are waiting already; try again |
+| `QUEUE_FULL` | 16 mask calls of your kind of queue class are waiting already; try again |
 | `PROMPT_NOT_SUPPORTED` | a prompt holds a box |
 | `MODEL_UNKNOWN` | a `model` other than the one served; the message names it |
 

@@ -51,7 +51,8 @@ pub(in crate::front::vision) async fn segment_prompt<P: Pipeline>(
     awake(state)?;
     let desk = desk.ok_or_else(|| Refusal::new(Reason::TaskDisabled))?;
     let model = judged(desk.state(), &model, boxed)?;
-    let _place = desk.place()?;
+    let class = shared.turn().class;
+    let _place = desk.place(class)?;
     let longest = if want_masks { MAX_MASK_SIDE } else { u32::MAX };
     let square = square_of(state, image, longest, &shared).await?;
     shared.enter(SEGMENTER_STAGE);
@@ -65,6 +66,7 @@ pub(in crate::front::vision) async fn segment_prompt<P: Pipeline>(
             .clock
             .deadline
             .saturating_duration_since(Instant::now()),
+        class,
     };
     let display = ask.display;
     let results = desk.masks.shapes(ask).await?;

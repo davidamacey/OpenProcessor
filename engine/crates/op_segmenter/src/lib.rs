@@ -7,7 +7,7 @@
 //! * [`wire`]: the request and response bodies.
 //! * [`routes`]: the router, its bounds and its error answers.
 //! * [`grpc`]: the gRPC service.
-//! * [`serve`]: serving either port with graceful shutdown.
+//! * [`serve`]: serving both ports with graceful shutdown, and the end of the service after a panic.
 //! * [`probe`]: `op-segmenter health`.
 #![forbid(unsafe_code)]
 
@@ -18,5 +18,5 @@ pub mod serve;
 pub mod settings;
 pub mod wire;
 
-/// How many jobs wait for the model thread.
+/// How many jobs wait for the model thread, in each of its two queues.
 pub const QUEUE_CAPACITY: usize = 16;

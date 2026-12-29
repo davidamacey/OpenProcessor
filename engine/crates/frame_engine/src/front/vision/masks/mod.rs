@@ -23,6 +23,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use gpu_frame::TurnClass;
 use op_vision_proto::reason::Reason;
 use op_vision_proto::v1beta1 as pb;
 use op_vision_server::refusal::Refusal;
@@ -36,8 +37,8 @@ use crate::settings::{Env, refuse};
 
 /// The address of the segmenter; empty, this engine answers no prompt.
 const SEGMENTER: &str = "OP_FRAME_ENGINE_SEGMENTER";
-/// The mask calls that are with the segmenter or on their way at once: as many as its queue holds. One
-/// more is refused before its photo is decoded.
+/// The mask calls of each of the segmenter's two queues that are with it or on their way at once: as many
+/// as that queue holds. One more is refused before its photo is decoded.
 const PLACES: usize = 16;
 /// The hint of a segmenter that is not there yet, or is loading.
 const SEGMENTER_RETRY: Duration = Duration::from_secs(5);
@@ -101,6 +102,8 @@ pub struct MaskAsk {
     pub want_outlines: bool,
     /// What is left of the call's time.
     pub within: Duration,
+    /// The call's class: it picks the segmenter's queue.
+    pub class: TurnClass,
 }
 
 /// What the segmenter last said of itself.
@@ -154,7 +157,10 @@ pub trait Masks: Send + Sync {
 /// What takes the mask calls of this engine: what makes the masks, and the places of the calls.
 pub struct MaskDesk {
     masks: Arc<dyn Masks>,
-    places: Arc<Semaphore>,
+    /// The places of `live` and `interactive` calls.
+    first: Arc<Semaphore>,
+    /// The places of `bulk` and `backfill` calls, so that they never take a person's.
+    second: Arc<Semaphore>,
 }
 
 impl MaskDesk {
@@ -163,7 +169,8 @@ impl MaskDesk {
     pub fn new(masks: Arc<dyn Masks>) -> Self {
         Self {
             masks,
-            places: Arc::new(Semaphore::new(PLACES)),
+            first: Arc::new(Semaphore::new(PLACES)),
+            second: Arc::new(Semaphore::new(PLACES)),
         }
     }
 
@@ -171,9 +178,14 @@ impl MaskDesk {
         self.masks.state()
     }
 
-    /// The place of one more call.
-    fn place(&self) -> Result<OwnedSemaphorePermit, Refusal> {
-        let taken = Arc::clone(&self.places).try_acquire_owned();
+    /// The place of one more call of `class`.
+    fn place(&self, class: TurnClass) -> Result<OwnedSemaphorePermit, Refusal> {
+        let places = if class.gives_way() {
+            &self.second
+        } else {
+            &self.first
+        };
+        let taken = Arc::clone(places).try_acquire_owned();
         taken.map_err(|_| Refusal::new(Reason::QueueFull).retry_after(LIMIT_RETRY_AFTER))
     }
 }

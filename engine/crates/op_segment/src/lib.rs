@@ -4,7 +4,8 @@
 //!   rectangularity, polygons); the polygon method is [`mask_outline::polygon`].
 //! * [`decode`]: the submitted base64 image to RGB.
 //! * [`segmenter`]: the [`Segmenter`] trait the service holds, and the job types.
-//! * [`model`]: [`SegmentModel`], `sam3rs::Sam3` on one thread behind a bounded queue.
+//! * [`queue`]: the two queues in front of the model thread, and which job is next.
+//! * [`model`]: [`SegmentModel`], `sam3rs::Sam3` on one thread behind them.
 //! * [`shapes`]: one object's clicks, and the model over a 1008x1008 picture (plan 39).
 //! * [`masks`]: words and clicks on such a picture to masks at its display size, and the embedding kept.
 //!
@@ -17,6 +18,7 @@ pub mod decode;
 pub mod error;
 pub mod masks;
 pub mod model;
+pub mod queue;
 pub mod segmenter;
 pub mod shapes;
 
@@ -32,6 +34,7 @@ pub use masks::{
     MaskPrompt, run_masks,
 };
 pub use model::{Engine, Sam3Config, SegmentModel};
+pub use queue::Priority;
 pub use sam3rs::{Detection, PointPrompt, Precision, RgbImage};
 pub use segmenter::{
     Job, JobResult, MAX_PROMPT_BYTES, MasksReply, MasksResult, PromptOutcome, PromptSpec, Reply,

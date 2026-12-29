@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use frame_engine::front::vision::masks::{MaskAsk, MaskPrompt, MaskState, Masks, RemoteMasks};
 use frame_engine::stub_masks::StubMasks;
+use gpu_frame::TurnClass;
 use op_segment_proto::v1::{self as seg, Residency, prompt, prompt_answer, prompt_error};
 use op_vision_proto::v1beta1::{
     self as pb, CapabilitiesResponse, ItemState, ModelState, SegmentPromptRequest,
@@ -14,7 +15,7 @@ use op_vision_proto::v1beta1::{
 };
 use tonic::{Code, Status};
 
-use crate::door_host::{LIMIT, Wire, within};
+use crate::door_host::{LIMIT, PRODUCT, Wire, signed, within};
 use crate::host::{Engine, PHOTO, Setup, app, bytes, key, out_of_time, refusal};
 use crate::segmenter::{Answers, Fake, remote, settled};
 
@@ -131,6 +132,8 @@ async fn words_and_points_in_one_call_get_their_masks_from_the_segmenter() {
     // the stub's frame
     assert_eq!((asked.display_width_px, asked.display_height_px), (96, 64));
     assert!(asked.want_runs && asked.want_outlines);
+    // a call that names no class is a bulk one
+    assert_eq!(asked.priority(), seg::Priority::Second);
     let kinds: Vec<_> = asked.prompts.iter().map(|p| p.kind.clone()).collect();
     let said = |most, score_min| {
         Some(prompt::Kind::Words(seg::Words {
@@ -461,6 +464,62 @@ async fn one_call_more_than_the_segmenter_queues_is_refused_before_its_photo_is_
     send(&engine, click()).await.expect("a free place");
 }
 
+/// The product's own call, which may ask for every class.
+fn of_class(class: &str) -> tonic::Request<SegmentPromptRequest> {
+    let mut request = signed("product", PRODUCT, click());
+    let class = class.parse().expect("ascii");
+    request.metadata_mut().insert("op-queue-class", class);
+    request
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_call_waits_in_the_segmenters_queue_of_its_class() {
+    let fake = Fake::default();
+    let engine = served(&fake, Setup::default()).await;
+    let mut client = engine.client().await;
+    for (class, priority) in [
+        ("live", seg::Priority::First),
+        ("interactive", seg::Priority::First),
+        ("bulk", seg::Priority::Second),
+        ("backfill", seg::Priority::Second),
+    ] {
+        client.segment_prompt(of_class(class)).await.expect(class);
+        let asked = fake.calls().pop().expect("a call").request;
+        assert_eq!(asked.priority(), priority, "{class}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn bulk_calls_that_fill_their_places_leave_a_person_theirs() {
+    let fake = Fake::default();
+    let setup = Setup {
+        app_places: 20,
+        ..Setup::default()
+    };
+    let engine = Arc::new(served(&fake, setup).await);
+    fake.answers(Answers::Never);
+    let held: Vec<_> = (0..16)
+        .map(|_| {
+            let engine = Arc::clone(&engine);
+            tokio::spawn(async move { send(&engine, click()).await })
+        })
+        .collect();
+    assert!(
+        within(LIMIT, || fake.calls().len() == 16).await,
+        "{}",
+        fake.calls().len()
+    );
+    assert_eq!(refused(&engine, click()).await.1, "QUEUE_FULL");
+    let mut client = engine.client().await;
+    let person = tokio::spawn(async move { client.segment_prompt(of_class("interactive")).await });
+    assert!(
+        within(LIMIT, || fake.calls().len() == 17).await,
+        "the person's call was not taken"
+    );
+    person.abort();
+    held.iter().for_each(tokio::task::JoinHandle::abort);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_slow_segmenter_ends_the_call_at_its_deadline_and_keeps_nothing_else_waiting() {
     let fake = Fake::default();
@@ -552,6 +611,7 @@ async fn a_call_to_the_segmenter_ends_at_its_time_even_with_no_one_waiting_above
         want_runs: true,
         want_outlines: false,
         within: Duration::from_millis(500),
+        class: TurnClass::Interactive,
     };
     let ended = tokio::time::timeout(Duration::from_secs(20), masks.shapes(ask)).await;
     let ended = ended.expect("the call has no time of its own");

@@ -25,8 +25,8 @@ use crate::wire::{
 pub const BODY_LIMIT: usize = 64 << 20;
 /// How long a request waits for its answer before it is given up with 504.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
-/// How many requests are in flight at once, decoding or waiting for the model: the queue of the model
-/// thread, one running job and two decoding. A request beyond it answers 503 before its body is decoded.
+/// How many requests are in flight at once, decoding or waiting for the model: the model thread's second
+/// queue, one running job and two decoding. A request beyond it answers 503 before its body is decoded.
 pub const MAX_IN_FLIGHT: usize = crate::QUEUE_CAPACITY + 3;
 
 /// What the handlers share.

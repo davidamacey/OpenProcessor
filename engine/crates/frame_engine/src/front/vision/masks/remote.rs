@@ -133,6 +133,12 @@ fn wire(ask: MaskAsk) -> seg::MasksRequest {
         let point = |p: pb::Point| seg::Point { x: p.x, y: p.y };
         points.into_iter().map(point).collect()
     };
+    // the classes that give way wait behind the ones somebody waits for
+    let priority = if ask.class.gives_way() {
+        seg::Priority::Second
+    } else {
+        seg::Priority::First
+    };
     let prompts = ask.prompts.into_iter().map(|prompt| {
         let kind = match prompt {
             MaskPrompt::Words {
@@ -160,6 +166,7 @@ fn wire(ask: MaskAsk) -> seg::MasksRequest {
         prompts: prompts.collect(),
         want_runs: ask.want_runs,
         want_outlines: ask.want_outlines,
+        priority: priority.into(),
     }
 }
 

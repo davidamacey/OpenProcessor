@@ -1,4 +1,4 @@
-//! The interface the service holds: one model behind a bounded queue.
+//! The interface the service holds: one model behind two bounded queues.
 
 use tokio::sync::oneshot;
 
@@ -6,6 +6,7 @@ use crate::candidate::{Candidate, DEFAULT_MAX_CANDIDATES, DEFAULT_MIN_SCORE, MAX
 use crate::decode::DecodedImage;
 use crate::error::SegmentError;
 use crate::masks::{MaskJob, MaskOutcome};
+use crate::queue::Priority;
 
 /// The longest prompt text accepted, in bytes (the model's tokenizer reads far fewer).
 pub const MAX_PROMPT_BYTES: usize = 512;
@@ -75,8 +76,8 @@ pub struct Job {
 pub type PromptOutcome = Result<Vec<Candidate>, SegmentError>;
 /// A job's results, one per prompt in order, or why the whole job failed.
 pub type JobResult = Result<Vec<PromptOutcome>, SegmentError>;
-/// The pending answer of a submitted job. It resolves once; dropping it tells the model thread to skip
-/// the job if the job has not started.
+/// The pending answer of a submitted job. It resolves once; dropping it takes a job that has not started
+/// out of its queue.
 pub type Reply = oneshot::Receiver<JobResult>;
 /// A mask job's results, one per prompt in order, or why the whole job failed.
 pub type MasksResult = Result<Vec<MaskOutcome>, SegmentError>;
@@ -102,19 +103,22 @@ pub trait Segmenter: Send + Sync + 'static {
     /// The device label `GET /health` reports.
     fn device(&self) -> String;
 
-    /// Queue a job without waiting for room.
+    /// Whether a job runs or waits now.
+    fn busy(&self) -> bool;
+
+    /// Queue a job in the second queue, without waiting for room.
     ///
     /// # Errors
     ///
     /// [`SegmentError::NotReady`] while the model is not [`Status::Ready`], [`SegmentError::QueueFull`]
-    /// when the queue has no room (the caller answers 503, never waits), [`SegmentError::Stopped`]
+    /// when the job's queue has no room (the caller answers 503, never waits), [`SegmentError::Stopped`]
     /// when the model thread is gone.
     fn submit(&self, job: Job) -> Result<Reply, SegmentError>;
 
-    /// Queue a mask job, in the same queue and with the same refusals as [`Self::submit`].
+    /// Queue a mask job in the queue of `priority`, with the refusals of [`Self::submit`].
     ///
     /// # Errors
     ///
     /// As [`Self::submit`].
-    fn submit_masks(&self, job: MaskJob) -> Result<MasksReply, SegmentError>;
+    fn submit_masks(&self, job: MaskJob, priority: Priority) -> Result<MasksReply, SegmentError>;
 }

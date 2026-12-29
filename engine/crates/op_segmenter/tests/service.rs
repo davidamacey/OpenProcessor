@@ -15,8 +15,8 @@ use axum::http::{Request, StatusCode, header};
 use base64::Engine as _;
 use http_body_util::BodyExt;
 use op_segment::{
-    Candidate, Job, JobResult, MaskJob, MasksReply, PromptOutcome, PromptSpec, Reply, SegmentError,
-    Segmenter, Status,
+    Candidate, Job, JobResult, MaskJob, MasksReply, Priority, PromptOutcome, PromptSpec, Reply,
+    SegmentError, Segmenter, Status,
 };
 use op_segmenter::routes::{App, router};
 use op_segmenter::serve::{Stopped, serve};
@@ -66,12 +66,16 @@ impl Segmenter for Stub {
         "cuda:0".into()
     }
 
+    fn busy(&self) -> bool {
+        false
+    }
+
     fn submit(&self, job: Job) -> Result<Reply, SegmentError> {
         self.seen.lock().unwrap().push(job.prompts.clone());
         (self.handler)(job)
     }
 
-    fn submit_masks(&self, _job: MaskJob) -> Result<MasksReply, SegmentError> {
+    fn submit_masks(&self, _job: MaskJob, _: Priority) -> Result<MasksReply, SegmentError> {
         unreachable!("the HTTP routes ask for no mask job")
     }
 }
