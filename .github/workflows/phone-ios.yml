@@ -5,8 +5,8 @@ name: Phone iOS
 # already run in ci.yml's `native` job (engine/** is its filter), so this job builds the core only as the app
 # needs it (scripts/test.sh calls build_core.sh) and does not run them again. There is no signing here: a
 # release build is `bundle exec fastlane beta` (phone/ios/fastlane/), run by hand on the owner's word.
-# Two jobs on two runners, because one runner could not do both in an hour: the walk through every screen in every state
-# (the *ScreenshotTests classes, about half an hour on a runner) is the `screens` job, everything else is `test`.
+# Two jobs, because one runner could not do both in an hour: the walk through every screen in every state (the
+# *ScreenshotTests classes, over 50 minutes, so on two runners by --part) is the `screens` job, everything else is `test`.
 # Every test runs once. A stalled test fails by name after its time allowance (phone/ios/scripts/test.sh).
 on:
   push:
@@ -84,8 +84,12 @@ jobs:
           retention-days: 14
 
   screens:
-    name: iOS app (every screen in every state)
+    name: iOS app (every screen in every state, part ${{ matrix.part }}/2)
     runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     env: *xcode
     timeout-minutes: 75
     steps:
@@ -114,7 +118,7 @@ jobs:
 
       - name: Screen walk-through UI tests
         timeout-minutes: 60
-        run: phone/ios/scripts/test.sh --screens-only
+        run: phone/ios/scripts/test.sh --screens-only --part ${{ matrix.part }}/2
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/engine/target
           OP_RESULTS_DIR: ${{ runner.temp }}/ios-screens-results
@@ -125,6 +129,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ios-screens-results
+          name: ios-screens-results-${{ matrix.part }}
           path: ${{ runner.temp }}/ios-screens-results
           retention-days: 14
