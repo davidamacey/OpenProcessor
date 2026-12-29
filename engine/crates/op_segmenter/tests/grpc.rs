@@ -918,8 +918,9 @@ async fn no_log_line_and_no_status_holds_a_word_a_point_or_a_box() {
     ] {
         assert!(log.contains(line), "not logged: {line}");
     }
-    // the word, the click as sent and in the square's pixels, the box of strip 3
-    for secret in ["zebra", "41731", "4173", "23617", "420.6", "238.0", "0.375"] {
+    // the word, the click as sent and in the square's pixels, the box of strip 3; the point is part of
+    // each number, for a count of bytes in a line of the HTTP crates may hold the same digits
+    for secret in ["zebra", ".4173", ".23617", "420.6", "238.0", "0.375"] {
         for (place, text) in [("log", &log), ("status", &said.join("\n"))] {
             let line = text.lines().find(|line| line.contains(secret));
             assert_eq!(line, None, "{secret} in the {place}");

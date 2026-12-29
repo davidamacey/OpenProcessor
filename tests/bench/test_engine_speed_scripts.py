@@ -143,6 +143,7 @@ def stand_ins(tmp_path: Path) -> dict[str, str]:
     return {
         **os.environ,
         'PATH': f'{tmp_path / "bin"}:{os.environ["PATH"]}',
+        'PYTHON': sys.executable,
         'FAKE_LOG': str(tmp_path / 'log'),
         'BENCH_IMAGE': 'img',
         'BENCH_GPU': '0',

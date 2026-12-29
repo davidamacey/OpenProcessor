@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -34,7 +35,8 @@ def dry_run(results: Path, *options: str, tools: Path) -> subprocess.CompletedPr
         tool = tools / name
         tool.write_text(f'#!/bin/bash\necho ran >> "{tools}/{name}.log"\nexit 1\n')
         tool.chmod(0o755)
-    env = {**os.environ, 'PATH': f'{tools}:{os.environ["PATH"]}'}
+    path = f'{tools}:{os.environ["PATH"]}'
+    env = {**os.environ, 'PATH': path, 'PYTHON': sys.executable}
     command = [str(SCRIPT), '--gpu', '0', '--loadgen', str(tools / 'loadgen'), '--dry-run']
     return subprocess.run(
         [*command, '--results', str(results), *options],
