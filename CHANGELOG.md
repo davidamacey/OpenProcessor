@@ -178,6 +178,11 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 ### Fixed
 
 - An object that the left edge of the picture cuts off has an outline: `mask_polygon` of the segmenter was null for it.
+- **Number plates are read again on TensorRT engines.** The plate reader's engine already answers probabilities; the
+  frame engine took them for raw scores, so every reading fell under the lowest accepted score and a plate was found but
+  its text stayed empty.
+- On a narrow screen the arrows of the video page stand in its bottom corners; they lay on the names of the people under the video.
+- The release round refuses a loaded host also where `awk` is gawk: the check stopped with an error there and the host passed.
 - **Transcripts work with the current OpenTranscribe.** It dropped the status route OpenProcessor asked, so every video
   it was sent was marked as deleted there; an upload sent again under a new file id was lost; a transcript that was not
   ready was never asked for again. A video it has no free place for now waits its turn and is offered again within

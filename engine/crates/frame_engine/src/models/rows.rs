@@ -10,7 +10,7 @@
 use gpu_nn::net::cuda::{DeviceSource, ImageRows};
 use gpu_runtime::Fault;
 use ppocr_rs::decode::unshuffle_map;
-use vit_rs::cct::decode::read;
+use vit_rs::cct::decode::{read, read_probabilities};
 
 use super::job::{InferJob, Outputs};
 use super::wired::{
@@ -278,12 +278,27 @@ impl<R: RowsRun> Forward for EmbedForward<R> {
 pub struct PlateForward<R: RowsRun> {
     run: R,
     classes: usize,
+    values: SlotValues,
+}
+
+/// What a reader's session answers for each class of a slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlotValues {
+    /// Before the softmax: the rust executor's session.
+    Logits,
+    /// After it: the TensorRT engine, whose graph ends in the source's own softmax
+    /// (`export/trt/sources/plate.py`).
+    Probabilities,
 }
 
 impl<R: RowsRun> PlateForward<R> {
-    /// The forward pass over `run`, whose slots have `classes` logits each.
-    pub fn new(run: R, classes: usize) -> Self {
-        Self { run, classes }
+    /// The forward pass over `run`, whose slots have `classes` `values` each.
+    pub fn new(run: R, classes: usize, values: SlotValues) -> Self {
+        Self {
+            run,
+            classes,
+            values,
+        }
     }
 }
 
@@ -292,6 +307,10 @@ impl<R: RowsRun> Forward for PlateForward<R> {
         let mut buffer = Vec::new();
         let cut = run_batch(&mut self.run, jobs, &mut buffer)?;
         let slots = cut.row_len / self.classes.max(1);
+        let read = match self.values {
+            SlotValues::Logits => read,
+            SlotValues::Probabilities => read_probabilities,
+        };
         cut.per_job
             .iter()
             .map(|&(n, rows)| {
@@ -472,6 +491,43 @@ mod tests {
         // call two's row is the third image of the run
         let third = f32::from_le_bytes(out[1][0].data[..4].try_into().expect("4 bytes"));
         assert_eq!(third, 2.0);
+    }
+
+    /// A reader session whose every slot answers `slot`.
+    struct Slots(&'static [f32]);
+
+    impl RowsRun for Slots {
+        fn rows(
+            &mut self,
+            _trailing: &[i64],
+            batch: usize,
+            _parts: &[DeviceSource],
+        ) -> Result<Vec<f32>, Fault> {
+            Ok(self.0.repeat(batch))
+        }
+    }
+
+    fn slot_scores(slot: &'static [f32], values: SlotValues) -> Result<Vec<f32>, Fault> {
+        let job = job_of(1, &[1, 3, 2, 2], 100);
+        let out = PlateForward::new(Slots(slot), slot.len(), values).forward(&[&job])?;
+        assert_eq!(out[0][1].name, "scores");
+        Ok(out[0][1]
+            .data
+            .chunks(4)
+            .map(|b| f32::from_le_bytes(b.try_into().expect("4 bytes")))
+            .collect())
+    }
+
+    #[test]
+    fn a_readers_softmax_is_taken_once_whichever_executor_ran_it() {
+        // the logits of the same three probabilities
+        const PROBABILITIES: [f32; 3] = [0.98, 0.01, 0.01];
+        const LOGITS: [f32; 3] = [-0.020_202_707, -4.605_170_2, -4.605_170_2];
+        let logits = slot_scores(&LOGITS, SlotValues::Logits).expect("a read");
+        let own = slot_scores(&PROBABILITIES, SlotValues::Probabilities).expect("a read");
+        assert!((logits[0] - 0.98).abs() < 1e-5, "{logits:?}");
+        assert_eq!(own, [0.98]);
+        assert!(slot_scores(&LOGITS, SlotValues::Probabilities).is_err());
     }
 
     /// A detector session over `images` of 64 x 64 inputs (84 cells of 30 floats each): the rows

@@ -40,12 +40,20 @@ pf_tier_selected_any() {
 pf_load() {
     [[ ${LOADED_HOST:-0} != 1 && ${PHASE:-} != 4 ]] || return 0
     local load cores
-    cores=$(nproc --all)
+    cores=$(getconf _NPROCESSORS_ONLN) # not `nproc --all`: that counts cores a virtual machine has not got online
     if ! read -r load _ < "${PREFLIGHT_LOADAVG_FILE:-/proc/loadavg}"; then
         pf_fail "the load of this host cannot be read"
         return 0
     fi
-    awk -v load="$load" -v cores="$cores" 'BEGIN { exit !(load > cores) }' || return 0
+    # not a variable called `load`: gawk refuses that name, and an awk that fails must not read as "not loaded"
+    case $(awk -v now="$load" -v cores="$cores" 'BEGIN { print (now > cores) ? "above" : "within" }') in
+        within) return 0 ;;
+        above) ;;
+        *)
+            pf_fail "the load $load cannot be compared with $cores cores: awk failed"
+            return 0
+            ;;
+    esac
     pf_fail "the load is $load on $cores cores: tests with time limits fail on a loaded host (wait, or pass --loaded-host to go on)"
 }
 

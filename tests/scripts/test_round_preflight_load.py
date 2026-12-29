@@ -72,3 +72,27 @@ def test_judging_a_finished_round_is_not_held_back_by_the_load(
         timeout=60,
     )
     assert done.stdout.strip() == fails
+
+
+def test_a_host_whose_awk_fails_is_not_read_as_a_quiet_one(rnd: Round, tmp_path: Path) -> None:
+    awk = rnd.bin / 'awk'
+    awk.write_text('#!/bin/sh\necho "awk: fatal" >&2\nexit 2\n')
+    awk.chmod(0o755)
+    script = (
+        'PHASE=1; LOADED_HOST=0; source scripts/test/lib/round_preflight.sh; pf_load; '
+        'echo "$PREFLIGHT_FAILS"'
+    )
+    done = subprocess.run(
+        ['bash', '-c', script],
+        cwd=REPO,
+        env={
+            'PATH': f'{rnd.bin}:/usr/bin:/bin',
+            'PREFLIGHT_LOADAVG_FILE': _load(tmp_path, CORES * 3),
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert done.stdout.strip() == '1'
+    assert 'cannot be compared' in done.stderr

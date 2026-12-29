@@ -2,7 +2,8 @@
 
 The converted detector goes back into ``OP_MODEL_PRELOAD`` in ``.env`` after the stack is already up. Every app
 service reads that file (``env_file``), not only the engine, so the installer brings the stack up again the way
-it started it: with the same arguments, and so without a service it left out at the first start.
+it started it: with the same arguments, and so without a service it left out at the first start. Only
+``--remove-orphans`` is not repeated: the first start removed them.
 """
 
 from __future__ import annotations
@@ -29,10 +30,8 @@ def _ups(shimmed: Shimmed) -> tuple[list[str], list[str]]:
     for line in shimmed.log.read_text().splitlines():
         if '/app/export/convert_legacy.py' in line:
             seen = after
-        elif line.startswith('docker compose ') and ' up -d --remove-orphans' in line:
-            seen.append('up -d --remove-orphans' + line.split(' up -d --remove-orphans', 1)[1])
-        elif line.startswith('docker compose ') and ' up -d --no-deps frame-engine' in line:
-            seen.append('up -d --no-deps frame-engine')
+        elif line.startswith('docker compose ') and ' up -d' in line:
+            seen.append('up -d' + line.split(' up -d', 1)[1])
     return before, after
 
 
@@ -61,4 +60,5 @@ def test_the_stack_comes_up_again_as_it_started(
     assert 'OP_MODEL_PRELOAD=car' in (inst / '.env').read_text().splitlines()
     before, after = _ups(shimmed)
     assert before, 'the upgrade started the stack'
-    assert after == [before[-1]]
+    assert ' --remove-orphans' in before[-1]
+    assert after == [before[-1].replace(' --remove-orphans', '')]

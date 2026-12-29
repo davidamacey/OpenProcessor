@@ -47,10 +47,14 @@ screenshot_classes() {
     find "$IOS_DIR/CropwrightUITests" -name '*ScreenshotTests.swift' -print | sed 's|.*/||; s|\.swift$||' | sort
 }
 
-# screenshot_test_args <-only-testing|-skip-testing>: that xcodebuild option for each screen sweep class, one per line.
+# screenshot_test_args <-only-testing|-skip-testing> [K/N]: that xcodebuild option for each screen sweep class, one per
+# line; with K/N only every Nth class from the Kth on, so the parts 1/N to N/N hold every class once.
 screenshot_test_args() {
-    local class
-    while read -r class; do echo "$1:CropwrightUITests/$class"; done < <(screenshot_classes)
+    local class part=${2:-1/1} at=0
+    while read -r class; do
+        ((at % ${part#*/} == ${part%/*} - 1)) && echo "$1:CropwrightUITests/$class"
+        at=$((at + 1))
+    done < <(screenshot_classes)
 }
 
 # in_login_session <log> <command...>: runs the command as a launchd job in the Mac user's login (gui) domain, with no
