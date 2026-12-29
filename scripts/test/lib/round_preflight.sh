@@ -4,7 +4,7 @@
 # minute of checks that would otherwise fail hours into a round. Every failure is one line `preflight: ...`; the
 # round exits 3 when any check failed, having checked them all. It reads and links, it never installs or stops anything.
 #
-# Globals set by round.sh: ROOT, MAIN_ROOT, OUT, ONLY, INPUTS_FILE, MAC_HOST, DEVICE_UDID, TEAM_ID, PY.
+# Globals set by round.sh: ROOT, MAIN_ROOT, OUT, ONLY, INPUTS_FILE, MAC_HOST, DEVICE_UDID, TEAM_ID, PY, SEGMENTER_CARD.
 # ROUND_MIN_FREE_GB (default 250, the floor of the data disk) and ROUND_MIN_FREE_ROOT_GB (default 15) move the disk floors.
 
 PREFLIGHT_FAILS=0
@@ -357,6 +357,23 @@ pf_no_strays() {
     done < <(_pf_stray_projects docker volume ls --format '{{.Label "com.docker.compose.project"}}')
 }
 
+# The folder of the SAM 3 files holds each file the installer pins, at its pinned size (the sha256 is the installer's
+# own check: 3.4 GB are not hashed in a preflight).
+pf_sam3_weights() {
+    tier_selected py-gpu || return 0
+    local dir entry name bytes
+    dir=$(input_value OP_TEST_SAM3_DIR)
+    # an unset input is named by pf_inputs
+    [[ -n $dir ]] || return 0
+    # shellcheck source=../../lib/segmenter_weights.sh
+    source "${BASH_SOURCE[0]%/*}/../../lib/segmenter_weights.sh"
+    for entry in "${SAM3_FILES[@]}"; do
+        IFS='|' read -r name _ bytes <<< "$entry"
+        [[ -f $dir/$name && $(stat -c %s "$dir/$name" 2> /dev/null) == "$bytes" ]] \
+            || pf_fail "OP_TEST_SAM3_DIR ($dir) has no $name of $bytes bytes (scripts/lib/segmenter_weights.sh)"
+    done
+}
+
 # The environments and public inputs a checkout shares with the main one (worktree rule): link them, never install.
 # Each is needed by some tiers only. test_images/coco holds the public COCO photo frontend/e2e/live/test_writes.py
 # uploads (git-ignored: COCO photos are never committed).
@@ -449,6 +466,7 @@ pf_gpus() {
 # pick a smaller footprint than the tier is there to test.
 PF_ROOM_STANDARD=34304
 PF_ROOM_FULL=39424
+PF_ROOM_SEGMENTER=4096
 pf_card_room() {
     local tier card need used total
     # an install of this round that is up already is on its card
@@ -471,6 +489,7 @@ install-trt 2 $PF_ROOM_FULL
 upgrade-card-48 $UPGRADE_CARD $PF_ROOM_FULL
 fresh-card-24 2 $PF_ROOM_STANDARD
 acceptance-upgrade $UPGRADE_CARD $PF_ROOM_STANDARD
+py-gpu ${SEGMENTER_CARD:-2} $PF_ROOM_SEGMENTER
 py-gpu ${_GPU_STACK_CARD:-1} small
 rust-stack ${_GPU_STACK_CARD:-1} small
 vram-table ${_GPU_STACK_CARD:-1} small
@@ -579,6 +598,7 @@ preflight() {
     pf_engine_cache
     pf_phone_refs
     pf_wheel_inputs
+    pf_sam3_weights
     pf_transcribe
     pf_disk
     pf_secrets_dir

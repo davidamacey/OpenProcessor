@@ -161,6 +161,9 @@ turns with the fresh install: the round stops the fresh one for the upgrade and 
 wanted. The owner's stack takes card `OWNER_GPU` (2 by default). With a second free 48 GB card, set it to 0 and the
 upgrade runs beside the fresh install's tiers.
 
+Tier `py-gpu` runs the real segmenter beside the engine of card 1, on card `OP_ROUND_SEGMENTER_CARD` (2 by default, or
+0), with the SAM 3 files of the input `OP_TEST_SAM3_DIR`. On the device card the GPU stack waits for the device tests.
+
 A round reuses the downloads, converted models and engines in `OP_R3_MODEL_CACHE`. The last round before a publish runs
 with `--true-fresh`, so its installs of this version start from nothing.
 

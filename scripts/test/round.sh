@@ -76,6 +76,8 @@
 # tests: their TensorRT engines, the tiers rust-gpu-device and native-parity-real and their `gpu:0` need. Where N is
 # a card another node uses (1: the stacks and the small install, 2: the fresh install), that node waits for the
 # device tests.
+# OP_ROUND_SEGMENTER_CARD=N (environment, 2 or 0, default 2) is the card of the real segmenter of tier py-gpu, beside
+# the engine of card 1. Where N is the device card, stack-gpu waits for the device tests.
 # OP_ROUND_UPGRADE_CARD=N (environment, 2 or 0, default 2) is the card of the 0.7.0 install and of the upgrade tiers.
 # On 2 it takes turns with the fresh install: the upgrade waits for the fresh install's tiers, stops it, and starts it
 # again where something still needs it (a pending UI stage, --keep). On 0 the two run at the same time, which is the
@@ -111,6 +113,11 @@ DEVICE_CARD=${OP_ROUND_DEVICE_CARD:-2}
 UPGRADE_CARD=${OP_ROUND_UPGRADE_CARD:-2}
 [[ $UPGRADE_CARD == [02] ]] || {
     echo "round.sh: OP_ROUND_UPGRADE_CARD is 2 or 0 (a 48 GB card), not '$UPGRADE_CARD'" >&2
+    exit 2
+}
+SEGMENTER_CARD=${OP_ROUND_SEGMENTER_CARD:-2}
+[[ $SEGMENTER_CARD == [02] ]] || {
+    echo "round.sh: OP_ROUND_SEGMENTER_CARD is 2 or 0 (not the engine's card 1), not '$SEGMENTER_CARD'" >&2
     exit 2
 }
 DEVICE_UDID=""
@@ -289,6 +296,7 @@ case $DEVICE_CARD in
         ;;
     2) NODE_AFTER['fresh-setup']+=" gpu0" ;;
 esac
+((SEGMENTER_CARD != DEVICE_CARD)) || NODE_AFTER['stack-gpu']+=" gpu0"
 # round_core.sh has the 0.7.0 install on the fresh install's card; on card 0 it is made beside the fresh one, after the
 # device tests when they are told onto that card too
 if ((UPGRADE_CARD == 0)); then

@@ -757,6 +757,13 @@ beside them).
   per-image author/license/URL to `data/samples/coco_va/ATTRIBUTION.csv`.
 - **Used for:** the main 10-class vehicle+animal sample set (`make sample-coco`) and the README quick-start subset (`make sample-coco-readme`).
 
+### COCO 2017 mask proof list
+
+- **What:** `tests/live/vision_mask_objects.json`: for ten val2017 photos, the class name, box and true mask (run
+  lengths) of one object each, made from the annotations by `scripts/validation/mask_objects.py`. No photo is copied.
+- **Annotations:** CC BY 4.0 (COCO Consortium).
+- **Images:** each Flickr upload keeps its own licence, stated with its object in the list, with its COCO URL.
+
 ### COCO 2017 converter check photos
 
 - **What:** two val2017 photos (ids 206487 and 286553) committed unchanged in `export/weights/public_photos/` and copied into

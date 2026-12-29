@@ -42,6 +42,11 @@ _stack_exports() {
     # compose.real-engine.yml refuses to parse without the model folder, so up, exec and down all need these; the card
     # is also the one compose.media-gpu.yml gives the media worker
     [[ $overlays == *compose.real-engine.yml* || $overlays == *compose.media-gpu.yml* ]] && printf ' OP_TEST_GPU_ID=%s' "$_GPU_STACK_CARD"
+    if [[ $overlays == *compose.real-segmenter.yml* ]]; then
+        local sam3
+        sam3=$(input_value OP_TEST_SAM3_DIR)
+        printf ' OP_TEST_SAM3_DIR=%q SEGMENTER_GPU_ID=%s' "${sam3:-<OP_TEST_SAM3_DIR>}" "$SEGMENTER_CARD"
+    fi
     [[ $overlays == *compose.real-engine.yml* ]] && printf ' OP_TEST_MODELS=%q' "$(_card_models)"
     [[ $overlays == *compose.scale-db.yml* ]] && printf ' VERIFY_POSTGRES_PORT=%s' "$SCALE_PG_PORT"
     # the Python API beside the front, for the differential runner (compose.py-api.yml, tier py-differential)
@@ -144,10 +149,16 @@ track_gpu0() {
 
 # The media worker gets the stack's card too (compose.media-gpu.yml), for the video burn-in of py-live-burn; the real
 # engine's overlay goes last (its header).
-_GPU_STACK_OVERLAYS=compose.media-gpu.yml,compose.real-engine.yml
-_gpu_stack_up() { _stack_up op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS"; }
-_gpu_stack_down() { _stack_down op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS"; }
-_gpu_stack_key() { _stack_owner_key op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS"; }
+# _gpu_stack_overlays: with py-gpu selected the real segmenter runs beside the engine; the stack's other tiers call
+# none and then need no SAM 3 weights.
+_gpu_stack_overlays() {
+    local segmenter=''
+    tier_selected py-gpu && segmenter=compose.real-segmenter.yml,
+    printf 'compose.media-gpu.yml,%scompose.real-engine.yml' "$segmenter"
+}
+_gpu_stack_up() { _stack_up op-r3-gpu 14780 "$(_gpu_stack_overlays)"; }
+_gpu_stack_down() { _stack_down op-r3-gpu 14780 "$(_gpu_stack_overlays)"; }
+_gpu_stack_key() { _stack_owner_key op-r3-gpu 14780 "$(_gpu_stack_overlays)"; }
 
 # The real engine of the stack answers on gRPC inside the harness network, its port is not published
 # (docker/test/README.md, "GPU tier"): the address is the container's own, read when the step runs, and the port is
@@ -158,11 +169,13 @@ _gpu_engine_addr='ids() { docker ps -q --filter label=com.docker.compose.project
 # tests/gpu drives the engine over gRPC and the core routes of the stack's API (OP_API, the owner key of the stack);
 # the live_engine modules of tests/live take the stack's variables, as every live tier does.
 tier_py_gpu() {
-    local junit expr paths
+    local junit expr paths coco
     junit="$OUT/$(tier_get py-gpu junit)"
     expr=$(tier_get py-gpu select)
     paths=$(tier_get py-gpu paths | paste -sd' ' -)
-    step_sh pytest 7200 "set -e; $(_stack_exports op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS"); $_gpu_engine_addr; export OP_TEST_FRAME_ENGINE_GRPC=\$addr OP_TEST_MODEL_GRPC=\$addr OP_API=http://127.0.0.1:14781 $(engine_sign_in "$OUT/stacks/op-r3-gpu"); export OP_API_KEY=\"\$(< $(printf '%q' "$(keys_dir op-r3-gpu)")/owner.key)\"; $(ids_collect_text py-gpu "$paths" "$expr") && exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
+    # a [native_parity] input is not exported by the round: the mask test reads it under its own name
+    coco=$(printf '%q' "$(input_value native_parity.OP_PARITY_COCO)")
+    step_sh pytest 7200 "set -e; $(_stack_exports op-r3-gpu 14780 "$(_gpu_stack_overlays)"); $_gpu_engine_addr; export OP_PARITY_COCO=$coco OP_TEST_FRAME_ENGINE_GRPC=\$addr OP_TEST_MODEL_GRPC=\$addr OP_API=http://127.0.0.1:14781 $(engine_sign_in "$OUT/stacks/op-r3-gpu"); export OP_API_KEY=\"\$(< $(printf '%q' "$(keys_dir op-r3-gpu)")/owner.key)\"; $(ids_collect_text py-gpu "$paths" "$expr") && exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
 }
 
 # The native-engine-answers-equal test of op_engine_client (feature stack-tests) against the engine of the real-engine
@@ -185,7 +198,7 @@ tier_rust_stack() {
 tier_py_live_burn() {
     local _stack_env
     _stack_env="VIDEO_SET_V_ROOT=$(printf '%q' "$(input_value OP_VIDEO_SET_V)")"
-    _stack_pytest op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS" 7200 -p no:xdist
+    _stack_pytest op-r3-gpu 14780 "$(_gpu_stack_overlays)" 7200 -p no:xdist
 }
 
 # What each model holds on the 12 GB card (scripts/bench/model_vram_table.sh): an engine of its own, nothing

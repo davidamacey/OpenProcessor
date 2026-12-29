@@ -375,7 +375,9 @@ covers_hooks = []
 [[tier]]
 name = "py-gpu"
 kind = "pytest"
-# live_engine: tests/live/test_vision_*.py, on the same stack and built images
+# live_engine: tests/live/test_vision_*.py, on the same stack and built images; test_vision_masks has the real
+# segmenter beside the engine (docker/test/compose.real-segmenter.yml) on a card of its own (`gpu:2`,
+# OP_ROUND_SEGMENTER_CARD)
 select = "gpu or live_engine"
 paths = ["tests/gpu", "tests/live"]
 round = "stack-gpu"
@@ -386,7 +388,10 @@ needs = [
     "harness:op-r3-gpu",
     "owner-key:op-r3-gpu",
     "gpu:1",
+    "gpu:2",
     "input:OP_TRT_TEST_MODELS",
+    "input:OP_TEST_SAM3_DIR",
+    "input:native_parity.OP_PARITY_COCO",
     "input:OP_TEST_FACE_IMAGES",
     "input:OP_TEST_PHOTO_DIR",
     "input:OP_PLATE_TEST_PHOTOS",

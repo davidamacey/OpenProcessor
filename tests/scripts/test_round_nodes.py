@@ -319,8 +319,9 @@ def test_an_install_tier_chosen_alone_still_scans_the_images_it_installs(
 def test_the_dry_run_prints_what_each_node_waits_for(full_plan: str) -> None:
     nodes = node_lines(full_plan)
     assert nodes['images'].endswith('(phase 0, unpinned, after: nothing)')
+    # the real segmenter of py-gpu is on the device card by default: the stack waits for the device tests
     assert nodes['stack-gpu'].endswith(
-        '(phase 2, unpinned, after: images, scan, test-images, engines-1, archive-cpu)'
+        '(phase 2, unpinned, after: images, scan, test-images, engines-1, archive-cpu, gpu0)'
     )
     assert nodes['inst-small'].endswith(
         '(phase 3, unpinned, after: images, scan, bundle, stack-gpu)'

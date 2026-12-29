@@ -1,0 +1,60 @@
+# =============================================================================
+# Opt-in overlay: the REAL segmenter (SAM 3) beside the real frame engine, which answers SegmentPrompt from it
+# (tests/live/test_vision_masks.py, tier py-gpu). A file of its own, not part of compose.real-engine.yml: that
+# overlay also serves runs that need no SAM 3 weights (the other rows on the real engine,
+# scripts/bench/model_vram_table.sh), and every variable below is required.
+#
+#   export OP_TEST_IMAGE_TAG=<tag of the built images>      # the segmenter comes from the built image
+#   export OP_TEST_SAM3_DIR=<the SAM 3 files>               # model.safetensors, vocab.json, merges.txt; read-only
+#   export SEGMENTER_GPU_ID=<a card>                        # NOT the engine's: its memory ledger does not know the
+#                                                           # segmenter yet (plan 39)
+#   docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.built.yml \
+#     -f docker/test/compose.real-segmenter.yml -f docker/test/compose.real-engine.yml up -d --no-build --wait
+#
+# The stack's own `fake-segmenter` stays: the curation rows go on calling it over HTTP (OP_SEGMENTER_URL). No port
+# of this segmenter is published: its gRPC port has no sign-in, and only the engine calls it, on the stack's network.
+# =============================================================================
+services:
+  segmenter:
+    image: op-local/openprocessor-segmenter:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    init: true
+    environment:
+      CUDA_DEVICE_ORDER: PCI_BUS_ID
+      SEGMENTER_LISTEN_PORT: "8000"
+      SEGMENTER_GRPC_PORT: "8001"
+      SEGMENTER_MODEL_DIR: /models/sam3
+      SEGMENTER_PRECISION: bf16
+      CUDA_CACHE_PATH: /var/cache/op-segmenter/cuda
+    volumes:
+      # create_host_path false: a wrong path fails the start, Docker does not make an empty folder of it
+      # (https://docs.docker.com/reference/compose-file/services/#long-syntax-5)
+      - type: bind
+        source: ${OP_TEST_SAM3_DIR:?set OP_TEST_SAM3_DIR}
+        target: /models/sam3
+        read_only: true
+        bind:
+          create_host_path: false
+      - verify-segmenter-cuda-cache:/var/cache/op-segmenter/cuda
+    healthcheck:
+      # Healthy only once the model is loaded (the product's own check, docker-compose.yml).
+      test: ["CMD", "op-segmenter", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 120s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${SEGMENTER_GPU_ID:?set SEGMENTER_GPU_ID}"]
+              capabilities: [gpu]
+    networks:
+      - verify_net
+
+  frame-engine:
+    environment:
+      OP_FRAME_ENGINE_SEGMENTER: segmenter:8001
+
+volumes:
+  verify-segmenter-cuda-cache:

@@ -396,6 +396,7 @@ need_card() {
     case "$2:$(tier_get "$1" round)" in
         0:gpu0) printf '%s\n' "$DEVICE_CARD" ;;
         2:inst-v070) printf '%s\n' "$UPGRADE_CARD" ;;
+        2:stack-gpu) printf '%s\n' "$SEGMENTER_CARD" ;;
         *) printf '%s\n' "$2" ;;
     esac
 }
