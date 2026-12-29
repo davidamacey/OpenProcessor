@@ -2611,8 +2611,9 @@ class MaskRuns(_message.Message):
     Expect an edge to be off by up to about one cell, and a detail smaller than a cell to be missing. For
     a small object send a crop around it.
 
-    Holes: in the mask of points, sam3 fills holes of up to 256 cells (0.3 % of the picture), but never one
-    that an exclude point is in. Put a point in a gap that must stay open. The masks of words are not filled.
+    Holes: in the mask of two points or more, sam3 fills holes of up to 256 cells (0.3 % of the picture), but
+    never one that an exclude point is in. Put a point in a gap that must stay open. The masks of one point
+    alone and of words are not filled.
     """
 
     DESCRIPTOR: _descriptor.Descriptor

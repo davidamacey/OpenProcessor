@@ -75,12 +75,17 @@ fn a_second_click_on_a_real_picture_is_answered_from_the_embedding_kept() {
     );
 
     let (first_mask, first) = clicked(&model, &mut kept, &picture, shape(vec![click], vec![]));
-    let (mask, second) = clicked(&model, &mut kept, &picture, shape(vec![click], vec![]));
-    println!("first click {first:?}, second click on the same picture {second:?}");
+    // an object of one click never uses the embedding kept, so the second click makes it and the third finds it
+    let two = || shape(vec![click, [0.31, 0.47]], vec![]);
+    let (_, second) = clicked(&model, &mut kept, &picture, two());
+    let (mask, third) = clicked(&model, &mut kept, &picture, two());
+    println!(
+        "one click {first:?}, a second {second:?}, and the same from the embedding kept {third:?}"
+    );
     // the stub tests count the encodes; the time of a click is mostly the host's work on the mask
     assert!(
-        second < first,
-        "the second click took {second:?} after {first:?}"
+        third < second,
+        "the embedding kept answered in {third:?}, a new one in {second:?}"
     );
     for mask in [&first_mask, &mask] {
         assert!(covers(mask, display, click), "the click is outside");
@@ -99,8 +104,15 @@ fn a_second_click_on_a_real_picture_is_answered_from_the_embedding_kept() {
     };
     let at = |v: f32| v * SQUARE_SIDE as f32;
     let point = op_segment::PointPrompt::new(at(click[0]), at(click[1]), true).unwrap();
-    let tracked = model.click_unfilled(&square, &[point]).unwrap();
+    let both = vec![vec![point]; 2];
+    let [tracked, again] = &model.click_unfilled(&square, &both).unwrap()[..] else {
+        panic!("not one mask per object");
+    };
     assert!(tracked.present);
+    assert_eq!(
+        tracked.mask, again.mask,
+        "one object changed the other's mask"
+    );
     let pixel = at(click[1]) as usize * SQUARE_SIDE + at(click[0]) as usize;
     assert_ne!(tracked.mask[pixel], 0, "the click is outside");
 }

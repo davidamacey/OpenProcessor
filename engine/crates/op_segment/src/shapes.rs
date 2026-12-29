@@ -58,6 +58,7 @@ impl Shape {
 }
 
 /// What one object's clicks gave on a video of one frame.
+#[derive(Debug, Clone)]
 pub struct TrackedMask {
     /// Whether the model says the object is there.
     pub present: bool,
@@ -108,7 +109,8 @@ pub trait SquareModel {
         objects: &[&[PointPrompt]],
     ) -> Result<(Vec<f32>, Self::Masks), String>;
 
-    /// One object's mask with no hole filled. It encodes the picture again.
+    /// The mask of each object clicked by the rule of the model's own tracker: one pass, no hole filled.
+    /// It encodes the picture again, once for all of `objects`, which holds at most [`SHAPES_PER_CALL`].
     ///
     /// # Errors
     ///
@@ -116,8 +118,8 @@ pub trait SquareModel {
     fn click_unfilled(
         &self,
         square: &RgbImage,
-        object: &[PointPrompt],
-    ) -> Result<TrackedMask, String>;
+        objects: &[Vec<PointPrompt>],
+    ) -> Result<Vec<TrackedMask>, String>;
 }
 
 impl SquareModel for Sam3 {
@@ -151,28 +153,29 @@ impl SquareModel for Sam3 {
     fn click_unfilled(
         &self,
         square: &RgbImage,
-        object: &[PointPrompt],
-    ) -> Result<TrackedMask, String> {
+        objects: &[Vec<PointPrompt>],
+    ) -> Result<Vec<TrackedMask>, String> {
         // The tracker is dropped with this statement.
         let frame = self
-            .track(square, &[object.to_vec()], 1)
+            .track(square, objects, 1)
             .map_err(|e| format!("{e:#}"))?
             .1;
-        let object = frame
+        frame
             .objects
             .into_iter()
-            .next()
-            .ok_or_else(|| "no object on the frame".to_owned())?;
-        let overlap = object
-            .ious
-            .get(object.chosen)
-            .copied()
-            .ok_or_else(|| "no predicted overlap for the mask kept".to_owned())?;
-        Ok(TrackedMask {
-            present: object.score > 0.0,
-            overlap,
-            low_res: object.low_res,
-            mask: object.mask,
-        })
+            .map(|object| {
+                let overlap = object
+                    .ious
+                    .get(object.chosen)
+                    .copied()
+                    .ok_or_else(|| "no predicted overlap for the mask kept".to_owned())?;
+                Ok(TrackedMask {
+                    present: object.score > 0.0,
+                    overlap,
+                    low_res: object.low_res,
+                    mask: object.mask,
+                })
+            })
+            .collect()
     }
 }

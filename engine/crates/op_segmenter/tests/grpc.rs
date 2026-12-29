@@ -14,8 +14,8 @@ use axum::body::Body;
 use axum::http;
 use base64::Engine as _;
 use op_segment::{
-    Detection, Engine, Job, JobResult, Kept, MAX_CANDIDATES, MAX_JOB_PROMPTS, MAX_POINTS,
-    MAX_RUNS_PER_JOB, MaskJob, MasksReply as PendingMasks, MasksResult, PointPrompt,
+    Detection, Engine, Job, JobResult, Kept, LOW_RES_SIDE, MAX_CANDIDATES, MAX_JOB_PROMPTS,
+    MAX_POINTS, MAX_RUNS_PER_JOB, MaskJob, MasksReply as PendingMasks, MasksResult, PointPrompt,
     Priority as QueuePriority, Reply, RgbImage, SQUARE_SIDE, SegmentError, SegmentModel, Segmenter,
     SquareModel, Status, TrackedMask, run_masks,
 };
@@ -101,8 +101,28 @@ impl SquareModel for Strips {
         Ok((vec![0.5; objects.len()], masks))
     }
 
-    fn click_unfilled(&self, _: &RgbImage, _: &[PointPrompt]) -> Result<TrackedMask, String> {
-        unreachable!("no strip has a hole")
+    fn click_unfilled(
+        &self,
+        _: &RgbImage,
+        objects: &[Vec<PointPrompt>],
+    ) -> Result<Vec<TrackedMask>, String> {
+        let objects: Vec<&[PointPrompt]> = objects.iter().map(|o| &o[..]).collect();
+        let (overlaps, masks) = self.click(&(), &objects)?;
+        let of_each = overlaps.iter().zip(masks.chunks(SQUARE_SIDE * SQUARE_SIDE));
+        let tracked = |(&overlap, mask): (&f32, &[u8])| {
+            let cell = |v: usize| ((2 * v + 1) * SQUARE_SIDE) / (2 * LOW_RES_SIDE);
+            let low_res = (0..LOW_RES_SIDE * LOW_RES_SIDE).map(|i| {
+                let (x, y) = (cell(i % LOW_RES_SIDE), cell(i / LOW_RES_SIDE));
+                f32::from(mask[y * SQUARE_SIDE + x]) - 0.5
+            });
+            TrackedMask {
+                present: true,
+                overlap,
+                low_res: low_res.collect(),
+                mask: mask.to_vec(),
+            }
+        };
+        Ok(of_each.map(tracked).collect())
     }
 }
 
@@ -564,7 +584,12 @@ async fn a_later_click_is_answered_without_a_second_encode_after_jobs_of_the_sec
     let model = started(4, strips, None).await;
     let mut host = host(model.clone()).await;
     let click_on = |shade: u8, priority: Priority| {
-        let mut asked = request(vec![on_strip(1)], (80, 60));
+        // two clicks: an object of one is never answered from the embedding kept
+        let mut twice = on_strip(1);
+        if let Some(Kind::Shape(shape)) = &mut twice.kind {
+            shape.include.push(Point { x: 0.2, y: 0.3 });
+        }
+        let mut asked = request(vec![twice], (80, 60));
         asked.square.fill(shade);
         asked.priority = priority.into();
         asked

@@ -72,7 +72,8 @@ struct Stub {
     encoded: RefCell<Vec<u8>>,
     asked: RefCell<Vec<String>>,
     clicked: RefCell<Vec<Vec<Vec<PointPrompt>>>>,
-    unfilled: RefCell<Vec<Vec<PointPrompt>>>,
+    /// The objects of each call that fills nothing.
+    unfilled: RefCell<Vec<Vec<Vec<PointPrompt>>>>,
 }
 
 impl Stub {
@@ -137,16 +138,15 @@ impl SquareModel for Stub {
     fn click_unfilled(
         &self,
         square: &RgbImage,
-        object: &[PointPrompt],
-    ) -> Result<TrackedMask, String> {
-        assert_eq!(self.encoded.borrow().last(), Some(&square.data()[0]));
-        self.unfilled.borrow_mut().push(object.to_vec());
-        let seen = self
+        objects: &[Vec<PointPrompt>],
+    ) -> Result<Vec<TrackedMask>, String> {
+        assert_eq!((square.width(), square.height()), (1008, 1008));
+        self.unfilled.borrow_mut().push(objects.to_vec());
+        let gap = self
             .shapes
             .iter()
-            .find(|(seen, _)| matches!(seen, Seen::Gap(..)))
-            .unwrap()
-            .0;
+            .find(|(seen, _)| matches!(seen, Seen::Gap(..)));
+        let seen = gap.unwrap_or(&self.shapes[0]).0;
         let low_res = (0..LOW_RES_SIDE * LOW_RES_SIDE)
             .map(|i| {
                 let (x, y) = (i % LOW_RES_SIDE, i / LOW_RES_SIDE);
@@ -157,12 +157,13 @@ impl SquareModel for Stub {
                 }
             })
             .collect();
-        Ok(TrackedMask {
+        let tracked = TrackedMask {
             present: true,
             overlap: 0.25,
             low_res,
             mask: seen.mask(false),
-        })
+        };
+        Ok(vec![tracked; objects.len()])
     }
 }
 
@@ -172,7 +173,13 @@ fn shape(include: Vec<[f32; 2]>, exclude: Vec<[f32; 2]>) -> MaskPrompt {
     MaskPrompt::Shape(Shape { include, exclude })
 }
 
+/// An object of two clicks: it is answered from the embedding kept.
 fn click() -> MaskPrompt {
+    shape(vec![[0.5, 0.25], [0.4, 0.25]], vec![])
+}
+
+/// An object of one click: it is answered in one pass.
+fn one_click() -> MaskPrompt {
     shape(vec![[0.5, 0.25]], vec![])
 }
 
@@ -296,7 +303,7 @@ fn an_exclude_point_that_was_painted_over_is_asked_again_without_filling() {
                 shape(vec![on_the_object], vec![[0.9, 0.9], in_the_gap]),
                 click(),
                 // the same gap, and nobody minds that it is filled
-                shape(vec![on_the_object], vec![]),
+                shape(vec![on_the_object, [0.6, 0.25]], vec![]),
             ],
             display,
         ),
@@ -304,7 +311,7 @@ fn an_exclude_point_that_was_painted_over_is_asked_again_without_filling() {
     .unwrap();
     let clicks = stub.clicked.borrow();
     assert_eq!(clicks.len(), 1);
-    assert_eq!(*stub.unfilled.borrow(), [clicks[0][1].clone()]);
+    assert_eq!(*stub.unfilled.borrow(), [[clicks[0][1].clone()]]);
     let runs = |i: usize| found(&answers[i]).runs.as_deref().unwrap();
     assert!(covered(runs(0), display, in_the_gap));
     assert!(!covered(runs(1), display, in_the_gap), "painted over");
@@ -312,6 +319,36 @@ fn an_exclude_point_that_was_painted_over_is_asked_again_without_filling() {
     assert!(covered(runs(3), display, in_the_gap));
     let scores: Vec<f32> = answers.iter().map(|a| found(a).score).collect();
     assert_eq!(scores, [0.5, 0.25, 0.5, 0.5]);
+}
+
+#[test]
+fn the_objects_of_one_click_are_asked_together_in_one_pass_and_the_others_from_the_embedding() {
+    let gap = Seen::Gap([72, 36, 216, 108], [140, 68, 148, 76]);
+    let stub = Stub {
+        shapes: vec![(gap, 0.5)],
+        words: vec![(RECT, 0.75)],
+        ..Stub::default()
+    };
+    let display = (576, 576);
+    // nothing but single clicks: the picture is not encoded for the next job, which may never come
+    run(&stub, job(vec![one_click(); 17], display)).unwrap();
+    let sizes: Vec<usize> = stub.unfilled.borrow().iter().map(Vec::len).collect();
+    assert_eq!(sizes, [16, 1]);
+    assert!(stub.encoded.borrow().is_empty() && stub.clicked.borrow().is_empty());
+
+    stub.unfilled.borrow_mut().clear();
+    let prompts = vec![one_click(), click(), words("a bus"), one_click()];
+    let answers = run(&stub, job(prompts, display)).unwrap();
+    let point = PointPrompt::new(504.0, 252.0, true).unwrap();
+    assert_eq!(*stub.unfilled.borrow(), [[[point], [point]]]);
+    assert_eq!(stub.clicked.borrow().len(), 1);
+    assert_eq!(stub.clicked.borrow()[0].len(), 1);
+    let scores: Vec<f32> = answers.iter().map(|a| found(a).score).collect();
+    assert_eq!(scores, [0.25, 0.5, 0.75, 0.25]);
+    // one pass fills no hole
+    let runs = |i: usize| found(&answers[i]).runs.as_deref().unwrap();
+    assert!(!covered(runs(0), display, [0.5, 0.25]));
+    assert!(covered(runs(1), display, [0.5, 0.25]));
 }
 
 #[test]
@@ -403,9 +440,15 @@ fn an_empty_mask_of_a_click_is_no_candidate() {
         fn click(&self, e: &u8, o: &[&[PointPrompt]]) -> Result<(Vec<f32>, Vec<u8>), String> {
             self.0.click(e, o)
         }
-        fn click_unfilled(&self, s: &RgbImage, o: &[PointPrompt]) -> Result<TrackedMask, String> {
+        fn click_unfilled(
+            &self,
+            s: &RgbImage,
+            o: &[Vec<PointPrompt>],
+        ) -> Result<Vec<TrackedMask>, String> {
             let mut tracked = self.0.click_unfilled(s, o)?;
-            tracked.present = false;
+            for mask in &mut tracked {
+                mask.present = false;
+            }
             Ok(tracked)
         }
     }
@@ -596,15 +639,27 @@ impl SquareModel for Broken {
         }
     }
 
-    fn click_unfilled(&self, _: &RgbImage, _: &[PointPrompt]) -> Result<TrackedMask, String> {
-        unreachable!("no point is excluded")
+    fn click_unfilled(
+        &self,
+        _: &RgbImage,
+        _: &[Vec<PointPrompt>],
+    ) -> Result<Vec<TrackedMask>, String> {
+        match self.0 {
+            Fault::Fails => Err("point (987.6, 123.4) has a non-finite coordinate".into()),
+            Fault::OneTooFew => Ok(vec![]),
+        }
     }
 }
 
 #[test]
 fn a_failed_call_fails_the_job_without_the_models_text() {
-    for fault in [Fault::Fails, Fault::OneTooFew] {
-        let error = run(&Broken(fault), job(vec![click(); 2], (640, 480))).unwrap_err();
+    for (fault, asked) in [
+        (Fault::Fails, click()),
+        (Fault::OneTooFew, click()),
+        (Fault::Fails, one_click()),
+        (Fault::OneTooFew, one_click()),
+    ] {
+        let error = run(&Broken(fault), job(vec![asked; 2], (640, 480))).unwrap_err();
         assert_eq!(
             error.to_string(),
             "segmentation failed: the model failed on this picture"

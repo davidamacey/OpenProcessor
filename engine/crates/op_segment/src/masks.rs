@@ -1,8 +1,11 @@
 //! One square picture's prompts, words and clicks, to masks at its display size (plan 39 sections B2
 //! and D4).
 //!
-//! The picture is encoded once for all of a job's prompts, and [`Kept`] holds that embedding for the
-//! next job on the same picture. The run lengths are written straight from the model's square mask
+//! The picture is encoded once for a job's words and its objects of several clicks, and [`Kept`] holds that
+//! embedding for the next job on the same picture. An object of one click is asked in one pass
+//! ([`SquareModel::click_unfilled`]), once more encoded for all of them: on 200 COCO objects the crate's two
+//! passes left 80 single clicks under half overlap and one pass 55, while from the second click on the two
+//! passes are the better answer (plan 39, B1a). The run lengths are written straight from the model's square mask
 //! ([`mask_outline::runs`]), so no mask is ever built at the display size.
 //!
 //! No word and no click coordinate is in any error: the crate's own errors can hold them, so their text
@@ -156,7 +159,6 @@ pub fn run_masks<M: SquareModel>(
         want_outline,
     } = job;
     let square = RgbImage::new(SQUARE_SIDE, SQUARE_SIDE, square).map_err(|_| model_failed())?;
-    let embedding = kept.of(model, &square)?;
     let mut answers = Answers {
         display,
         want_runs,
@@ -165,35 +167,52 @@ pub fn run_masks<M: SquareModel>(
     };
     let mut outcomes: Vec<(usize, MaskOutcome)> = Vec::with_capacity(prompts.len());
     let mut shapes: Vec<(usize, Vec<PointPrompt>)> = Vec::new();
+    let mut one_pass: Vec<(usize, Vec<PointPrompt>)> = Vec::new();
     for (index, prompt) in prompts.iter().enumerate() {
         match prompt {
             MaskPrompt::Words(spec) => {
+                let embedding = kept.of(model, &square)?;
                 outcomes.push((index, words(model, embedding, spec, &mut answers)));
             }
             MaskPrompt::Shape(shape) => {
-                shapes.push((index, shape.clicks().ok_or_else(model_failed)?));
+                let clicks = shape.clicks().ok_or_else(model_failed)?;
+                let of_its_kind = if clicks.len() == 1 {
+                    &mut one_pass
+                } else {
+                    &mut shapes
+                };
+                of_its_kind.push((index, clicks));
             }
         }
     }
     for call in shapes.chunks(SHAPES_PER_CALL) {
         let objects: Vec<&[PointPrompt]> = call.iter().map(|(_, clicks)| &**clicks).collect();
         let (scores, masks) = model
-            .click(embedding, &objects)
+            .click(kept.of(model, &square)?, &objects)
             .map_err(|_| model_failed())?;
         if scores.len() != call.len() || masks.len() != call.len() * SQUARE_PIXELS {
             return Err(model_failed());
         }
         let filled = scores.iter().zip(masks.as_chunks::<SQUARE_PIXELS>().0);
         for ((index, clicks), (&overlap, mask)) in call.iter().zip(filled) {
-            let outcome = if excludes_ignored(clicks, mask) {
-                model
-                    .click_unfilled(&square, clicks)
-                    .map_err(|_| model_failed())
-                    .and_then(|tracked| answers.tracked(&tracked))
+            if excludes_ignored(clicks, mask) {
+                one_pass.push((*index, clicks.clone()));
             } else {
-                answers.clicked(overlap, mask)
-            };
-            outcomes.push((*index, outcome));
+                outcomes.push((*index, answers.clicked(overlap, mask)));
+            }
+        }
+    }
+    for call in one_pass.chunks(SHAPES_PER_CALL) {
+        let objects: Vec<Vec<PointPrompt>> =
+            call.iter().map(|(_, clicks)| clicks.clone()).collect();
+        let tracked = model
+            .click_unfilled(&square, &objects)
+            .map_err(|_| model_failed())?;
+        if tracked.len() != call.len() {
+            return Err(model_failed());
+        }
+        for ((index, _), tracked) in call.iter().zip(&tracked) {
+            outcomes.push((*index, answers.tracked(tracked)));
         }
     }
     outcomes.sort_by_key(|(index, _)| *index);

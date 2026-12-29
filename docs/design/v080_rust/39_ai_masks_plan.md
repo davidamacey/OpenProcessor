@@ -138,14 +138,26 @@ message Prompt {
 
 ### B1a. Which mask comes back, and what an exclude point is worth
 
-**As built (29 Dec 2026).** Clicks on a picture go the way of the crate's author: the picture is encoded once, kept, and
-every click is answered from it (`Sam3::segment_points_batch`), which makes the second click three times as fast. That
-call runs two passes and fills holes up to 256 cells. An object whose exclude point was filled over is asked again
-through the one-frame call below, which fills nothing. So the rule below holds for that second question and for a
-video (stage 2); the contract says which holes are filled.
+**As built (29 Dec 2026), after a measurement.** Two ways to answer clicks were compared on 200 COCO val2017 objects,
+chosen by rule before the run, each way with its own correction clicks (the deepest point of the larger error):
 
-The model draws four masks for each prompt: one "single" mask and three for an ambiguous prompt. **The rule is that of
-the model's own video predictor, for a picture too:**
+| Clicks | Mean overlap, the crate's picture call (two passes, best of three) | Mean overlap, the rule below (one pass) | Under half overlap |
+|---|---|---|---|
+| 1 | 0.584 | **0.674** | 80 / **55** |
+| 2 | **0.805** | 0.760 | **20** / 30 |
+| 3 | **0.823** | 0.747 | **19** / 37 |
+| 5 | **0.863** | 0.826 | **7** / 17 |
+
+- **One click alone** goes through the one-frame call and follows the rule below. All such objects of a request share
+  one encode.
+- **Two points or more** go the way of the crate's author (`Sam3::segment_points_batch`): encoded once, kept, every
+  further click answered from it in about 5 ms on the card. That call fills holes up to 256 cells; an object whose
+  exclude point was filled over is asked again through the one-frame call.
+- A video (stage 2) follows the rule below on its first frame, because the crate's tracker does. The difference above
+  is then a known cost of a first frame of several clicks.
+
+The model draws four masks for each prompt: one "single" mask and three for an ambiguous prompt. **The rule of the
+model's own video predictor:**
 
 | Prompt | Mask returned |
 |---|---|
