@@ -11,6 +11,7 @@
 //! | [`answer`] | the answer to one photo, typed: status, route, branch states, tensors |
 //! | [`client`] | the channel pool, the in-flight cap, a deadline on every call, retries, readiness |
 //! | [`retry`], [`settings`] | which failures are sent again and how, the settings |
+//! | [`sign_in`] | the client's name, secret and queue class, on every call |
 //! | [`proto`] | the KServe messages, generated from the one copy of the protos |
 #![forbid(unsafe_code)]
 
@@ -25,6 +26,7 @@ pub mod plan;
 pub mod proto;
 pub mod retry;
 pub mod settings;
+pub mod sign_in;
 
 pub use answer::{
     Answer, AnswerError, BranchError, BranchName, BranchState, CpuReason, CropClasses,
@@ -44,3 +46,4 @@ pub use plan::{
     RenditionFormat, RenditionSpec, SuppressionSpec,
 };
 pub use settings::EngineSettings;
+pub use sign_in::{Credentials, DEFAULT_CLIENT, QueueClass, SignIn};

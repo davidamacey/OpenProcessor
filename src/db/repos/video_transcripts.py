@@ -85,6 +85,7 @@ class DetailRow:
     ledger_state: str | None
     ledger_reason: str | None
     speech_row: bool
+    analysed: bool
 
 
 _VIDEO = text(
@@ -168,7 +169,8 @@ async def speech_row(session: AsyncSession, photo_key: int) -> SpeechRow | None:
 _DETAIL = text(
     """SELECT l.state AS ledger_state, l.reason AS ledger_reason,
   EXISTS (SELECT 1 FROM video_captions c WHERE c.photo_key = :photo AND c.source = 'speech'
-          AND c.external_ref IS NOT NULL) AS speech_row
+          AND c.external_ref IS NOT NULL) AS speech_row,
+  EXISTS (SELECT 1 FROM library_videos v WHERE v.photo_key = :photo AND v.analysed_at IS NOT NULL) AS analysed
 FROM (SELECT CAST(:photo AS bigint) AS photo_key) k
 LEFT JOIN analysis_ledger l ON l.photo_key = k.photo_key AND l.kind = :kind"""
 )
@@ -238,6 +240,23 @@ WHERE l.project_id = :project AND l.kind = 'video_transcript' AND l.state = 'pen
   AND (l.reason = 'not_connected' OR (l.reason = 'uploading' AND l.updated_at < :stale))
   AND v.analysed_at IS NOT NULL AND s.trashed_at IS NULL AND NOT s.locked
 ORDER BY l.photo_key LIMIT :n"""
+
+
+# The videos OpenTranscribe had no free place for: the same walk as the rows that wait for the connection.
+HELD_SQL: Final = """SELECT v.video_key, ph.image_id
+FROM analysis_ledger l
+JOIN library_videos v ON v.photo_key = l.photo_key
+JOIN photos ph ON ph.photo_key = l.photo_key
+JOIN photo_state s ON s.photo_key = l.photo_key
+WHERE l.project_id = :project AND l.kind = 'video_transcript' AND l.state = 'pending'
+  AND l.reason = 'ot_busy' AND s.trashed_at IS NULL AND NOT s.locked
+ORDER BY l.photo_key LIMIT :n"""
+
+
+async def held(session: AsyncSession, project_id: uuid.UUID, n: int) -> list[tuple[int, uuid.UUID]]:
+    """``(video_key, image_id)`` of up to ``n`` videos that wait for a free place in OpenTranscribe, oldest first."""
+    rows = await session.execute(text(HELD_SQL), {'project': project_id, 'n': n})
+    return [(r.video_key, r.image_id) for r in rows]
 
 
 async def to_send(

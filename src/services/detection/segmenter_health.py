@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 
 from src.config.env import env_str
+from src.services.detection.segmenter_state import SEGMENTER_WAITING, health_status, takes_work
 
 
 _SEGMENTER_HEALTH_TIMEOUT_S = 3.0
@@ -27,8 +28,9 @@ async def _segmenter_health(url: str) -> tuple[str, str | None]:
     """Probe the segmenter's own ``GET /health``.
 
     Returns ``(status, last_error)``. ``status`` is ``'ready'`` when the
-    service answers 200 and reports ``loaded: true``, otherwise
-    ``'unavailable'`` with ``last_error`` explaining why. A short,
+    service answers 200 with a loaded model or one that loads when a call
+    needs it, ``'busy'`` while that model waits for card memory, otherwise
+    ``'unavailable'``; ``last_error`` says why it is not ready. A short,
     dedicated timeout keeps a dead/hung segmenter from blocking the
     whole ``/models/status`` response.
     """
@@ -38,7 +40,10 @@ async def _segmenter_health(url: str) -> tuple[str, str | None]:
         if r.status_code != 200:
             return 'unavailable', f'segmenter /health returned HTTP {r.status_code}'
         body = r.json()
-        if not body.get('loaded'):
+        status = health_status(body)
+        if status == 'busy':
+            return status, SEGMENTER_WAITING
+        if status == 'unavailable':
             reason = body.get('reason')
             if reason:  # the segmenter says why it will not load (a refused Hugging Face token)
                 return 'unavailable', f'segmenter not ready: {reason}'
@@ -70,25 +75,30 @@ SEGMENTER_NOT_SET_UP = (
 SEGMENTER_DOWN = 'Check that the segmenter service is running, then refresh this page.'
 
 
-def segmenter_words(*, configured: bool, reachable: bool) -> tuple[str, str | None]:
+def segmenter_words(
+    *, configured: bool, reachable: bool, waiting: bool = False
+) -> tuple[str, str | None]:
     """``(what is the case, what to do next)`` for the segmenter: the next step is ``None`` when it
     is ready."""
     if not configured:
         return 'No segmenter is set up for this installation.', SEGMENTER_NOT_SET_UP
     if not reachable:
         return 'The segmenter is set up but does not answer.', SEGMENTER_DOWN
+    if waiting:
+        return SEGMENTER_WAITING, None
     return 'The segmenter is ready.', None
 
 
-async def segmenter_availability() -> tuple[bool, bool]:
-    """``(configured, reachable)``: the one fact the models roster and the
-    open-vocabulary page both read. ``reachable`` implies ``configured``."""
+async def segmenter_availability() -> tuple[bool, bool, bool]:
+    """``(configured, reachable, waiting for memory)``: the one fact the models roster and the
+    open-vocabulary page both read. ``reachable`` implies ``configured``, and ``waiting``
+    implies ``reachable``."""
     from src.services.detection.segmenter_http import first_segmenter_url
 
     if first_segmenter_url() is None:
-        return False, False
+        return False, False, False
     status, _error = await configured_segmenter_health()
-    return True, status == 'ready'
+    return True, takes_work(status), status == 'busy'
 
 
 async def build_standalone_segmenter_entry() -> dict[str, Any]:

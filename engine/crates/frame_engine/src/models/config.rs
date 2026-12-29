@@ -180,7 +180,8 @@ pub struct NativeSettings {
     pub model_dir: Option<PathBuf>,
     /// `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`: card memory left out of the ledger, for the CUDA
     /// context, the libraries' workspaces and what the other processes of the card grow into; every
-    /// lease also keeps it free on the card itself (`gpu_runtime::EvictingGovernor`).
+    /// lease also keeps it free on the card itself, or the unfilled part of the frame pool where
+    /// that is larger (`gpu_runtime::EvictingGovernor`).
     pub vram_reserve_mib: u32,
     /// `OP_FRAME_ENGINE_PRELOAD`: the models loaded before the engine serves, in this order, as
     /// an explicit `RepositoryModelLoad` of each would. A model that is refused (unknown, no

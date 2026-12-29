@@ -48,6 +48,9 @@ print_filter=0
 harnesses_only=0
 only_writers=()
 packages=(faces_rs frame_engine gpu_frame gpu_nn gpu_runtime gpu_track gpu_trt gpu_video ppocr_rs vit_rs yolors)
+# frame_engine holds vision_goldens_device: op.vision against layer 1 with the product's specs
+# (OP_TRT_TEST_MODELS, OP_TRT_TEST_PHOTOS; OP_CLS_TEST_MODEL_DIR for Classify), and vision_plates_device
+# (OP_TRT_TEST_MODELS with the two plate models, OP_PLATE_TEST_PHOTOS).
 # the feature each package needs; all of the selected packages are built into the one archive
 declare -A pkg_feature=([frame_engine]=frame_engine/gpu-tests [gpu_nn]=gpu_nn/kernels [yolors]=yolors/kernels
     [faces_rs]=faces_rs/kernels [ppocr_rs]=ppocr_rs/kernels [vit_rs]=vit_rs/kernels

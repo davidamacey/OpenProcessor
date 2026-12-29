@@ -25,6 +25,9 @@ pub const SAMPLE_SIZE: u64 = 16 * 1024;
 pub struct ImoHash([u8; 16]);
 
 impl ImoHash {
+    /// No hash at all. The hash of a file that is not empty begins with its size, so it is never this.
+    pub(crate) const UNSTATED: Self = Self([0; 16]);
+
     /// The 16 bytes: the size varint, then the tail of the big-endian hash.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8; 16] {

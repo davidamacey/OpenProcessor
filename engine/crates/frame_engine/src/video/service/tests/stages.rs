@@ -385,8 +385,7 @@ fn run_with(
     };
     let service = VideoService::new(
         ServiceConfig {
-            slots: 2,
-            fresh_slots: 0,
+            admission: Admission::new(2, 0).expect("slot counts"),
             media_roots: vec![ROOT.into()],
             idle,
             queue,
@@ -398,8 +397,7 @@ fn run_with(
             registry_ok: true,
             ..Facts::default()
         }),
-    )
-    .expect("slot counts");
+    );
     Run {
         service,
         script,

@@ -34,6 +34,7 @@ from grpc import aio
 
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
 from src.clients._video_engine_pb.video_engine_v1_pb2_grpc import VideoEngineStub
+from src.config.engine_client import engine_headers, report_refused_sign_in
 from src.config.frame_engine import CONNECT_TIMEOUT_MS
 from src.config.video_engine import video_object_model
 
@@ -126,6 +127,11 @@ class VideoEngineRejectedError(VideoEngineError):
     transient = False
 
 
+class VideoEngineSignInRefusedError(VideoEngineRejectedError):
+    """The engine refused who is calling, not what is asked: a wrong or missing secret, or a method, class or
+    folder this client may not use. Nothing is known of the video."""
+
+
 class VideoEngineTasksRejectedError(VideoEngineRejectedError):
     """The engine refused the task statement of the request or the model it names: no task statement
     (``tasks_version``), an object model that is missing, not a detector, or one detector too many. The video is
@@ -139,6 +145,8 @@ class ReplicaStatus:
     url: str
     status: pb.EngineStatus | None
     reason: str = ''
+    refused: bool = False
+    """The engine refused this client's sign-in: it is up, and asking again gets the same answer."""
 
     @property
     def unloaded(self) -> list[str]:
@@ -203,8 +211,23 @@ def state_default_tasks(request: pb.AnalyseRequest) -> None:
     )
 
 
+def _refused_sign_in(code: grpc.StatusCode) -> bool:
+    """Whether the engine refused who is calling; logged once. Such a call is never made again."""
+    if code not in (grpc.StatusCode.UNAUTHENTICATED, grpc.StatusCode.PERMISSION_DENIED):
+        return False
+    report_refused_sign_in(str(code))
+    return True
+
+
+def _metadata() -> tuple[tuple[str, str], ...]:
+    """The sign-in entries of one call, as a stub takes them."""
+    return tuple(engine_headers().items())
+
+
 def _translate(error: aio.AioRpcError) -> VideoEngineError:
     code, detail = error.code(), error.details() or ''
+    if _refused_sign_in(code):
+        return VideoEngineSignInRefusedError(f'the video engine refused this client: {detail}')
     if code == grpc.StatusCode.RESOURCE_EXHAUSTED:
         return VideoEngineBusyError(detail)
     if code == grpc.StatusCode.ALREADY_EXISTS:
@@ -235,9 +258,12 @@ class VideoEngineClient:
 
     async def _status(self, url: str) -> ReplicaStatus:
         try:
-            reply = await self._stubs[url].Status(pb.StatusRequest(), timeout=STATUS_TIMEOUT_S)
+            reply = await self._stubs[url].Status(
+                pb.StatusRequest(), timeout=STATUS_TIMEOUT_S, metadata=_metadata()
+            )
         except aio.AioRpcError as error:
-            return ReplicaStatus(url, None, error.details() or error.code().name)
+            refused = _refused_sign_in(error.code())
+            return ReplicaStatus(url, None, error.details() or error.code().name, refused)
         return ReplicaStatus(url, reply, reply.not_ready_reason)
 
     async def analyse(
@@ -249,7 +275,7 @@ class VideoEngineClient:
             VideoEngineUnavailableError, VideoEngineBusyError, VideoEngineRejectedError: the call failed (see the module text).
             VideoEngineTimeoutError: no event came within ``event_wait_s``.
         """
-        call = self._stubs[url].Analyse(request)
+        call = self._stubs[url].Analyse(request, metadata=_metadata())
         try:
             while True:
                 try:
@@ -277,7 +303,7 @@ class VideoEngineClient:
         """
         try:
             reply = await self._stubs[url].LoadModel(
-                pb.LoadModelRequest(name=name), timeout=LOAD_TIMEOUT_S
+                pb.LoadModelRequest(name=name), timeout=LOAD_TIMEOUT_S, metadata=_metadata()
             )
         except aio.AioRpcError as error:
             raise _translate(error) from None
@@ -288,7 +314,9 @@ class VideoEngineClient:
         does not answer are not errors: the stream's own end frees the slot."""
         try:
             await self._stubs[url].Cancel(
-                pb.CancelRequest(video_ref=video_ref), timeout=CANCEL_TIMEOUT_S
+                pb.CancelRequest(video_ref=video_ref),
+                timeout=CANCEL_TIMEOUT_S,
+                metadata=_metadata(),
             )
         except aio.AioRpcError as error:
             if error.code() not in (grpc.StatusCode.NOT_FOUND, grpc.StatusCode.UNAVAILABLE):

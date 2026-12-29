@@ -26,6 +26,8 @@ source "${_COMPOSE_FILES_SH_DIR}/model_groups.sh"
 source "${_COMPOSE_FILES_SH_DIR}/footprint.sh"
 # shellcheck source=env_generator.sh
 source "${_COMPOSE_FILES_SH_DIR}/env_generator.sh"
+# shellcheck source=engine_tier.sh
+source "${_COMPOSE_FILES_SH_DIR}/engine_tier.sh"
 
 COMPOSE_OVERLAY_DIR=deploy/compose
 
@@ -50,7 +52,7 @@ _compose_env_sources() {
 # The keys one compose_file_args call reads from DIR/.env (compose_setting and compose_env_value). They are read by one
 # awk when the call starts (_compose_cache_load) and answered from memory until it returns, so the call costs one
 # process, not one per setting.
-COMPOSE_SETTING_KEYS="OP_MODEL_PRELOAD OP_TIERS OP_CORE_ENCODER OP_FACES_ENABLED OP_LAYOUT OP_FOOTPRINT COMPOSE_PROFILES OP_DATA_DIR OP_BACKUP_NAS_DIR OP_DB_POOLER OP_QUARANTINE_OVERLAY"
+COMPOSE_SETTING_KEYS="OP_MODEL_PRELOAD OP_TIERS OP_CORE_ENCODER OP_FACES_ENABLED OP_LAYOUT OP_FOOTPRINT COMPOSE_PROFILES OP_DATA_DIR OP_BACKUP_NAS_DIR OP_ENGINE_BIND_ADDRESS OP_DB_POOLER OP_QUARANTINE_OVERLAY"
 declare -gA _COMPOSE_CACHE=()
 _COMPOSE_CACHE_ENV=""
 
@@ -181,6 +183,16 @@ dc_py_run() {
     dc run --rm --no-deps -T -w /app "${opts[@]}" "$(compose_python_service "$dir")" "$@"
 }
 
+# compose_wait_healthy SECS SERVICE... -- bounded wait until each service's container is healthy by its own
+# healthcheck (`docker compose up --wait`, https://docs.docker.com/reference/cli/docker/compose/up/). SECS is
+# lowered by the installer's OP_HEALTH_TIMEOUT. Needs dc() of the caller.
+compose_wait_healthy() {
+    local secs="$1"
+    shift
+    if [[ -n "${OP_HEALTH_TIMEOUT:-}" ]] && ((OP_HEALTH_TIMEOUT < secs)); then secs=$OP_HEALTH_TIMEOUT; fi
+    dc up -d --wait --wait-timeout "$secs" --no-deps "$@"
+}
+
 # compose_home_curation DIR: prints 1 when the curation tier is on (COMPOSE_PROFILES holds `curation`), else nothing. The
 # combined container's curation members and the curation queues of its bulk worker follow it
 # (deploy/compose/docker-compose.home.yml, OP_HOME_CURATION). Nothing reads OP_TIERS for this: an empty OP_TIERS means every tier.
@@ -285,7 +297,8 @@ compose_reload_members() {
 }
 
 # compose_file_args DIR: sets the array COMPOSE_FILE_ARGS to the -f list for the install or checkout
-# at DIR, in merge order: the base file, the dev overlay in a checkout (src/main.py exists), the home
+# at DIR, in merge order: the base file, the dev overlay in a checkout (src/main.py exists), the engine-only
+# overlay of the engine tier (which then reads no product overlay: home, data dir, NAS, PgBouncer, quarantine), the home
 # layout (OP_LAYOUT) and in a checkout its dev twin, then the overlays that DIR/.env switches on (data dir,
 # NAS backup place, PgBouncer, source roots, quarantine), then the user's own docker-compose.local.yml
 # last so it wins.
@@ -301,7 +314,7 @@ compose_file_args() {
 }
 
 _compose_file_args() {
-    local dir="$1" preload curation quarantine
+    local dir="$1" preload curation quarantine engine_only=0
     COMPOSE_FILE_ARGS=(-f "$dir/docker-compose.yml")
     if [[ -f "$dir/src/main.py" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" dev)")
@@ -319,7 +332,17 @@ _compose_file_args() {
     if [[ -n "${_COMPOSE_HOME_CURATION_DERIVED:-}" && "${OP_HOME_CURATION:-}" == "$_COMPOSE_HOME_CURATION_DERIVED" ]]; then
         unset OP_HOME_CURATION _COMPOSE_HOME_CURATION_DERIVED
     fi
-    if compose_home_layout "$dir"; then
+    # The engine tier (OP_TIERS=engine) runs the engine alone. Without its overlay the base file would start the
+    # whole product, so a missing one refuses.
+    if engine_tier_installed "$dir"; then
+        engine_only=1
+        if [[ ! -f "$(compose_overlay "$dir" engine-only)" ]]; then
+            echo "OP_TIERS=engine needs $(compose_overlay "$dir" engine-only), which is missing: run ./openprocessor repair" >&2
+            return 1
+        fi
+        COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" engine-only)")
+    fi
+    if ((! engine_only)) && compose_home_layout "$dir"; then
         COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" home)")
         if [[ -f "$dir/src/main.py" && -f "$(compose_overlay "$dir" home-dev)" ]]; then
             COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" home-dev)")
@@ -331,19 +354,23 @@ _compose_file_args() {
         fi
     fi
     # The database, search and queue data under OP_DATA_DIR (an SSD directory) instead of named volumes.
-    if [[ -f "$(compose_overlay "$dir" data-dir)" && -n "$(compose_setting "$dir" OP_DATA_DIR)" ]]; then
+    if ((! engine_only)) && [[ -f "$(compose_overlay "$dir" data-dir)" && -n "$(compose_setting "$dir" OP_DATA_DIR)" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" data-dir)")
     fi
     # The NAS backup place: backup-worker mounts OP_BACKUP_NAS_DIR at /backup/nas on both layouts. The start
     # checks that the folder is a mounted share (scripts/lib/backup_nas.sh).
-    if [[ -f "$(compose_overlay "$dir" backup-nas)" && -n "$(compose_setting "$dir" OP_BACKUP_NAS_DIR)" ]]; then
+    if ((! engine_only)) && [[ -f "$(compose_overlay "$dir" backup-nas)" && -n "$(compose_setting "$dir" OP_BACKUP_NAS_DIR)" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" backup-nas)")
+    fi
+    # The frame engine's signed port on this host, for another app: off until OP_ENGINE_BIND_ADDRESS names where.
+    if [[ -f "$(compose_overlay "$dir" engine-published)" && -n "$(compose_setting "$dir" OP_ENGINE_BIND_ADDRESS)" ]]; then
+        COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" engine-published)")
     fi
     # PgBouncer in front of PostgreSQL (OP_DB_POOLER=pgbouncer): a scale-layout overlay, because the combined home
     # container talks to PostgreSQL directly and the overlay names the split services. A start that left it out
     # would remove `pgbouncer` as an orphan and recreate the services without the pooled settings, and an install
     # that does not ship the file (the bundle; it is checkout only) must refuse, not run without the pooler.
-    if [[ "$(compose_setting "$dir" OP_DB_POOLER)" == pgbouncer ]] && ! compose_home_layout "$dir"; then
+    if ((! engine_only)) && [[ "$(compose_setting "$dir" OP_DB_POOLER)" == pgbouncer ]] && ! compose_home_layout "$dir"; then
         if [[ ! -f "$(compose_overlay "$dir" pgbouncer)" ]]; then
             echo "OP_DB_POOLER=pgbouncer needs $(compose_overlay "$dir" pgbouncer), which this install does not ship: use a source checkout, or set OP_DB_POOLER=none" >&2
             return 1
@@ -358,6 +385,7 @@ _compose_file_args() {
     # Quarantine (OP_QUARANTINE_OVERLAY=true): the front may write to the source folder it names so
     # emptying the trash moves originals to .op-quarantine/ (docs/CURATION.md "Quarantine").
     quarantine="$(compose_setting "$dir" OP_QUARANTINE_OVERLAY)"
+    ((! engine_only)) || quarantine=""
     case "${quarantine,,}" in
         1 | true | yes | on)
             if [[ -f "$(compose_overlay "$dir" quarantine)" ]]; then

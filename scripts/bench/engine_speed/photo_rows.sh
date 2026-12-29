@@ -147,7 +147,8 @@ load() { # SET PLAN IN_FLIGHT, then the rest of the load client's options
     local set=$1 plan=$2 n=$3
     shift 3
     # --foreground: without it a finished child can leave the wrapper stopped on the terminal (timeout(1)).
-    timeout --foreground 600 "$loadgen" engine --url "127.0.0.1:$PORT_BASE" --list "${list_of[$set]}" \
+    sign_flags "$loadgen" engine
+    timeout --foreground 600 "$loadgen" engine "${sign[@]}" --url "127.0.0.1:$PORT_BASE" --list "${list_of[$set]}" \
         --plan-file "$plans/$plan.json" --in-flight "$n" --no-stats --allow-failures "$@"
 }
 

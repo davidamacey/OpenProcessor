@@ -464,9 +464,11 @@ def _score_job(
 
 def main() -> int:
     # The evaluator image ships src/ next to scripts/ (PYTHONPATH=/app).
+    from src.config.engine_client import require_engine_secret
     from src.config.retired_env import reject_retired_env
 
     reject_retired_env()
+    require_engine_secret()
     p = argparse.ArgumentParser(description='Bake-off job runner (evaluator container).')
     p.add_argument('--job', type=Path, required=True, help='Run a single job spec and exit')
     args = p.parse_args()

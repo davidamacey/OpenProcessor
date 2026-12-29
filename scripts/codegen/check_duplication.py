@@ -46,6 +46,9 @@ IGNORE = ','.join(
         'engine/**/*_tests.rs',
         'engine/**/tests/**',
         'engine/**/fake.rs',
+        # The fake engine is the conformance kit's test partner: it keeps its own copy of the engine's rules
+        # (`op_vision_server`) on purpose, so that the judge's partner shares no code with what is judged.
+        'engine/crates/op_vision_fake/**',
         # A released migration's frozen copy of a live generator: a released revision never calls code that keeps
         # changing, so the copy of the v0.7.0 module is a clone by rule (src/db/migrations/released_revisions.txt).
         'src/db/migrations/schema_0019g/size_counters.py',

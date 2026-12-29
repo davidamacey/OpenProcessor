@@ -36,8 +36,7 @@ probe_tools() {
     xcrun swift-format --version 2>&1 | head -1 || echo "swift-format: MISSING"
     rustup target list --installed 2> /dev/null || true
     xcrun simctl list runtimes available 2>&1 | head -20 || true
-    xcrun simctl list devicetypes 2>&1 | rg -n "iPhone SE \(3rd|iPhone 17" 2> /dev/null \
-        || xcrun simctl list devicetypes 2>&1 | grep -E "iPhone SE \(3rd|iPhone 17" || true
+    xcrun simctl list devicetypes 2>&1 | grep -E "iPhone SE \(3rd|iPhone 17" || true
 }
 
 # screenshot_classes: the UI test classes of the screen sweep, one per line. A file CropwrightUITests/**/<Name>ScreenshotTests.swift
@@ -48,10 +47,14 @@ screenshot_classes() {
     find "$IOS_DIR/CropwrightUITests" -name '*ScreenshotTests.swift' -print | sed 's|.*/||; s|\.swift$||' | sort
 }
 
-# screenshot_test_args <-only-testing|-skip-testing>: that xcodebuild option for each screen sweep class, one per line.
+# screenshot_test_args <-only-testing|-skip-testing> [K/N]: that xcodebuild option for each screen sweep class, one per
+# line; with K/N only every Nth class from the Kth on, so the parts 1/N to N/N hold every class once.
 screenshot_test_args() {
-    local class
-    while read -r class; do echo "$1:CropwrightUITests/$class"; done < <(screenshot_classes)
+    local class part=${2:-1/1} at=0
+    while read -r class; do
+        ((at % ${part#*/} == ${part%/*} - 1)) && echo "$1:CropwrightUITests/$class"
+        at=$((at + 1))
+    done < <(screenshot_classes)
 }
 
 # in_login_session <log> <command...>: runs the command as a launchd job in the Mac user's login (gui) domain, with no
@@ -152,9 +155,9 @@ sims_remove() {
 # Periphery, the Swift unused-code scanner (https://github.com/peripheryapp/periphery, MIT, the last open-source
 # release; the project moved to a commercial product in 2026, so the pin is deliberate). The Mac has no copy
 # and nothing is installed globally: the release binary is fetched into the run's scratch folder, checked against
-# the pinned digest and removed with it. The index also depends on the Xcode compiler (CI: Xcode 26.6, the Mac: 27.2):
-# 27 stops counting a `$state` projection as a read, so a `// periphery:ignore` that one needs is superfluous on the
-# other (and fails strict). Keep a @State read and written by name in the type that owns it and use no ignore for it.
+# the pinned digest and removed with it. The index also depends on the Xcode compiler:
+# 27 stops counting a `$state` projection as a read, so a `// periphery:ignore` that Xcode 26 needs is superfluous (and
+# fails strict). Keep a @State read and written by name in the type that owns it and use no ignore for it.
 PERIPHERY_VERSION=3.8.0
 PERIPHERY_SHA256=07d4e286e31dd79164df39097e0b59f533c94badbe18158464a455ea88a166d7
 

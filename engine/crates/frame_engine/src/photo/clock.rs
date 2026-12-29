@@ -86,7 +86,12 @@ pub const EXPRESSION_LANDMARKS: &str = "expression_landmarks";
 /// The blendshape model's values written from the host, and its calls.
 pub const EXPRESSION_SCORES: &str = "expression_scores";
 
-/// Every stage this engine records, in the contract's order.
+/// The square of the task layer ([`crate::branches::square`]): its resample, its copy to the host and
+/// its rows. As the square is no word of the protocol, this is no stage of the contract, so it stands in
+/// none of the tables below; only a photo asked for its square is counted under it.
+pub const SQUARE: &str = "square";
+
+/// Every stage of the contract, in its order.
 pub const ALL: [&str; 33] = [
     QUEUE,
     BUDGET,

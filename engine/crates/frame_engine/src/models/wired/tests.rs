@@ -260,7 +260,7 @@ fn batch_of(rows: &[i64]) -> Batch<InferJob, ShapeKey> {
             BatchItem {
                 item: job,
                 rows: u32::try_from(n).expect("rows"),
-                class: Class::Ingest,
+                class: Class::Bulk,
                 queued: std::time::Duration::ZERO,
             }
         })

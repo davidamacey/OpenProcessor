@@ -1185,6 +1185,19 @@ def test_v37b_the_transcripts_waiting_for_the_connection_walk_the_open_ledger_in
     assert rows_read(plan_tree(conn, sql, bound, project=bound['p']), 'library_videos') <= 2 * PAGE
 
 
+def test_v37c_the_transcripts_waiting_for_a_place_walk_the_open_ledger_index(world) -> None:
+    """V37c: the rows OpenTranscribe had no place for through ``ix_analysis_ledger_open``, none of the 50,000
+    videos scanned."""
+    from src.db.repos import video_transcripts as repo
+
+    conn, params = world
+    bound = {**params, 'project': params['p'], 'n': 8}
+    sql = psycopg_style(repo.HELD_SQL)
+    assert_statement_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_statement_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
+    assert rows_read(plan_tree(conn, sql, bound, project=bound['p']), 'library_videos') <= 2 * PAGE
+
+
 def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world) -> None:
     """V38: the ``speech`` rows of the project after a ``caption_key`` through the partial index
     ``ix_video_captions_speech`` (never the subtitle rows), each ledger row by its primary key and each photo by

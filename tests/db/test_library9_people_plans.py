@@ -13,7 +13,7 @@ import pytest
 from _library9_frame import named, psycopg_style
 from _library9_people_frame import count_and_name_people, settle_entity_state
 from _library_people_seed import SEED_TIMEOUT_S
-from _people_handle import PEOPLE_SEED, people_from_handle
+from _people_handle import PEOPLE_SEED, PROJECT_FACES, people_from_handle
 from _site_plan import explain
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -105,12 +105,12 @@ def test_the_review_person_walks_the_people_list_in_order_and_probes_each_person
 
 
 def test_the_faces_held_count_of_a_purge_reads_the_project_face_range_once(people_planner) -> None:
-    """Both counts are one pass over the project's range of ``ix_faces_project_key`` (revision 0055); no
+    """Both counts are one pass over the project's range of an index that begins with the project; no
     other library's face is read. The neighbour holds twice the faces, so a walk of ``ix_faces_photo_key`` in
     full (the order ``count(DISTINCT photo_key)`` wants) or a scan of ``faces`` would read them."""
     conn, params = people_planner
     plan = explain(conn, psycopg_style(reads._FACES_HELD), params, project=params['p'])
-    assert 'ix_faces_project_key' in plan, plan
+    assert any(index in plan for index in PROJECT_FACES.split('|')), plan
     assert plan.count('on faces') == 1, plan
     assert 'ix_faces_photo_key' not in plan, plan
     assert 'Seq Scan on faces' not in plan, plan

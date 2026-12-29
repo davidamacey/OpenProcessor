@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageCms
 
+from src.config.engine_client import engine_headers
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
 
@@ -46,7 +47,9 @@ def engine() -> Any:
     if not url:
         pytest.fail('GPU tier needs the frame engine gRPC address in OP_TEST_FRAME_ENGINE_GRPC')
     e = InferenceServerClient(url=url)
-    assert e.is_model_ready(wire.MODEL_NAME), f'the frame engine at {url} is not ready'
+    assert e.is_model_ready(wire.MODEL_NAME, headers=engine_headers()), (
+        f'the frame engine at {url} is not ready'
+    )
     return e
 
 
@@ -63,7 +66,7 @@ def _ask(engine: Any, data: bytes) -> list[np.ndarray]:
         inp = InferInput(name, [1], 'BYTES')
         inp.set_data_from_numpy(np.array([value], dtype=np.object_))
         inputs.append(inp)
-    r = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120)
+    r = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120, headers=engine_headers())
     assert bytes(r.as_numpy('status')[0]).decode() == 'ok'
     assert json.loads(r.as_numpy('branch_status')[0])['derivatives'] == {'status': 'ok'}
     return [np.asarray(Image.open(io.BytesIO(bytes(j))).convert('RGB'))

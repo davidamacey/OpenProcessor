@@ -26,10 +26,27 @@ ACT_S = 1800
 MEDIA_ACTS = ('testLoseTheServerWhileSending', 'testShowTheAppOnePhotoAndOneVideo', 'testPlay')
 # The library of the phone that shows the app only a few of its photos; only this gate has one.
 LIMITED = f'phone-d-{RUN}'
+# The delete-in-the-library step trashes the 13th of the first folder's IMG_* photos by name.
+TRASHED_IN_THE_LIBRARY = 12
+
+
+def check_seed(seed):
+    """Refuses a seed with too few photos at the start: the run would else fail an hour in, at that step."""
+    stills = {
+        f.name
+        for f in (Path(seed) / 'ios_first').rglob('IMG_*')
+        if f.is_file() and f.suffix != '.mov'
+    }
+    if len(stills) <= TRASHED_IN_THE_LIBRARY:
+        raise SystemExit(
+            f'ios gate: {Path(seed) / "ios_first"} holds {len(stills)} photos named IMG_*; '
+            f'the steps need at least {TRASHED_IN_THE_LIBRARY + 1}'
+        )
 
 
 class IosGate(PhoneGate):
     def __init__(self, given, server):
+        check_seed(given.seed)
         super().__init__(server, given.seed, given.out)
         self.udid, self.products, self.old = given.udid, Path(given.products), given.old_products
         self.held = {}
@@ -325,7 +342,7 @@ class IosGate(PhoneGate):
         return {}
 
     def step_delete_in_the_library(self):
-        name = sorted(n for n in self.held if n.startswith('IMG_'))[12]
+        name = sorted(n for n in self.held if n.startswith('IMG_'))[TRASHED_IN_THE_LIBRARY]
         before = self.walk('testCountThePhotos')['photos']
         self.server.trash(FIRST, [self.id_of(FIRST, self.held[name])])
         self.walk('testDeleteHereWhatTheLibraryTrashed')

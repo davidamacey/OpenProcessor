@@ -10,8 +10,8 @@
 //! * **Rows.** A call adds the batch dimension of its first input to a batch (the rule of
 //!   <https://github.com/triton-inference-server/server/blob/main/docs/user_guide/batcher.md>). A call with more rows than the
 //!   model's `max_batch` can never run: it is refused at once as `InvalidArgument`.
-//! * **Whose turn.** A call's [`CallTurn`] names its owner (the batcher's round-robin key) and may
-//!   shorten its wait for company: a video's frame has nothing to gain from the model's delay,
+//! * **Whose turn.** A call's [`CallTurn`] names its owner (the batcher's round-robin key) and its class
+//!   (whom it goes ahead of), and may shorten its wait for company: a video's frame has nothing to gain from the model's delay,
 //!   a photo takes the model's configuration.
 //! * **Input slots.** A job carries the device range of the region slice the writer filled, and
 //!   the model reads it in place. That range is the caller's: it is never given back while the job
@@ -37,10 +37,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use gpu_frame::model_calls::call_timeout;
-use gpu_frame::{CallError, CallSuppression, CallTurn, InferCall, ModelCalls, OutputTensor};
+use gpu_frame::{
+    CallError, CallSuppression, CallTurn, InferCall, ModelCalls, OutputTensor, TurnClass,
+};
 use gpu_runtime::{
     EvictingGovernor, JobError, ModelHandle, ModelId, ModelRegistry, RegistryError, SubmitError,
-    WeightStore,
+    VramSnapshot, WeightStore,
 };
 use gpu_sched::{Class, FairnessKey, Submission};
 use tokio::sync::oneshot;
@@ -85,7 +87,7 @@ impl CallBody {
 /// Where a call's queue entry stands in the scheduler: who is waiting and whose turn it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Queueing {
-    /// The batcher's class (interactive, ingest, background).
+    /// The batcher's class.
     pub class: Class,
     /// The round-robin key of the call's owner.
     pub fairness: FairnessKey,
@@ -93,10 +95,21 @@ pub struct Queueing {
     pub delay: Option<Duration>,
 }
 
+/// The class of a call in the scheduler's terms. The two enums carry the same names on purpose:
+/// `gpu_frame` may not depend on the scheduler.
+const fn class_of(turn: TurnClass) -> Class {
+    match turn {
+        TurnClass::Live => Class::Live,
+        TurnClass::Interactive => Class::Interactive,
+        TurnClass::Bulk => Class::Bulk,
+        TurnClass::Backfill => Class::Backfill,
+    }
+}
+
 impl Default for Queueing {
     fn default() -> Self {
         Self {
-            class: Class::Ingest,
+            class: Class::Bulk,
             fairness: FairnessKey::default(),
             delay: None,
         }
@@ -104,11 +117,12 @@ impl Default for Queueing {
 }
 
 impl Queueing {
-    /// This queueing with what a call's own [`CallTurn`] asks for.
+    /// This queueing with what a call's own [`CallTurn`] asks for. The class is always the call's: it has
+    /// one, so a default of the filling never decides who goes first.
     #[must_use]
     pub fn with_turn(self, turn: &CallTurn) -> Self {
         Self {
-            class: self.class,
+            class: class_of(turn.class),
             fairness: turn.owner.map_or(self.fairness, FairnessKey),
             delay: turn.delay.or(self.delay),
         }
@@ -303,6 +317,11 @@ where
             snapshot.leased_weights_bytes,
             snapshot.leased_workspace_bytes,
         )
+    }
+
+    /// The card's memory: its budget, every lease on it and what the device reports.
+    pub fn card_memory(&self) -> VramSnapshot {
+        self.residents.governor.snapshot()
     }
 
     /// Set the card gauges (`weight_store_bytes`, each model's

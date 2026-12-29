@@ -1,7 +1,8 @@
 //! The seam between one photo's flow and the card: what the flow hands to the pools (a decode
 //! with its round-1 writes, a launch of round-2 writes and blur sums, a crop JPEG), the region
 //! slices model inputs live in, the upload of values the host made into a slice (the second model
-//! of a branch reading what the host made of the first's answer), and the model call. The GPU pipeline (`engine.rs`) fills it with
+//! of a branch reading what the host made of the first's answer), the read-back of a slice the host is
+//! to have, and the model call. The GPU pipeline (`engine.rs`) fills it with
 //! `gpu_frame`; the photo tests fill it with host threads and a host slab, so the flow (stages,
 //! bounds, cancellation, failures) runs without a card.
 //!
@@ -17,7 +18,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use gpu_frame::{
-    CallError, CallSuppression, CancelToken, JobError, JobHandle, OutputTensor, Refused, SliceError,
+    CallError, CallSuppression, CallTurn, CancelToken, InferCall, InputTensor, JobError, JobHandle,
+    OutputTensor, Refused, SliceError,
 };
 use tokio::time::Instant;
 
@@ -246,6 +248,22 @@ pub struct ModelCall<I> {
     /// What the call asks a detector's suppression to use ([`CallSuppression::NONE`] for the
     /// model's own).
     pub suppression: CallSuppression,
+    /// Whose call it is and how urgent: the photo's.
+    pub turn: CallTurn,
+}
+
+impl<I> ModelCall<I> {
+    /// This call as the models take it, reading `inputs` (its slice).
+    pub fn as_infer<'a>(&'a self, inputs: &'a [InputTensor<'a>]) -> InferCall<'a> {
+        InferCall {
+            model: &self.model,
+            inputs,
+            outputs: &self.outputs,
+            deadline: self.deadline,
+            turn: self.turn,
+            suppression: self.suppression,
+        }
+    }
 }
 
 /// What a pool job returns: a handle to wait on, or why it was not accepted; inside, the job's result or the GPU fault.
@@ -371,6 +389,20 @@ pub trait Device: Send + Sync + 'static {
     /// The pool is shut down, or the job is cancelled, panics or, inside the handle, the bytes do not
     /// fill the slice or the copy fails.
     fn upload(&self, job: Upload<Self::Input>, cancel: &CancelToken) -> JobResult<Self::Input>;
+
+    /// Copies the first `bytes` of `slice` to the host on the finish pool and waits for the copy (one
+    /// wait). The slice is one a job wrote and waited for; it comes back with the bytes.
+    ///
+    /// # Errors
+    ///
+    /// The pool is shut down, or the job is cancelled, panics or, inside the handle, the slice is shorter
+    /// than `bytes`, its writer was not waited for or the copy fails. Each of them gives the slice back.
+    fn read_back(
+        &self,
+        slice: Self::Input,
+        bytes: usize,
+        cancel: &CancelToken,
+    ) -> JobResult<(Vec<u8>, Self::Input)>;
 
     /// Send one call; dropping the future cancels it and gives the slice back.
     fn infer(

@@ -32,6 +32,7 @@ use std::sync::Arc;
 
 use gpu_track::profile::Profile;
 
+use super::clip::ClipFrames;
 use super::encoders::TrackEncoders;
 use super::metrics::StageClock;
 use super::proto::AnalyseRequest;
@@ -56,7 +57,7 @@ mod track;
 
 pub use cards::{DeviceCall, EmbedCall, FrontCard, TrackCard};
 use crop_vectors::CropVectors;
-use decode::{Charged, DecodeHalf};
+use decode::{Charged, DecodeHalf, Stills};
 pub use groups::visual_params;
 pub use inputs::{face_calls, object_canvas};
 use track::TrackHalf;
@@ -145,7 +146,47 @@ pub type ActiveVideos = Arc<dyn Fn() -> u32 + Send + Sync>;
 /// video can never fit), or when the visual tracker has no backend; [`StageError::Busy`] when the
 /// cap stays refused for the admission's busy bound; [`StageError::Halted`] when the run halts
 /// meanwhile.
-pub fn stages<F, T>(front: F, mut track: T, setup: StageSetup) -> Result<StagePair, StageError>
+pub fn stages<F, T>(front: F, track: T, setup: StageSetup) -> Result<StagePair, StageError>
+where
+    F: FrontCard,
+    T: TrackCard<Memory = F::Memory>,
+{
+    // a video with no detector converts a frame only for a still that is due on it
+    let request = &setup.request;
+    let (every_s, most) = (request.sample_every_s, request.max_stills);
+    let schedule = if setup.config.objects.is_some() || request.want_faces {
+        StillSchedule::new(every_s, most)
+    } else {
+        StillSchedule::at_any_frame(every_s, most)
+    };
+    halves(front, track, setup, Stills::Rate(schedule))
+}
+
+/// As [`stages`], for a clip whose `frames` were picked: a still of each, whatever the request says
+/// of a rate.
+///
+/// # Errors
+///
+/// As [`stages`].
+pub fn clip_stages<F, T>(
+    front: F,
+    track: T,
+    setup: StageSetup,
+    frames: Arc<ClipFrames>,
+) -> Result<StagePair, StageError>
+where
+    F: FrontCard,
+    T: TrackCard<Memory = F::Memory>,
+{
+    halves(front, track, setup, Stills::Picked(frames))
+}
+
+fn halves<F, T>(
+    front: F,
+    mut track: T,
+    setup: StageSetup,
+    stills: Stills,
+) -> Result<StagePair, StageError>
 where
     F: FrontCard,
     T: TrackCard<Memory = F::Memory>,
@@ -188,8 +229,6 @@ where
         Ok((decoder, ring))
     })?;
     let (tx, rx) = crossbeam_channel::bounded(ticket_cap(config.interval));
-    // a video with no detector converts a frame only for a still that is due on it
-    let detects = config.objects.is_some() || request.want_faces;
     let groups::Opened {
         trackers,
         resolution,
@@ -203,11 +242,7 @@ where
         hold: groups::hold_of(&reach, &visuals, &config.encoders),
         container,
         rotation: request.rotation_deg,
-        schedule: if detects {
-            StillSchedule::new(request.sample_every_s, request.max_stills)
-        } else {
-            StillSchedule::at_any_frame(request.sample_every_s, request.max_stills)
-        },
+        stills,
         ring,
         tickets: tx,
         progress: Arc::clone(&progress),

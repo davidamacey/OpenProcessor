@@ -16,30 +16,34 @@ mod gpu;
 mod gpu_native;
 mod idle_trim;
 pub mod native;
+pub mod sidecar_lease;
 mod slots;
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpu_frame::OutputTensor;
 use gpu_frame::{Context, FramePool, InputArena};
-use gpu_runtime::CudaDevice;
+use gpu_runtime::{CudaDevice, GpuError};
 use tokio::sync::Notify;
 
 pub use self::gpu::{Gpu, GpuConfig};
 use self::idle_trim::{IdleTrim, POOL_IDLE_TRIM};
 use self::native::Native;
+use self::sidecar_lease::{SEGMENTER, SideCar};
 pub use self::slots::Frame;
 use crate::branches::ocr::ctc::{CtcDecoder, DICTIONARY_PATH};
 use crate::colour::ColourStep;
 use crate::lane_budget;
 use crate::metrics::{ByCode, ByKind, Metrics};
+use crate::models::ledger::FRAME_POOL;
 use crate::photo::budget::{GpuBudget, HostDecodeBudget};
 use crate::photo::derived_files::{DerivedRequest, DerivedStore};
 use crate::photo::read::KeyedRoots;
 use crate::photo::{PhotoFlow, PhotoSettings};
-use crate::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError, TensorCall};
+use crate::pipeline::{CardFacts, Photo, PhotoAnswer, Pipeline, PipelineError, TensorCall};
 use crate::repository::ModelRepository;
 use crate::settings::{Settings, parse_bus_id};
 use crate::wire::request::RequestError;
@@ -192,22 +196,72 @@ impl GpuPipeline {
         metrics: Arc<Metrics>,
         derived: Option<Arc<DerivedStore>>,
     ) -> Result<Self, String> {
+        Self::start_reading(s, metrics, derived, Path::new(DICTIONARY_PATH))
+    }
+
+    /// [`GpuPipeline::start`] with `beside` holding card memory next to the engine: the segmenter,
+    /// booked on this card's ledger.
+    ///
+    /// # Errors
+    ///
+    /// As [`GpuPipeline::start`].
+    pub fn start_beside(
+        s: &Settings,
+        metrics: Arc<Metrics>,
+        derived: Option<Arc<DerivedStore>>,
+        beside: Option<Arc<dyn SideCar>>,
+    ) -> Result<Self, String> {
+        Self::start_all(s, metrics, derived, Path::new(DICTIONARY_PATH), beside)
+    }
+
+    /// [`GpuPipeline::start`] with the OCR dictionary at `dictionary`: a device test runs outside
+    /// the image, which is the only place [`DICTIONARY_PATH`] exists.
+    ///
+    /// # Errors
+    ///
+    /// As [`GpuPipeline::start`].
+    pub fn start_reading(
+        s: &Settings,
+        metrics: Arc<Metrics>,
+        derived: Option<Arc<DerivedStore>>,
+        dictionary: &Path,
+    ) -> Result<Self, String> {
+        Self::start_all(s, metrics, derived, dictionary, None)
+    }
+
+    fn start_all(
+        s: &Settings,
+        metrics: Arc<Metrics>,
+        derived: Option<Arc<DerivedStore>>,
+        dictionary: &Path,
+        beside: Option<Arc<dyn SideCar>>,
+    ) -> Result<Self, String> {
         let (_, bus) = identify(s.expect_bus_id.as_deref())?;
-        let dictionary = step("OCR dictionary", || {
-            CtcDecoder::from_file(std::path::Path::new(DICTIONARY_PATH))
-        })?;
+        let dictionary = step("OCR dictionary", || CtcDecoder::from_file(dictionary))?;
         let ctx = step("context", || Context::new(0))?;
         // the models and the lanes share this context, so the mode is set before any of them waits
         step(&format!("wait mode {}", s.wait), || {
             ctx.set_wait_mode(s.wait)
         })?;
         // the in-process runtime's ledger leases the frame pool before anything else is allocated
-        let native = step("in-process runtime", || gpu_native::open(s, &metrics))?;
+        let (native, pool_held) = step("in-process runtime", || {
+            gpu_native::open(s, &metrics, beside)
+        })?;
         // A step that fails after the models loaded ends their threads before the start returns
         // the refusal: the process exits with it, and a thread still dropping a TensorRT engine
         // races the library's exit teardown.
         let card_side = Self::card_side(s, (&ctx, &bus), dictionary, &native, metrics, derived);
         let (flow, gpu) = native.repository.unload_on_error(card_side)?;
+        let reserved = gpu.frame_pool().reserved_reader();
+        pool_held.attach(
+            move || {
+                reserved().map_err(|e| GpuError::Driver {
+                    call: "cuMemPoolGetAttribute",
+                    message: e.to_string(),
+                })
+            },
+            gpu.nvjpeg_device_count(),
+        );
         Ok(Self {
             flow,
             gpu,
@@ -334,6 +388,10 @@ impl GpuPipeline {
             }
             (Err(e), _) | (_, Err(e)) => tracing::warn!("frame pool size unreadable: {e}"),
         }
+        let segmenter = self.native.process.card_memory().leases;
+        let segmenter = segmenter.iter().filter(|l| l.model.as_str() == SEGMENTER);
+        m.segmenter_leased
+            .set(gauge(segmenter.map(|l| l.bytes).sum()));
         let (weights, workspace) = self.native.process.leased_by_kind();
         for (kind, bytes) in [("weights", weights), ("workspace", workspace)] {
             m.ledger_bytes
@@ -387,6 +445,21 @@ impl Pipeline for GpuPipeline {
 
     fn repository(&self) -> Option<Arc<dyn ModelRepository>> {
         Some(Arc::new(self.native.repository.clone()) as Arc<dyn ModelRepository>)
+    }
+
+    fn card(&self) -> Option<CardFacts> {
+        let memory = self.native.process.card_memory();
+        let (_, total_bytes) = memory.device?;
+        let models = memory
+            .leases
+            .iter()
+            .filter(|lease| lease.model.as_str() != FRAME_POOL);
+        Some(CardFacts {
+            name: self.gpu.context().device_name().ok()?,
+            total_bytes,
+            budget_bytes: memory.usable_bytes,
+            held_bytes: models.map(|lease| lease.bytes).sum(),
+        })
     }
 
     async fn check(&self) {

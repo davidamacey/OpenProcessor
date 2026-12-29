@@ -6,13 +6,14 @@
     reason = "the in-process engine's handlers and helpers are test code, outside #[test] functions"
 )]
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
 use frame_engine_loadgen::client::{self, EngineClient, MODEL};
-use frame_engine_loadgen::commands::{self, Command, Common, EngineArgs};
+use frame_engine_loadgen::commands::{self, Command, Common, EngineArgs, ReadyArgs, SignInArgs};
 use frame_engine_loadgen::exchange::{Exchange, Outcome};
 use frame_engine_loadgen::list::PhotoList;
 use frame_engine_loadgen::measure::{Setup, measure};
@@ -27,6 +28,7 @@ use frame_engine_loadgen::proto::{
     ModelStatisticsRequest, ModelStatisticsResponse, ServerLiveRequest, ServerLiveResponse,
     ServerReadyRequest, ServerReadyResponse, StatisticDuration,
 };
+use op_engine_client::QueueClass;
 use op_engine_client::codec::{pack_bytes, unpack_bytes};
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::TcpListenerStream;
@@ -41,6 +43,23 @@ const PLAN: &str =
 struct FakeEngine {
     requests: Mutex<Vec<ModelInferRequest>>,
     infers: AtomicU64,
+    /// Each call with its sign-in entries, in the order the calls came.
+    sign_ins: Mutex<Vec<(&'static str, Entries)>>,
+}
+
+/// `authorization`, `op-client` and `op-queue-class` of one call.
+type Entries = [Option<String>; 3];
+
+impl FakeEngine {
+    fn saw<T>(&self, method: &'static str, request: &Request<T>) {
+        let entries = ["authorization", "op-client", "op-queue-class"].map(|key| {
+            request
+                .metadata()
+                .get(key)
+                .map(|value| value.to_str().unwrap().to_owned())
+        });
+        self.sign_ins.lock().unwrap().push((method, entries));
+    }
 }
 
 fn bytes_output(name: &str, item: &str) -> (InferOutputTensor, Bytes) {
@@ -66,8 +85,9 @@ impl GrpcInferenceService for Shared {
 
     async fn server_ready(
         &self,
-        _: Request<ServerReadyRequest>,
+        r: Request<ServerReadyRequest>,
     ) -> Result<Response<ServerReadyResponse>, Status> {
+        self.0.saw("ServerReady", &r);
         Ok(Response::new(ServerReadyResponse { ready: true }))
     }
 
@@ -75,6 +95,7 @@ impl GrpcInferenceService for Shared {
         &self,
         r: Request<ModelReadyRequest>,
     ) -> Result<Response<ModelReadyResponse>, Status> {
+        self.0.saw("ModelReady", &r);
         Ok(Response::new(ModelReadyResponse {
             ready: r.into_inner().name == MODEL,
         }))
@@ -84,6 +105,7 @@ impl GrpcInferenceService for Shared {
         &self,
         r: Request<ModelInferRequest>,
     ) -> Result<Response<ModelInferResponse>, Status> {
+        self.0.saw("ModelInfer", &r);
         let request = r.into_inner();
         self.0.infers.fetch_add(1, Ordering::Relaxed);
         let image = unpack_bytes(&request.raw_input_contents[0]).unwrap()[0].to_vec();
@@ -133,8 +155,9 @@ impl GrpcInferenceService for Shared {
 
     async fn model_statistics(
         &self,
-        _: Request<ModelStatisticsRequest>,
+        r: Request<ModelStatisticsRequest>,
     ) -> Result<Response<ModelStatisticsResponse>, Status> {
+        self.0.saw("ModelStatistics", &r);
         // 4 items per execution, 2 ms of queue per item
         let n = self.0.infers.load(Ordering::Relaxed);
         let step = |count: u64, ns: u64| Some(StatisticDuration { count, ns });
@@ -183,7 +206,7 @@ fn photos() -> Vec<Bytes> {
 }
 
 async fn client_for(address: &str, photos: &[Bytes]) -> EngineClient {
-    let clients = client::connect(address, 2, Duration::from_secs(5))
+    let clients = client::connect(address, 2, Duration::from_secs(5), None)
         .await
         .unwrap();
     EngineClient::new(clients, photos, PLAN, Duration::from_secs(5))
@@ -314,7 +337,7 @@ async fn each_kind_of_answer_has_its_own_failure_key() {
 #[tokio::test]
 async fn readiness_is_server_and_the_named_model() {
     let address = serve(Arc::new(FakeEngine::default())).await;
-    let mut clients = client::connect(&address, 1, Duration::from_secs(5))
+    let mut clients = client::connect(&address, 1, Duration::from_secs(5), None)
         .await
         .unwrap();
     let five = Duration::from_secs(5);
@@ -347,7 +370,7 @@ async fn a_whole_row_is_measured_through_the_client_and_the_statistics() {
     std::fs::write(dir.join("list.txt"), files.join("\n")).unwrap();
     let list = PhotoList::load(&dir.join("list.txt")).unwrap();
     let c = Arc::new(client_for(&address, &list.photos).await);
-    let mut stats = client::connect(&address, 1, Duration::from_secs(5))
+    let mut stats = client::connect(&address, 1, Duration::from_secs(5), None)
         .await
         .unwrap();
     let setup = Setup {
@@ -394,10 +417,9 @@ async fn a_whole_row_is_measured_through_the_client_and_the_statistics() {
     assert!((det.queue_ms_per_request - 2.0).abs() < 1e-6);
 }
 
-#[tokio::test]
-async fn the_engine_command_writes_its_row_and_its_answers_file() {
-    let address = serve(Arc::new(FakeEngine::default())).await;
-    let dir = std::env::temp_dir().join(format!("op-fe-loadgen-answers-{}", std::process::id()));
+/// A scratch folder with two photos, their list and a plan, for a run of the `engine` command.
+fn run_folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("op-fe-loadgen-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let files: Vec<_> = ["ok-photo", "second-ok"]
         .iter()
@@ -409,8 +431,20 @@ async fn the_engine_command_writes_its_row_and_its_answers_file() {
         .collect();
     std::fs::write(dir.join("list.txt"), files.join("\n")).unwrap();
     std::fs::write(dir.join("plan.json"), PLAN).unwrap();
-    std::fs::write(dir.join("answers.jsonl"), "a line of an earlier run\n").unwrap();
-    let args = EngineArgs {
+    dir
+}
+
+fn sign_in(secret_file: Option<PathBuf>) -> SignInArgs {
+    SignInArgs {
+        secret_file,
+        client: "bench-bulk".into(),
+        queue_class: QueueClass::Backfill,
+    }
+}
+
+/// A short run over [`run_folder`] with its row and answers files, and no statistics.
+fn short_run(dir: &Path, address: String, sign_in: SignInArgs) -> EngineArgs {
+    EngineArgs {
         common: Common {
             list: dir.join("list.txt"),
             plan_file: dir.join("plan.json"),
@@ -429,12 +463,21 @@ async fn the_engine_command_writes_its_row_and_its_answers_file() {
             // checked here is what was written
             allow_failures: true,
         },
+        sign_in,
         url: address,
         channels: 1,
         timeout_s: 5.0,
         keys_root: None,
         derived_dir: None,
-    };
+    }
+}
+
+#[tokio::test]
+async fn the_engine_command_writes_its_row_and_its_answers_file() {
+    let address = serve(Arc::new(FakeEngine::default())).await;
+    let dir = run_folder("answers");
+    std::fs::write(dir.join("answers.jsonl"), "a line of an earlier run\n").unwrap();
+    let args = short_run(&dir, address, sign_in(None));
     let _ = commands::run(Command::Engine(Box::new(args)), Vec::new())
         .await
         .unwrap();
@@ -456,4 +499,87 @@ async fn the_engine_command_writes_its_row_and_its_answers_file() {
         serde_json::Value::Null,
         "each line carries its digests"
     );
+}
+
+const SECRET: &str = "5ec2e7-0123456789abcdef0123456789abcdef";
+
+fn entries_of(engine: &FakeEngine) -> Vec<(&'static str, Entries)> {
+    engine.sign_ins.lock().unwrap().clone()
+}
+
+fn signed() -> Entries {
+    [
+        Some(format!("Bearer {SECRET}")),
+        Some("bench-bulk".into()),
+        Some("backfill".into()),
+    ]
+}
+
+#[tokio::test]
+async fn the_engine_command_signs_each_call_to_the_engine_and_none_to_the_model_server() {
+    let (engine, models) = (
+        Arc::new(FakeEngine::default()),
+        Arc::new(FakeEngine::default()),
+    );
+    let (address, model_server) = (serve(engine.clone()).await, serve(models.clone()).await);
+    let dir = run_folder("signed");
+    let secret_file = dir.join("secret");
+    std::fs::write(&secret_file, format!("{SECRET}\n")).unwrap();
+    let mut args = short_run(&dir, address, sign_in(Some(secret_file.clone())));
+    args.common.stats_url = Some(model_server);
+    args.common.no_stats = false;
+    let shown = format!("{args:?}");
+    let argv = vec!["--secret-file".into(), secret_file.display().to_string()];
+    let _ = commands::run(Command::Engine(Box::new(args)), argv)
+        .await
+        .unwrap();
+    let row = std::fs::read_to_string(dir.join("rows.jsonl")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(row.contains("--secret-file"), "{row}");
+    for text in [&row, &shown] {
+        assert!(!text.contains(SECRET), "{text}");
+    }
+    let calls = entries_of(&engine);
+    assert!(calls.iter().any(|(method, _)| *method == "ModelInfer"));
+    assert!(calls.iter().all(|(_, entries)| *entries == signed()));
+    let statistics = entries_of(&models);
+    assert!(!statistics.is_empty());
+    assert!(
+        statistics
+            .iter()
+            .all(|(_, entries)| *entries == [None, None, None])
+    );
+}
+
+#[tokio::test]
+async fn the_ready_command_signs_in_and_a_run_with_an_unreadable_secret_calls_nothing() {
+    let engine = Arc::new(FakeEngine::default());
+    let address = serve(engine.clone()).await;
+    let dir = run_folder("ready");
+    let secret_file = dir.join("secret");
+    std::fs::write(&secret_file, SECRET).unwrap();
+    let ready = ReadyArgs {
+        url: address.clone(),
+        model: MODEL.into(),
+        timeout_s: 5.0,
+        sign_in: sign_in(Some(secret_file)),
+    };
+    let _ = commands::run(Command::Ready(ready), Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        entries_of(&engine),
+        [("ServerReady", signed()), ("ModelReady", signed())]
+    );
+    let missing = dir.join("absent");
+    let args = short_run(&dir, address, sign_in(Some(missing.clone())));
+    let refusal = commands::run(Command::Engine(Box::new(args)), Vec::new())
+        .await
+        .unwrap_err();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(
+        refusal.contains(&missing.display().to_string()),
+        "{refusal}"
+    );
+    assert_eq!(entries_of(&engine).len(), 2);
 }

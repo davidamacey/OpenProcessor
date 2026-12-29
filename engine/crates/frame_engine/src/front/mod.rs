@@ -2,7 +2,9 @@
 //!
 //! It answers the five calls the API's KServe v2 client makes: `ModelInfer` (unary, one image) and
 //! `ServerLive`, `ServerReady`, `ModelReady` and `ModelMetadata` for the model `frame_engine`;
-//! every other call is `UNIMPLEMENTED` (`build.rs` leaves the rest out of the router).
+//! every other call is `UNIMPLEMENTED` (`build.rs` leaves the rest out of the router). Beside it the
+//! same ports serve the task layer of the shared engine, `op.vision.v1beta1` ([`vision`]), over the same
+//! pipeline and cap.
 //!
 //! The statuses and the order of the checks are the Python front's, which the API's retry policy
 //! (`src/clients/frame_engine.py`) is written against: an unknown model is `NOT_FOUND`; a
@@ -17,14 +19,18 @@
 //! A message above `OP_FRAME_ENGINE_MAX_MESSAGE_MIB` is `OUT_OF_RANGE` in tonic
 //! (`tonic::codec::decode`); a response layer turns that one status into `RESOURCE_EXHAUSTED`, as
 //! gRPC C-core answers (the API retries it). Channel settings are plan 17 section 2.4: HTTP/2
-//! windows of 1 MiB per stream and 2 MiB per connection for a 10 MB body, and no server
-//! keepalive and no ping policy: h2 answers every ping (so the API's idle pings every 30 s never
-//! draw a GOAWAY).
+//! windows of 1 MiB per stream and 2 MiB per connection for a 10 MB body, and no ping policy: h2
+//! answers every ping (so the API's idle pings every 30 s never draw a GOAWAY). The server pings a
+//! silent connection too ([`Keepalive`]), so a caller that died does not hold its calls for ever.
+//!
+//! Every call comes through the [`door`]: who calls, in which class, and how many calls the client has.
 
+pub mod door;
 mod repository;
 mod response;
-mod serve;
+pub(crate) mod serve;
 mod tensor;
+pub mod vision;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -32,7 +38,10 @@ use std::time::Instant;
 use tonic::{Request, Response, Status};
 
 use self::response::{build_response, failure_status};
-pub use self::serve::{ServeConfig, serve};
+pub use self::serve::{Keepalive, Ports, PublishedListener, ServeConfig, serve};
+use self::vision::clips::Desk;
+use self::vision::masks::MaskDesk;
+use self::vision::{Vision, VisionFront};
 use crate::admission::{InFlightCap, RequestClock};
 use crate::metrics::Metrics;
 use crate::pipeline::{ImageInput, Photo, Pipeline, RequestState};
@@ -54,7 +63,8 @@ use crate::wire::request::parse_request;
 /// What the front reads from the settings.
 #[derive(Debug, Clone, Copy)]
 pub struct FrontConfig {
-    /// Photos admitted at once, `OP_FRAME_ENGINE_MAX_IN_FLIGHT`; more are answered `RESOURCE_EXHAUSTED`.
+    /// Photos admitted at once, `OP_FRAME_ENGINE_MAX_IN_FLIGHT` (and a few more of a person's,
+    /// [`crate::admission::PERSONS_ROOM`]); more are answered `RESOURCE_EXHAUSTED`.
     pub max_in_flight: u32,
     /// Seconds from arrival that a request may take, `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS`.
     pub request_deadline_seconds: f64,
@@ -79,6 +89,12 @@ impl<P: Pipeline> State<P> {
 /// The service; hand it to [`serve`].
 pub struct Front<P> {
     state: Arc<State<P>>,
+    /// The task layer served beside the engine protocol; none answers its methods `UNIMPLEMENTED`.
+    vision: Option<Arc<Vision>>,
+    /// What takes the clips of the task layer; `None` where they are off.
+    desk: Option<Arc<Desk>>,
+    /// What makes the masks of the task layer; `None` where there is no segmenter.
+    masks: Option<Arc<MaskDesk>>,
 }
 
 /// A handle on a running front: drain it, ask whether it is idle.
@@ -115,6 +131,38 @@ impl<P: Pipeline> Front<P> {
         Self::build(pipeline, metrics, config, Some(repository))
     }
 
+    /// The front that also serves `op.vision.v1beta1` as `vision` says, over the same pipeline and cap.
+    #[must_use]
+    pub fn with_vision(mut self, vision: Arc<Vision>) -> Self {
+        self.vision = Some(vision);
+        self
+    }
+
+    /// The front whose task layer takes clips at `desk`.
+    #[must_use]
+    pub fn with_clips(mut self, desk: Option<Arc<Desk>>) -> Self {
+        self.desk = desk;
+        self
+    }
+
+    /// The front whose task layer makes masks at `masks`.
+    #[must_use]
+    pub fn with_masks(mut self, masks: Option<Arc<MaskDesk>>) -> Self {
+        self.masks = masks;
+        self
+    }
+
+    /// The task layer's service, where this front has one.
+    fn vision(&self) -> Option<VisionFront<P>> {
+        let vision = self.vision.as_ref()?;
+        Some(VisionFront::new(
+            Arc::clone(&self.state),
+            Arc::clone(vision),
+            self.desk.clone(),
+            self.masks.clone(),
+        ))
+    }
+
     fn build(
         pipeline: Arc<P>,
         metrics: Arc<Metrics>,
@@ -137,6 +185,9 @@ impl<P: Pipeline> Front<P> {
         (
             Self {
                 state: Arc::clone(&state),
+                vision: None,
+                desk: None,
+                masks: None,
             },
             FrontHandle { state },
         )
@@ -314,11 +365,12 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
         request: Request<ModelInferRequest>,
     ) -> Result<Response<ModelInferResponse>, Status> {
         let arrived = Instant::now();
+        let turn = door::turn_of(door::caller(request.extensions())?);
         let request = request.into_inner();
         let state = &self.state;
         if let Some(model) = self.tensor_table(&request.model_name).await? {
             return self
-                .infer_tensor(&model, request, arrived)
+                .infer_tensor(&model, request, arrived, turn)
                 .await
                 .map(Response::new);
         }
@@ -342,15 +394,15 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
         if !state.ready() {
             return Err(Status::unavailable("frame engine not ready"));
         }
-        let permit = state.cap.try_admit().map_err(|in_flight| {
+        let permit = state.cap.try_admit(turn.class).map_err(|in_flight| {
             state.metrics.count_overload("in_flight");
             Status::resource_exhausted(format!(
                 "overload: {in_flight} requests in flight (cap {})",
-                state.cap.cap()
+                state.cap.limit(turn.class)
             ))
         })?;
         let clock = RequestClock::start(arrived, state.request_deadline_seconds);
-        let shared = Arc::new(RequestState::new(clock));
+        let shared = Arc::new(RequestState::new(clock).with_turn(turn));
         let mut guard = CancelUnlessDone {
             request: Arc::clone(&shared),
             done: false,

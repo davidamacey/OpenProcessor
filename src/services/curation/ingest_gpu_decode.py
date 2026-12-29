@@ -44,6 +44,7 @@ from src.clients.pe_encoder import (
     PE_SIZE,
     _l2_normalize,
 )
+from src.config.engine_client import queue_class_scope
 from src.config.faces import FRAME_ENGINE_FACE_MODELS
 from src.config.ingest_profiles import model_class_name
 from src.config.project_context import current_project_key
@@ -790,25 +791,26 @@ async def run_engine_stage(
         specs = await _stage_specs(service.recipe)
     except UpstreamError as exc:  # the model is not served now: a later try can find it
         return EngineFailure(CALL_FAILED, str(exc))
-    called = await call_engine_decoded(
-        service.frame_engine,
-        photo,
-        ingest_engine_plan(
-            service, library=library, pose=specs.pose, obb=specs.obb, classify=specs.classify
-        ),
-        caller='ingest',
-        derived=ingest_derived_spec(
-            image_id,
-            previews=service.recipe.stage('previews'),
-            crops=cuts_crops(service.recipe),
-        ),
-        tolerate=LIBRARY_BRANCHES
-        if library
-        else WORKSPACE_FACE_BRANCHES
-        if service.recipe.runs_face_traits()
-        else frozenset(),
-        deadline_s=deadline_s,
-    )
+    with queue_class_scope('bulk'):  # an ingest call, in the API too
+        called = await call_engine_decoded(
+            service.frame_engine,
+            photo,
+            ingest_engine_plan(
+                service, library=library, pose=specs.pose, obb=specs.obb, classify=specs.classify
+            ),
+            caller='ingest',
+            derived=ingest_derived_spec(
+                image_id,
+                previews=service.recipe.stage('previews'),
+                crops=cuts_crops(service.recipe),
+            ),
+            tolerate=LIBRARY_BRANCHES
+            if library
+            else WORKSPACE_FACE_BRANCHES
+            if service.recipe.runs_face_traits()
+            else frozenset(),
+            deadline_s=deadline_s,
+        )
     answer = called.outcome
     if isinstance(answer, EngineFailure):
         return answer

@@ -225,6 +225,10 @@ load_cli_network_lib() {
     source "${SCRIPT_DIR}/lib/cli_network.sh"
 }
 
+load_cli_engine_clients_lib() {
+    source "${SCRIPT_DIR}/lib/cli_engine_clients.sh"
+}
+
 load_cli_quarantine_lib() {
     source "${SCRIPT_DIR}/lib/cli_quarantine.sh"
 }
@@ -462,6 +466,17 @@ main() {
         *) refuse_retired_env "$PROJECT_DIR/.env" ;;
     esac
 
+    # The engine tier has nothing of the product: its own start, status and health; the product's commands are refused.
+    if engine_tier_installed "$PROJECT_DIR"; then
+        engine_tier_gate "$command" "$@" || exit 1
+        case "$command" in
+            start | status | health)
+                "engine_tier_${command}"
+                return
+                ;;
+        esac
+    fi
+
     # An upgrade run with --no-start left the settings that moved out of .env in a file, and only `start` imports
     # them. A command that brings the app up first would start it on defaults (password sign-in back on for an
     # install that had turned it off), so it waits.
@@ -537,6 +552,10 @@ main() {
         network)
             load_cli_network_lib
             cmd_network "$@"
+            ;;
+        engine-clients)
+            load_cli_engine_clients_lib
+            cmd_engine_clients "$@"
             ;;
         transcribe)
             load_cli_transcribe_lib

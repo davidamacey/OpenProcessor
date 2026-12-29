@@ -51,6 +51,9 @@ repo_root() {
     dirname "$(cd "$common" && pwd)"
 }
 
+# The Python of the bed's own modules: the main checkout's venv, or $PY.
+bench_python() { printf '%s' "${PY:-$(repo_root)/.venv/bin/python}"; }
+
 show() {
     printf 'RUN:'
     printf ' %q' "$@"
@@ -264,7 +267,7 @@ cmd_overlay() {
     wt=$(worktree_of "$stack")
     out=$(overlay_of "$stack")
     datasets=${BENCH_DATASETS_DIR:-$(repo_root)/artifacts_local/datasets}
-    py="$(repo_root)/.venv/bin/python"
+    py=$(bench_python)
     root=$(cd "$HERE/../../.." && pwd)
     ((DRY_RUN)) || [[ -d "$wt" ]] || die "no worktree $wt: run '$SCRIPT worktree $stack' first"
     ((DRY_RUN)) || [[ -d "$datasets" ]] || die "no datasets folder $datasets"
@@ -333,7 +336,7 @@ B_IMAGES=(
 # digests: the digest of each repository's 0.7.0 index, from the registry, written into config.env.
 cmd_digests() {
     local entry var repo py root
-    py="$(repo_root)/.venv/bin/python"
+    py=$(bench_python)
     root=$(cd "$HERE/../../.." && pwd)
     for entry in "${B_IMAGES[@]}"; do
         var="BENCH_DIGEST_B_${entry%% *}"
@@ -351,7 +354,7 @@ cmd_digests() {
 # models_py ARGS...: scripts/research/bench3/models.py in a clean environment.
 models_py() {
     local py root
-    py="$(repo_root)/.venv/bin/python"
+    py=$(bench_python)
     root=$(cd "$HERE/../../.." && pwd)
     run env -i PATH="$PATH" HOME="$HOME" PYTHONPATH="$root" "$py" -m scripts.research.bench3.models "$@"
 }
@@ -359,7 +362,7 @@ models_py() {
 # models_py_read ARGS...: the same module for a read-only answer (it runs in a dry run too).
 models_py_read() {
     local py root
-    py="$(repo_root)/.venv/bin/python"
+    py=$(bench_python)
     root=$(cd "$HERE/../../.." && pwd)
     env -i PATH="$PATH" HOME="$HOME" PYTHONPATH="$root" "$py" -m scripts.research.bench3.models "$@"
 }
@@ -370,14 +373,15 @@ manifest_of() { printf '%s/.claude/tmp/models_manifest.json' "$(worktree_of "$1"
 # convert_c WT: stack C's converters on the pinned ONNX, in its export image (compose service model-export, which mounts
 # ./models and ./cache/pytorch_models), as the invoking user so the files are ours; then the verified pairs are placed.
 convert_c() {
-    local wt=$1 family model asset url line
+    local wt=$1 family model asset url line lines
+    lines=$(models_py_read convert-lines) || die "could not read the conversions of the pinned set (scripts.research.bench3.models convert-lines)"
     while read -r line; do
         read -r family model asset url <<< "$line"
         COMPOSE_TIMEOUT_S="$BUILD_TIMEOUT_S" dc c run --rm --no-deps --user "$(id -u):$(id -g)" \
             --workdir /app/export --env PYTHONPATH=/app model-export \
             python -m "weights.$family" convert "/app/pytorch_models/bench_onnx/$asset.onnx" \
             --out "/app/models/.bench-convert/$model/1" --name "$model" --source-url "$url"
-    done < <(models_py_read convert-lines)
+    done <<< "$lines"
     models_py place --worktree "$wt"
 }
 

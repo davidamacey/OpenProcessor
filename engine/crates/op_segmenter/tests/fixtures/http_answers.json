@@ -1,0 +1,74 @@
+{
+  "health": {
+    "body": "{\"status\":\"healthy\",\"reason\":null,\"model\":\"sam3\",\"device\":\"cuda:0\",\"loaded\":true,\"instances\":1,\"max_candidates\":128,\"default_min_score\":0.5}",
+    "content_type": "application/json",
+    "retry_after": null,
+    "status": 200
+  },
+  "health loading": {
+    "body": "{\"status\":\"loading\",\"reason\":null,\"model\":\"sam3\",\"device\":\"cuda:0\",\"loaded\":false,\"instances\":0,\"max_candidates\":128,\"default_min_score\":0.5}",
+    "content_type": "application/json",
+    "retry_after": null,
+    "status": 200
+  },
+  "health not ready": {
+    "body": "{\"status\":\"not_ready\",\"reason\":\"no weights in /models/sam3\",\"model\":\"sam3\",\"device\":\"cuda:0\",\"loaded\":false,\"instances\":0,\"max_candidates\":128,\"default_min_score\":0.5}",
+    "content_type": "application/json",
+    "retry_after": null,
+    "status": 200
+  },
+  "loading": {
+    "body": "{\"detail\":\"model still loading\"}",
+    "content_type": "application/json",
+    "retry_after": null,
+    "status": 503
+  },
+  "model failed": {
+    "body": "{\"detail\":\"segmentation failed: token \\\"zebracorn</w>\\\" not in vocab\"}",
+    "content_type": "application/json",
+    "retry_after": null,
+    "status": 500
+  },
+  "not an image": {
+    "body": "{\"detail\":\"The image format could not be determined\"}",
+    "content_type": "application/json",
+    "retry_after": null,
+    "status": 400
+  },
+  "not the request": {
+    "body": "{\"detail\":\"invalid body: invalid type: integer `1`, expected a string at line 1 column 2\"}",
+    "content_type": "application/json",
+    "retry_after": null,
+    "status": 422
+  },
+  "number out of range": {
+    "body": "{\"detail\":\"max_candidates must be 1 to 128\"}",
+    "content_type": "application/json",
+    "retry_after": null,
+    "status": 422
+  },
+  "one prompt": {
+    "body": "{\"candidates\":[{\"bbox_norm\":[0.1,0.2,0.5,0.6],\"score\":0.9,\"mask_iou\":0.9,\"mask_polygon\":[[0.1,0.2],[0.5,0.2],[0.5,0.6]]}],\"elapsed_ms\":0,\"crop_size\":[8,6],\"prompt\":\"a car\"}",
+    "content_type": "application/json",
+    "retry_after": null,
+    "status": 200
+  },
+  "queue full": {
+    "body": "{\"detail\":\"the segmentation queue is full\"}",
+    "content_type": "application/json",
+    "retry_after": "1",
+    "status": 503
+  },
+  "several prompts": {
+    "body": "{\"results\":[{\"prompt\":\"zebracorn\",\"candidates\":[],\"error\":\"segmentation failed: token \\\"zebracorn</w>\\\" not in vocab\"},{\"prompt\":\"\",\"candidates\":[],\"error\":\"text_prompt is empty\"},{\"prompt\":\"a car\",\"candidates\":[{\"bbox_norm\":[0.1,0.2,0.5,0.6],\"score\":0.75,\"mask_iou\":0.9,\"mask_polygon\":[[0.1,0.2],[0.5,0.2],[0.5,0.6]]},{\"bbox_norm\":[0.1,0.2,0.5,0.6],\"score\":0.625,\"mask_iou\":0.9,\"mask_polygon\":null}],\"error\":null}],\"crop_size\":[8,6],\"elapsed_ms\":0}",
+    "content_type": "application/json",
+    "retry_after": null,
+    "status": 200
+  },
+  "timed out": {
+    "body": "{\"detail\":\"segmentation timed out\"}",
+    "content_type": "application/json",
+    "retry_after": null,
+    "status": 504
+  }
+}

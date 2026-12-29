@@ -189,6 +189,16 @@ impl ModelMetrics {
             .insert(model.to_owned(), labels);
     }
 
+    /// The executor of a loaded model, `rust` or `tensorrt`; `None` for one that is not loaded.
+    pub(crate) fn executor_of(&self, model: &str) -> Option<String> {
+        self.executors
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .shown
+            .get(model)
+            .map(|labels| labels.executor.clone())
+    }
+
     /// `model` answered a call, or finished loading, at `at`.
     pub(crate) fn used(&self, model: &str, at: SystemTime) {
         let ms = at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
@@ -499,7 +509,7 @@ mod tests {
                 .map(|id| BatchItem {
                     item: job_of(id, &[1, 3, 2, 2], 0x1000 * id),
                     rows: 1,
-                    class: Class::Ingest,
+                    class: Class::Bulk,
                     queued: std::time::Duration::ZERO,
                 })
                 .collect(),

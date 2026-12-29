@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +94,8 @@ esac
 """
 # Writes the row the real client writes. The row whose label holds $FAKE_BAD goes wrong as $FAKE_HOW says.
 FAKE_LOADGEN = """#!/bin/bash
+# a binary built before the door has no sign-in flags in its help
+if [[ $* == *--help* ]]; then [[ -z ${FAKE_SIGNS:-} ]] || echo '--secret-file <SECRET_FILE>'; exit 0; fi
 echo "$*" >> "$FAKE_LOG.loadgen"
 out='' label=''
 while [[ $# -gt 0 ]]; do
@@ -147,6 +150,7 @@ def stand_ins(tmp_path: Path) -> dict[str, str]:
         'BENCH_PHOTO_DATA': str(tmp_path),
         'BENCH_VIDEO_DATA': str(tmp_path),
         'BENCH_CGROUP_ROOT': str(tmp_path / 'cgroup'),
+        'BENCH_CLIENT_DIR': str(tmp_path / 'clients'),
     }
 
 
@@ -445,6 +449,8 @@ def test_a_failed_video_row_is_named_and_the_pass_exits_not_zero(
 # The load client around a restart: the probe (label ``probe``) is not answered $FAKE_DOWN times, the bulk row
 # carries $FAKE_BULK_FAILURES, and ``ready`` refuses the model $FAKE_UNREADY.
 FAKE_RESTART_LOADGEN = """#!/bin/bash
+# a binary built before the door has no sign-in flags in its help
+if [[ $* == *--help* ]]; then [[ -z ${FAKE_SIGNS:-} ]] || echo '--secret-file <SECRET_FILE>'; exit 0; fi
 echo "$*" >> "$FAKE_LOG.loadgen"
 if [[ $1 == ready ]]; then
   [[ -z ${FAKE_UNREADY:-} || $* != *"$FAKE_UNREADY"* ]]
@@ -579,3 +585,48 @@ def test_the_restart_test_names_its_card(restart: dict[str, str], tmp_path: Path
     assert done.returncode == 1
     assert '--gpu' in done.stderr
     assert not Path(f'{restart["FAKE_LOG"]}.docker').exists()
+
+
+def test_the_bench_engine_has_a_door_and_its_operator_clients(
+    stand_ins: dict[str, str], tmp_path: Path
+) -> None:
+    ran = script(stand_ins, 'engine_up.sh')
+    assert ran.returncode == 0, ran.stderr
+    command = Path(f'{stand_ins["FAKE_LOG"]}.docker').read_text()
+    assert 'OP_FRAME_ENGINE_CLIENTS_FILE=/run/bench-clients/clients.toml' in command
+
+    folder = tmp_path / 'clients'
+    assert folder.stat().st_mode & 0o777 == 0o700
+    clients = tomllib.loads((folder / 'clients.toml').read_text())['client']
+    assert [c['name'] for c in clients] == ['bench-bulk', 'bench-person', 'bench-app']
+    assert (folder / 'clients.toml').stat().st_mode & 0o777 == 0o600
+    for client in clients:
+        assert client['operator'], 'the load client calls ModelInfer'
+        secret = folder / client['name']
+        assert len(secret.read_bytes()) >= 32
+        assert secret.stat().st_mode & 0o777 == 0o600, 'the engine refuses a secret others can read'
+        for source, target in ((secret, client['secret_file']), (folder / 'clients.toml', None)):
+            assert f'{source}:{target or "/run/bench-clients/clients.toml"}:ro' in command
+
+    first = (folder / 'bench-bulk').read_text()
+    assert script(stand_ins, 'engine_up.sh').returncode == 0
+    assert (folder / 'bench-bulk').read_text() == first, 'a second engine shares the secret'
+
+
+@pytest.mark.parametrize('signs', [True, False])
+def test_the_rows_sign_when_the_load_client_can(
+    stand_ins: dict[str, str], tmp_path: Path, signs: bool
+) -> None:
+    env = {**stand_ins, 'FAKE_SIGNS': '1' if signs else ''}
+    assert script(env, 'engine_up.sh').returncode == 0
+    ran = script(
+        env, 'photo_rows.sh', '--tag', 't', '--loadgen', str(tmp_path / 'bin/op-fe-loadgen'),
+        '--results', str(tmp_path / 'results'), '--short',
+    )  # fmt: skip
+    assert ran.returncode == 0, ran.stderr
+    for call in calls(env, 'loadgen'):
+        assert ('--secret-file' in call) is signs
+        if signs:
+            assert option(call, '--client') == 'bench-bulk'
+            assert option(call, '--secret-file') == str(tmp_path / 'clients' / 'bench-bulk')
+            assert option(call, '--queue-class') == 'bulk'

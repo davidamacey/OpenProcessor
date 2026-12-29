@@ -178,7 +178,11 @@ class ErasureResult:
     n_tracks: int = 0
     n_track_points: int = 0
     transcripts_left: int = 0
-    """The OpenTranscribe files of erased videos that are still to be deleted there (the job ends with errors)."""
+    """The OpenTranscribe files of erased videos that are still there."""
+    transcripts_accepted: int = 0
+    """Those of them whose erasure OpenTranscribe has queued; any other ends the job with errors."""
+    transcripts_refused: str | None = None
+    """The code of a deletion OpenTranscribe refused (``video_words.LINK_CODE_WORDS``)."""
 
 
 async def project_of(project_id: uuid.UUID) -> ProjectRow:
@@ -501,6 +505,7 @@ async def erase_photos(
     project = await project_of(project_id)
     keys = list(subject.keys) if isinstance(subject, PhotoKeys) else None
     row = await open_row(job_id, project_id, 'photo', photo_keys=keys, reach_copies=reach_copies)
+    asked = transcripts.Removal(row)
     if row.state == repo.RUNNING:
         if reach_copies:
             await copies.finish_pending(job_id, project_id, erase_copy_chunk)
@@ -517,11 +522,17 @@ async def erase_photos(
             if progress is not None:
                 total = None if keys is None else len(keys)
                 await progress(row.counts.get('photos', 0), total, 'photos')
-        await files.remove_pending(project, row, with_transcripts=True)
+        asked = await files.remove_transcript_files(
+            project, await files.remove_pending(project, row)
+        )
         await finish(job_id, 'photos')
         await sweep_renders(project_id, job_id)
         await share_zip.delete_files(project.id, project.lock_key)
-    result = await result_of(job_id)
+    result = dataclasses.replace(
+        await result_of(job_id),
+        transcripts_accepted=asked.accepted,
+        transcripts_refused=asked.refused,
+    )
     if result.n_videos:
         await media.start_cache_reap(job_id)
     return result
@@ -818,12 +829,17 @@ def job_result(result: ErasureResult) -> dict[str, Any]:
 
 
 def photo_answer(result: ErasureResult) -> dict[str, Any]:
-    """The job's result; with OpenTranscribe files still to delete it also says how many and why (the local
-    erasure is complete: the sweep deletes the files when OpenTranscribe answers)."""
+    """The job's result; while OpenTranscribe still holds files of the erased videos it also says how many and why
+    (the local erasure is complete: the sweep asks until they are gone)."""
     body = job_result(result)
     if result.transcripts_left:
         body['transcripts_left'] = result.transcripts_left
-        body['words'] = video_words.transcripts_left_words(result.transcripts_left)
+        body['transcripts_accepted'] = result.transcripts_accepted
+        body['words'] = video_words.transcripts_left_words(
+            result.transcripts_left,
+            accepted=result.transcripts_accepted,
+            refused=result.transcripts_refused,
+        )
     return body
 
 
@@ -925,6 +941,7 @@ async def _person_key(job_id: uuid.UUID, project_id: uuid.UUID, person_entity_id
 
 async def run_job(ctx: JobContext) -> dict[str, Any] | JobResult:
     """The task of job kind ``library_erasure``: :func:`run`, ending with errors (``completed_with_errors``)
-    when OpenTranscribe files of erased videos are still to be deleted."""
+    when OpenTranscribe has not accepted the erasure of every transcript file."""
     body = await run(ctx)
-    return JobResult(body, with_errors=True) if body.get('transcripts_left') else body
+    not_accepted = body.get('transcripts_left', 0) > body.get('transcripts_accepted', 0)
+    return JobResult(body, with_errors=True) if not_accepted else body

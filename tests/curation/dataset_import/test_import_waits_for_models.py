@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from src.clients.engine_control import EngineControlError
 from src.core.exceptions import EngineUnavailableError
 from src.services.curation.dataset_import import runner
 from src.services.curation.dataset_import.report import ImportReport
@@ -131,3 +132,22 @@ async def test_a_chunk_with_a_real_error_still_fails_as_a_chunk(
     outcome = await runner.run_import_job(Job(), _ctx(8), _entries(8))
     assert outcome.failed_chunks == [0, 1]
     assert calls == 2
+
+
+@pytest.mark.asyncio
+async def test_a_refused_sign_in_ends_the_import_at_once_and_fails_no_chunk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    async def import_chunk(*_a: Any, **_: Any) -> ImportReport:
+        nonlocal calls
+        calls += 1
+        raise EngineControlError('engine load pe: refused', status='StatusCode.UNAUTHENTICATED')
+
+    monkeypatch.setattr(runner, 'import_chunk', import_chunk)
+    _models(monkeypatch, model_wait.ModelsState(7))
+    outcome = await runner.run_import_job(Job(), _ctx(8), _entries(8))
+    assert calls == 1
+    assert outcome.error_code == 'engine_credentials_refused'
+    assert outcome.failed_chunks == []

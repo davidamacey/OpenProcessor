@@ -44,7 +44,9 @@ def _long_budget(item: pytest.Item) -> bool:
 
 
 @pytest.hookimpl(trylast=True)
-def pytest_collection_modifyitems(items: Sequence[pytest.Item]) -> None:
+def pytest_collection_modifyitems(config: pytest.Config, items: Sequence[pytest.Item]) -> None:
+    # a marker beats `--timeout`: a run that asks for more (the round) gets it for the marked tiers too
+    budget = max(LONG_BUDGET_S, config.getoption('timeout') or 0)
     for item in items:
         if item.get_closest_marker('timeout') is None and _long_budget(item):
-            item.add_marker(pytest.mark.timeout(LONG_BUDGET_S))
+            item.add_marker(pytest.mark.timeout(budget))

@@ -1,0 +1,19 @@
+# The speed a release has to keep: our own absolute times, one row per cell, card and executor, read by
+# scripts/bench/speed_bar_judge.py at the end of the speed tiers. Below 90 % of its row a cell is red; a cell with
+# no row is not green. A row is measured on a quiet host and says when and on which commit; no row is estimated.
+# Rows of two executors for one cell and card would set a TensorRT figure beside one of our own kernels in a tracked
+# file: the owner says which executor's rows are written before any is.
+#
+# [[image]]
+# preset = "full"             # op_cmp.py --preset
+# card = "..."                # the name nvidia-smi gives the card
+# executor = "rust"           # OP_FRAME_ENGINE_EXECUTOR of the arm
+# photos_per_s = 0.0          # median over the runs, full pass
+# measured = "date, commit"
+#
+# [[video]]
+# streams = 16                # video_hold.py --slots
+# card = "..."
+# executor = "rust"
+# video_hours_per_hour = 0.0
+# measured = "date, commit"

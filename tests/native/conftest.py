@@ -26,12 +26,14 @@ def binary() -> Path:
 @pytest_asyncio.fixture
 async def start(binary: Path, tmp_path: Path) -> AsyncIterator[StartEngine]:
     """``await start(max_in_flight=1, ...)``: an engine on free ports, stopped (by the exact
-    process it started) when the test ends."""
+    process it started) when the test ends. ``args`` are more arguments of the binary."""
     started: list[RustEngine] = []
 
-    async def make(extra_env: dict[str, str] | None = None, **settings: Any) -> RustEngine:
+    async def make(
+        extra_env: dict[str, str] | None = None, args: tuple[str, ...] = (), **settings: Any
+    ) -> RustEngine:
         config = Settings(**settings)
-        engine = RustEngine(binary, tmp_path, config, extra_env)
+        engine = RustEngine(binary, tmp_path, config, extra_env, args)
         started.append(engine)
         await engine.wait_started()
         return engine

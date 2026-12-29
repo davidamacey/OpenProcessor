@@ -40,6 +40,7 @@ pub use input_arena::{InputArena, InputSlot};
 pub use kernels::{ArchImages, Kernel, KernelArg, KernelError, Kernels, LaunchConfig, Module};
 pub use model_calls::{
     CallError, CallSuppression, CallTurn, InferCall, InputTensor, ModelCalls, OutputTensor,
+    TurnClass,
 };
 pub use nvjpeg::{
     Backend, Chroma, DecodeError, Decoded, DeviceFrame, EncodeError, Encoder, Encoders, Lane, Lanes,

@@ -1,0 +1,27 @@
+[package]
+name = "mask_outline"
+description = "The two wire forms of a binary mask: the simplified outline of its largest contour, and COCO run lengths at a display size, written from a coarse grid in fixed memory."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# `GrayImage` only, the input of `imageproc`'s contour finder.
+image = { workspace = true }
+# `contours::find_contours` and `geometry::{arc_length, approximate_polygon_dp, contour_area}`; the
+# default features (rayon, text, fft) are not needed (https://docs.rs/imageproc/0.27.0).
+imageproc = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+# Seeded random grids for the run writer's reference tests.
+fastrand = { workspace = true }
+# The pycocotools vectors (tests/fixtures/vision/mask_runs.json).
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

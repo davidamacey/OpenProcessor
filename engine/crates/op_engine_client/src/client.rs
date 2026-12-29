@@ -35,6 +35,7 @@ use crate::proto::model_infer_request::InferInputTensor;
 use crate::proto::{ModelInferRequest, ModelInferResponse};
 use crate::retry::{self, Class, Verdict, classify};
 use crate::settings::EngineSettings;
+use crate::sign_in::SignIn;
 
 /// The model name and protocol of the engine.
 pub const MODEL: &str = "frame_engine";
@@ -139,8 +140,9 @@ impl EngineClient {
         observer: Option<Arc<dyn CallObserver>>,
     ) -> Result<Self, ConfigError> {
         settings.check()?;
+        let sign_in = SignIn::from(settings.credentials.clone());
         let channels = (0..settings.channels)
-            .map(|_| engine_channel(&settings.url))
+            .map(|_| engine_channel(&settings.url, sign_in.clone()))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             channels,

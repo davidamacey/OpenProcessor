@@ -1,0 +1,2 @@
+# Lane round-upgrade: the allow file gained two rows, so the test that lists them was renamed.
+tests/release/test_env_keyset_diff.py::test_the_shipped_allow_file_holds_the_three_harness_and_person_rows	python: tests/release/test_env_keyset_diff.py::test_the_shipped_allow_file_holds_the_harness_and_person_rows

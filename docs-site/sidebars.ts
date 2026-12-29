@@ -61,6 +61,7 @@ const sidebars: SidebarsConfig = {
             'guides/dataset-import',
           ],
         },
+        'guides/use-the-engine-from-another-app',
         {
           type: 'category',
           label: 'Choose a pipeline',
@@ -213,6 +214,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'reference/licenses',
         'reference/performance',
+        'reference/vision-methods',
       ],
     },
   ],

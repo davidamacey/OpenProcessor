@@ -121,7 +121,7 @@ def test_nothing_names_a_triton_server_path() -> None:
 def test_no_compose_file_of_the_product_has_a_triton_service_image_network_or_volume() -> None:
     """The names the stack is made of (a service, an image, a network, a volume, a dependency)."""
     files = compose_files(ROOT)
-    assert len(files) == 10
+    assert len(files) == 12
     found: list[str] = []
     for path in files:
         name = str(path.relative_to(ROOT))

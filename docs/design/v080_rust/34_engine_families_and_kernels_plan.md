@@ -1950,6 +1950,8 @@ Unchanged: the review found it right as written.
   - The engine answers polygons, not bit grids: `seg_boxes` FP32 `[-1, 4]`, `seg_scores` FP32 `[-1]`,
     `seg_classes` INT32 `[-1]`, `seg_polygons` FP32 `[-1, 512]` (x, y pairs normalized to the displayed photo,
     zero padded: the 256 points of the function fit), `seg_polygon_points` INT32 `[-1]`.
+  - **Card `msk-crate` of [plan 39](39_ai_masks_plan.md) creates the crate `mask_outline` and moves the function.** If
+    it is merged, this card only adds the crate to the row of `frame_engine` and skips the move below.
   - The polygon function `mask_polygon` (`engine/crates/op_segment/src/polygon.rs`) moves unchanged into a new
     leaf crate, here called `mask_outline`. `check_layering.py --crates` gets one row for it (no dependencies)
     and its name in the rows of `op_segment` and `frame_engine`. `imageproc` is a new library for the engine:

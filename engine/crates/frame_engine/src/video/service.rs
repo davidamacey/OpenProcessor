@@ -15,7 +15,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use gpu_frame::CallTurn;
 use gpu_video::demux::{PacketSource, StreamInfo};
+use gpu_video::facts::ClipFacts;
 use gpu_video::session::Decoder;
 use gpu_video::{Refusal as VideoRefusal, VideoError};
 use tokio::runtime::Handle;
@@ -25,6 +27,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
 use super::analyser::ActiveVideos;
+use super::clip::{ClipFile, ClipFrames, ClipRun, ClipSource};
 use super::metrics::{RunSink, RunTotals, StageClock, StageName, outcome_label};
 use super::proto::video_engine_server::{VideoEngine, VideoEngineServer};
 use super::proto::{
@@ -38,6 +41,8 @@ use super::stage::{
     StopCause, TrackStage, cause_of,
 };
 use super::vectors::TrackVectors;
+use crate::front::Keepalive;
+use crate::front::door::Door;
 
 /// What an analyser made of one frame.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -61,6 +66,15 @@ pub trait Sources: Send + Sync {
     ///
     /// The refusal-carrying errors of [`gpu_video::demux::Mp4Demuxer::open`].
     fn open(&self, path: &Path) -> Result<Box<dyn PacketSource>, VideoError>;
+
+    /// As [`Sources::open`], for a clip that another app sent.
+    ///
+    /// # Errors
+    ///
+    /// As [`gpu_video::demux::open_clip`].
+    fn open_clip(&self, path: &Path) -> Result<Box<dyn PacketSource>, VideoError> {
+        self.open(path)
+    }
 }
 
 /// Makes a decoder for a stream.
@@ -81,6 +95,8 @@ pub struct RunContext {
     pub container: FrameSize,
     /// The videos running on the card now.
     pub active_videos: ActiveVideos,
+    /// How the model calls are queued; `None` for a video of the product, which has a share of its own.
+    pub turn: Option<CallTurn>,
 }
 
 /// The version of the task statement this service runs: a request carries it as `tasks_version`
@@ -132,6 +148,19 @@ pub trait Analysers: Send + Sync {
     /// [`StageError::Fault`] when the models or the card cannot serve the request,
     /// [`StageError::Busy`] when the card stays full for the admission's bound.
     fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, StageError>;
+    /// As [`Analysers::create`], for a clip whose `frames` were picked before the run.
+    ///
+    /// # Errors
+    ///
+    /// As [`Analysers::create`]; [`StageError::Fault`] for analysers that take no clip.
+    fn create_clip(
+        &self,
+        _request: &AnalyseRequest,
+        _run: RunContext,
+        _frames: Arc<ClipFrames>,
+    ) -> Result<StagePair, StageError> {
+        Err(StageError::Fault("these analysers take no clip".into()))
+    }
     /// The class names of the object detector `request` runs, in index order (none without one).
     fn labels(&self, request: &AnalyseRequest) -> Vec<String>;
     /// The tracker's `maxShadowTrackingAge` for the detectors `request` runs, which the track
@@ -183,10 +212,8 @@ pub struct Facts {
 /// Settings of a service.
 #[derive(Clone)]
 pub struct ServiceConfig {
-    /// K.
-    pub slots: u32,
-    /// How many of the K are held for fresh videos.
-    pub fresh_slots: u32,
+    /// The slots its videos run on.
+    pub admission: Admission,
     /// The read-only mounts a video's path must lie under (`VE_MEDIA_ROOTS`).
     pub media_roots: Vec<String>,
     /// How long a run waits to hand an event to a client that does not read (`VE_IDLE_SECONDS`).
@@ -204,7 +231,6 @@ pub struct VideoService {
 }
 
 struct Shared {
-    admission: Admission,
     deps: Deps,
     config: ServiceConfig,
     facts: Arc<dyn Fn() -> Facts + Send + Sync>,
@@ -322,7 +348,11 @@ fn from_video(error: &VideoError, has_video: bool) -> StopCause {
         .map_or_else(|| StopCause::Fault(error.to_string()), StopCause::Refused)
 }
 
-type Item = Result<AnalyseEvent, Status>;
+/// How the status of a run begins that the card had no room for.
+pub const CARD_BUSY: &str = "the card is busy";
+
+/// One event of a run, or the status that ends it.
+pub type Item = Result<AnalyseEvent, Status>;
 
 /// Hands events to the response stream from the run's track thread.
 struct Outbox {
@@ -535,15 +565,17 @@ fn decode_loop(
 fn analyse(
     shared: &Arc<Shared>,
     request: &AnalyseRequest,
+    clip: Option<&ClipRun>,
     guard: &Arc<SlotGuard>,
     outbox: &Outbox,
 ) -> Result<(), StopCause> {
     let has_video = request_has_video(request);
-    let mut source = shared
-        .deps
-        .sources
-        .open(Path::new(&request.path))
-        .map_err(|e| from_video(&e, has_video))?;
+    let (sources, path) = (&shared.deps.sources, Path::new(&request.path));
+    let mut source = match clip {
+        None => sources.open(path),
+        Some(_) => sources.open_clip(path),
+    }
+    .map_err(|e| from_video(&e, has_video))?;
     let info = source.info().clone();
     let mut decoder = shared
         .deps
@@ -551,30 +583,34 @@ fn analyse(
         .create(&info)
         .map_err(|e| from_video(&e, has_video))?;
     let halt = external(shared, guard, outbox);
-    let StagePair { decode, track } = shared
-        .deps
-        .analysers
-        .create(
-            request,
-            RunContext {
-                halt: halt.clone(),
-                bounds: Bounds::for_idle(shared.config.idle),
-                container: FrameSize {
-                    width: info.width,
-                    height: info.height,
-                },
-                active_videos: {
-                    let admission = shared.admission.clone();
-                    Arc::new(move || admission.snapshot().running)
-                },
-            },
-        )
-        .map_err(|e| {
-            cause_of(&e)
-                .or_else(|| halt.cause())
-                .unwrap_or_else(|| StopCause::Fault(e.to_string()))
-        })?;
-    let builder = window_builder(shared, request, decoder.name())?;
+    let run = RunContext {
+        halt: halt.clone(),
+        bounds: Bounds::for_idle(shared.config.idle),
+        container: FrameSize {
+            width: info.width,
+            height: info.height,
+        },
+        active_videos: {
+            let admission = shared.config.admission.clone();
+            Arc::new(move || admission.snapshot().running)
+        },
+        turn: clip.map(|clip| clip.turn),
+    };
+    let analysers = &shared.deps.analysers;
+    let StagePair { decode, track } = match clip {
+        None => analysers.create(request, run),
+        Some(clip) => analysers.create_clip(request, run, Arc::clone(&clip.frames)),
+    }
+    .map_err(|e| {
+        cause_of(&e)
+            .or_else(|| halt.cause())
+            .unwrap_or_else(|| StopCause::Fault(e.to_string()))
+    })?;
+    let mut builder = window_builder(shared, request, decoder.name())?;
+    if let Some(clip) = clip {
+        builder.report_at_once();
+        source = Box::new(ClipSource::new(source, Arc::clone(&clip.frames)));
+    }
     if request.start_s > 0.0 {
         source.seek(request.start_s);
     }
@@ -665,11 +701,12 @@ fn next_run() -> u64 {
 fn run_video(
     shared: &Arc<Shared>,
     request: &AnalyseRequest,
+    clip: Option<&ClipRun>,
     guard: &Arc<SlotGuard>,
     outbox: &Outbox,
 ) {
     let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        analyse(shared, request, guard, outbox)
+        analyse(shared, request, clip, guard, outbox)
     }))
     .unwrap_or_else(|payload| {
         Err(StopCause::Fault(format!(
@@ -693,7 +730,7 @@ fn run_video(
             "the engine stopped before the window ended",
         )),
         // no resume time: the job counts it and retries within its own bound
-        Err(StopCause::Busy(what)) => Err(Status::unavailable(format!("the card is busy: {what}"))),
+        Err(StopCause::Busy(what)) => Err(Status::unavailable(format!("{CARD_BUSY}: {what}"))),
         Err(StopCause::Fault(why)) => {
             tracing::error!(video = %request.video_ref, "the video run failed: {why}");
             Err(Status::internal(why))
@@ -704,37 +741,41 @@ fn run_video(
 }
 
 impl VideoService {
-    /// # Errors
-    ///
-    /// [`super::slots::SlotConfigError`] for a slot count that is not usable.
+    /// A service of `config` over `deps`.
+    #[must_use]
     pub fn new(
         config: ServiceConfig,
         deps: Deps,
         facts: Arc<dyn Fn() -> Facts + Send + Sync>,
-    ) -> Result<Self, super::slots::SlotConfigError> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             shared: Arc::new(Shared {
-                admission: Admission::new(config.slots, config.fresh_slots)?,
                 deps,
                 config,
                 facts,
                 draining: AtomicBool::new(false),
                 force_stop: AtomicBool::new(false),
             }),
-        })
+        }
     }
 
-    /// The videos holding a slot now.
+    /// The slots its videos run on.
+    #[must_use]
+    pub fn slots(&self) -> &Admission {
+        &self.shared.config.admission
+    }
+
+    /// The videos holding a slot now, those of a service that shares the slots included.
     #[must_use]
     pub fn running(&self) -> u32 {
-        self.shared.admission.snapshot().running
+        self.slots().snapshot().running
     }
 
     /// The engine's status, as `Status` answers it.
     #[must_use]
     pub fn status(&self) -> EngineStatus {
         let facts = (self.shared.facts)();
-        let snap = self.shared.admission.snapshot();
+        let snap = self.slots().snapshot();
         let draining = self.shared.draining.load(Ordering::Acquire);
         let (ready, reason) = if draining {
             (false, "the engine is draining".to_owned())
@@ -756,76 +797,28 @@ impl VideoService {
         }
     }
 
-    /// Stops admitting: waiting requests leave with `UNAVAILABLE`, running ones end at their next window.
-    pub fn begin_drain(&self) {
-        self.shared.draining.store(true, Ordering::Release);
-        self.shared.admission.begin_drain();
+    /// The facts of the clip in `file`, from its container alone. Blocks on the disk.
+    ///
+    /// # Errors
+    ///
+    /// Why the file cannot be read.
+    pub fn clip_facts(&self, file: &ClipFile) -> Result<ClipFacts, VideoError> {
+        let mut source = self.shared.deps.sources.open_clip((**file).as_ref())?;
+        source.clip_facts()
     }
 
-    /// Drains: true when every running video ended within `grace`; otherwise the rest are stopped.
-    pub async fn drain(&self, grace: Duration) -> bool {
-        self.begin_drain();
-        if self.shared.admission.wait_idle(grace).await {
-            return true;
-        }
-        self.shared.force_stop.store(true, Ordering::Release);
-        self.shared
-            .admission
-            .wait_idle(Duration::from_secs(5))
-            .await;
-        false
-    }
-}
-
-type AnalyseStream = Pin<Box<dyn Stream<Item = Item> + Send + 'static>>;
-
-/// The largest message either way: a still of a 4K frame is a few megabytes.
-const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
-
-/// Serves the service on `listener` until `shutdown` completes, then drains: waiting requests are
-/// refused, running videos get `grace` to end (each ends at its next window), then the rest are
-/// stopped and the connections close.
-///
-/// # Errors
-///
-/// The gRPC server fails while serving.
-pub async fn serve(
-    listener: tokio::net::TcpListener,
-    service: VideoService,
-    grace: Duration,
-    shutdown: impl Future<Output = ()>,
-) -> Result<(), tonic::transport::Error> {
-    let router = tonic::transport::Server::builder().add_service(
-        VideoEngineServer::new(service.clone())
-            .max_decoding_message_size(MAX_MESSAGE_BYTES)
-            .max_encoding_message_size(MAX_MESSAGE_BYTES),
-    );
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let server = router.serve_with_incoming_shutdown(
-        tokio_stream::wrappers::TcpListenerStream::new(listener),
-        async {
-            let _ = stopped.await;
-        },
-    );
-    tokio::pin!(server);
-    tokio::select! {
-        ended = &mut server => return ended,
-        () = shutdown => {}
-    }
-    service.drain(grace).await;
-    let _ = stop.send(());
-    server.await
-}
-
-#[tonic::async_trait]
-impl VideoEngine for VideoService {
-    type AnalyseStream = AnalyseStream;
-
-    async fn analyse(
+    /// Runs the video `request` names, a `clip` with its frames picked or, with none, one of the
+    /// product's: the checks, the wait for a slot, then the run on a thread of its own. Dropping the
+    /// events stops it.
+    ///
+    /// # Errors
+    ///
+    /// The status of a request that is wrong, of an engine that is not ready, and of a full line.
+    pub async fn run(
         &self,
-        request: Request<AnalyseRequest>,
-    ) -> Result<Response<Self::AnalyseStream>, Status> {
-        let request = request.into_inner();
+        request: AnalyseRequest,
+        clip: Option<ClipRun>,
+    ) -> Result<ReceiverStream<Item>, Status> {
         let shared = &self.shared;
         if let Some(why) = check_request(&request, &shared.config.media_roots) {
             return Err(Status::invalid_argument(why));
@@ -840,8 +833,9 @@ impl VideoEngine for VideoService {
             video_ref: request.video_ref.clone(),
             priority: Priority::try_from(request.priority).unwrap_or(Priority::Backlog),
             solo: request.solo,
+            client: clip.as_ref().map_or_else(String::new, |c| c.client.clone()),
         };
-        let guard = match shared.admission.acquire(ask).await {
+        let guard = match self.slots().acquire(ask).await {
             Admit::Admitted(guard) => guard,
             Admit::Full => {
                 return Err(Status::resource_exhausted(
@@ -869,11 +863,87 @@ impl VideoEngine for VideoService {
         let shared = Arc::clone(shared);
         let guard = Arc::new(guard);
         // A blocking thread: decode and analysis wait on the card. The guard moves in, so the slot
-        // is given back when the run ends however it ends.
+        // is given back when the run ends however it ends, after the clip's file: a drain waits for the slot.
         tokio::task::spawn_blocking(move || {
-            run_video(&shared, &request, &guard, &outbox);
+            run_video(&shared, &request, clip.as_ref(), &guard, &outbox);
+            drop(clip);
+            drop(guard);
         });
-        Ok(Response::new(Box::pin(ReceiverStream::new(rx))))
+        Ok(ReceiverStream::new(rx))
+    }
+
+    /// Stops admitting: waiting requests leave with `UNAVAILABLE`, running ones end at their next window.
+    pub fn begin_drain(&self) {
+        self.shared.draining.store(true, Ordering::Release);
+        self.slots().begin_drain();
+    }
+
+    /// Drains: true when every running video ended within `grace`; otherwise the rest are stopped.
+    pub async fn drain(&self, grace: Duration) -> bool {
+        self.begin_drain();
+        if self.slots().wait_idle(grace).await {
+            return true;
+        }
+        self.shared.force_stop.store(true, Ordering::Release);
+        self.slots().wait_idle(Duration::from_secs(5)).await;
+        false
+    }
+}
+
+type AnalyseStream = Pin<Box<dyn Stream<Item = Item> + Send + 'static>>;
+
+/// The largest message either way: a still of a 4K frame is a few megabytes.
+const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Serves the service behind `door` on `listener` until `shutdown` completes, then drains: waiting requests are
+/// refused, running videos get `grace` to end (each ends at its next window), then the rest are
+/// stopped and the connections close.
+///
+/// # Errors
+///
+/// The gRPC server fails while serving.
+pub async fn serve(
+    listener: tokio::net::TcpListener,
+    door: &Door,
+    service: VideoService,
+    grace: Duration,
+    shutdown: impl Future<Output = ()>,
+) -> Result<(), tonic::transport::Error> {
+    let keepalive = Keepalive::default();
+    let router = tonic::transport::Server::builder()
+        .http2_keepalive_interval(Some(keepalive.interval))
+        .http2_keepalive_timeout(Some(keepalive.timeout))
+        .layer(door.clone())
+        .add_service(
+            VideoEngineServer::new(service.clone())
+                .max_decoding_message_size(MAX_MESSAGE_BYTES)
+                .max_encoding_message_size(MAX_MESSAGE_BYTES),
+        );
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server =
+        router.serve_with_incoming_shutdown(crate::front::serve::incoming(listener), async {
+            let _ = stopped.await;
+        });
+    tokio::pin!(server);
+    tokio::select! {
+        ended = &mut server => return ended,
+        () = shutdown => {}
+    }
+    service.drain(grace).await;
+    let _ = stop.send(());
+    server.await
+}
+
+#[tonic::async_trait]
+impl VideoEngine for VideoService {
+    type AnalyseStream = AnalyseStream;
+
+    async fn analyse(
+        &self,
+        request: Request<AnalyseRequest>,
+    ) -> Result<Response<Self::AnalyseStream>, Status> {
+        let events = self.run(request.into_inner(), None).await?;
+        Ok(Response::new(Box::pin(events)))
     }
 
     async fn status(
@@ -900,7 +970,7 @@ impl VideoEngine for VideoService {
         request: Request<CancelRequest>,
     ) -> Result<Response<CancelReply>, Status> {
         let video_ref = request.into_inner().video_ref;
-        match self.shared.admission.cancel(&video_ref) {
+        match self.slots().cancel(&video_ref) {
             CancelWhere::Unknown => Err(Status::not_found(format!("no video {video_ref}"))),
             CancelWhere::Waiting | CancelWhere::Running => Ok(Response::new(CancelReply {})),
         }

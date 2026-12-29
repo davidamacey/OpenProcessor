@@ -10,8 +10,8 @@
 //!    A photo whose reserve is above the whole budget holds all of it (the reserve is clamped), so
 //!    no other photo is in flight beside it: a device-memory refusal of such a photo cannot be cured
 //!    by waiting, and answers `over_budget` (permanent), not the retryable `gpu_memory`.
-//! 2. Reserve the frame (`budget`): a worker slot and the frame's bytes, first come first served,
-//!    bounded by `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS` and by what the request's deadline leaves
+//! 2. Reserve the frame (`budget`): a worker slot and the frame's bytes, first come first served (a
+//!    person's photo passes the bulk photos that wait), bounded by `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS` and by what the request's deadline leaves
 //!    beside the photo's own run (`RequestClock::admission_wait`), then an overload.
 //! 3. Round 1: the slices of the inputs that need only the frame (`letterbox`, the pose and
 //!    oriented-box models' letterboxes, `embed_frame`, the face detector's passes, the text
@@ -20,7 +20,8 @@
 //!    size check, the colour step's gather, the fills and resamples into those slices, one wait
 //!    for the lane's stream. The reserve then falls to the
 //!    frame and the widest scratch the later steps need (a photo that holds the whole budget keeps
-//!    it). Every round-1 call goes out.
+//!    it). Every round-1 call goes out. In a plan of the task layer that asks for the photo's square, its
+//!    slice is one more of the lane's writes, read back to the host now (`square`).
 //! 4. Settle: the detector's boxes as frame rectangles, then the pose model's rows (the four
 //!    `pose_*` tensors, its boxes joining the crop list after the detector's) and the oriented-box
 //!    model's (the four `obb_*` tensors, its upright bounds joining after those), or the request's
@@ -33,7 +34,8 @@
 //!    it), written with the blur sums by one job on the launch pool, their calls out and the crop
 //!    JPEGs started on the finish pool; the face warps and the text-line warps into recogniser
 //!    batches (`faces`, `text`). Then the renditions go to the launch pool (`renditions`), then
-//!    the late branches' settle and round 2 (`phases`).
+//!    the late branches' settle and round 2 (`phases`). Last from the frame, only in a plan of
+//!    the task layer that asks for them, the number plates (`plates`).
 //! 7. Finish: collect (faces, text, renditions, then the detector's branches), outputs in the
 //!    wire's order.
 //!
@@ -56,12 +58,14 @@ mod faces;
 pub mod late;
 mod phases;
 pub mod photo_pixels;
+mod plates;
 mod quality;
 pub mod read;
 mod region;
 mod renditions;
 mod rounds;
 pub mod source;
+mod square;
 mod text;
 
 use std::collections::BTreeMap;
@@ -69,9 +73,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use gpu_frame::CancelToken;
+use gpu_frame::{CancelToken, TurnClass};
 
-use self::budget::{HostDecodeBudget, HostPermit, HostRefusal};
+use self::budget::{HostDecodeBudget, HostPermit, HostRefusal, HostShare};
 use self::calls::PhotoCalls;
 use self::clock::{BUDGET, DECODE, QUEUE, StageClock};
 use self::derived_files::{DerivedRequest, DerivedStore};
@@ -81,6 +85,8 @@ use self::rounds::Work;
 use self::source::{Origin, Source};
 use crate::admission::{AdmissionWait, FrameBudget};
 use crate::branches::ocr::{self, ctc::CtcDecoder};
+use crate::branches::plates::PlatesAnswer;
+use crate::branches::square::{HOST_BYTES, SIDE};
 use crate::branches::{BUILT, derivatives, signals};
 use crate::colour::{Colour, ColourError, ColourStep, Table, Upload};
 use crate::fault::{GpuFault, job_failed, note_memory_failure};
@@ -190,6 +196,8 @@ pub fn refused(plan: &EnginePlan, status: &str) -> PhotoAnswer {
         decode_route: "none".into(),
         branches,
         outputs: Vec::new(),
+        plates: None,
+        square: None,
     }
 }
 
@@ -222,11 +230,20 @@ struct Runs {
     ocr: bool,
     derivatives: bool,
     signals: bool,
+    square: bool,
 }
 
 /// The branches whose inputs the decode lane writes (`Work::stage_round1`), unless the plan makes
 /// them late.
-const ROUND_1: [&str; 6] = ["detect", "pose", "obb", "embed_frame", "faces", "ocr"];
+const ROUND_1: [&str; 7] = [
+    "detect",
+    "pose",
+    "obb",
+    "embed_frame",
+    "faces",
+    "ocr",
+    clock::SQUARE,
+];
 
 impl Runs {
     fn of(plan: &EnginePlan, derived: Option<&DerivedRequest>) -> Self {
@@ -245,6 +262,7 @@ impl Runs {
             ocr: plan.runs("ocr") && plan.ocr.is_some(),
             derivatives: !plan.derivatives.is_empty(),
             signals: plan.runs("signals"),
+            square: plan.square.is_some(),
         }
     }
 
@@ -291,6 +309,15 @@ impl Runs {
         {
             out.push(("signals", picture.size.0));
         }
+        if let Some(p) = &plan.plates {
+            // no branch of round 1: both are written after the decode
+            out.extend(
+                [p.detector.input_size, p.reader.width].map(|width| (plates::SEARCH, width)),
+            );
+        }
+        if self.square {
+            out.push((clock::SQUARE, SIDE));
+        }
         out
     }
 
@@ -331,6 +358,7 @@ struct Answers {
     reported: Vec<String>,
     stopped: Vec<&'static str>,
     out: Vec<(&'static str, Tensor)>,
+    plates: Option<PlatesAnswer>,
 }
 
 impl Answers {
@@ -391,8 +419,10 @@ impl Answers {
 struct Reserved<P> {
     /// The worker slot and the frame's bytes.
     frame: P,
-    /// The host memory of a host-route decode.
-    host: Option<HostPermit>,
+    /// What the lane holds of the host budget: the memory of a host-route decode.
+    host: Option<Box<dyn Send + Sync>>,
+    /// What the photo holds of it for its square, beside the lane.
+    square: Option<HostShare>,
     /// The bytes `frame` falls to once the decode is over; `None` keeps all of it.
     keep: Option<u64>,
 }
@@ -436,16 +466,18 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
             .inc();
         if answer.status == "ok" {
             self.metrics
-                .publish_plan(&plan.branches, request.arrived().elapsed().as_secs_f64());
+                .publish_plan(&plan.counted(), request.arrived().elapsed().as_secs_f64());
         }
         Ok(answer)
     }
 
     /// The route and the reservations of one photo: its source, the permit of the host memory its
     /// decode needs (a host-route photo) and the permit that holds its frame budget, or the status
-    /// that refuses it. One deadline covers both waits, the host permit first: host memory held
-    /// while waiting for the card is cheaper than the card held idle while waiting for memory, and a
-    /// photo that holds both never asks for more, so the two cannot deadlock.
+    /// that refuses it. One deadline covers every wait, the host permit first: host memory held
+    /// while waiting for the card is cheaper than the card held idle while waiting for memory. The
+    /// order is the same for every photo: host gate, host budget, frame gate, frame budget (a photo
+    /// that does not give way skips the gates). A photo that waits for one of them holds only earlier
+    /// ones, and one that holds the last never asks for more, so no two photos wait for each other.
     ///
     /// A photo whose reserve is above the whole budget keeps all of it to its end: it runs alone, which
     /// is what makes a memory refusal of it permanent (`process`).
@@ -470,6 +502,15 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
                 )
             })
             .map_err(Stop::Status)?;
+        // known from the header: a picture that no square is taken of costs no decode
+        let (width, height) = source.photo_size;
+        if photo
+            .plan
+            .square
+            .is_some_and(|most| width.max(height) > most)
+        {
+            return Err(Stop::Status("huge"));
+        }
         if source.need > s.budget_bytes {
             return Err(Stop::Status("over_budget"));
         }
@@ -482,11 +523,19 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
             .request
             .clock
             .admission_wait(s.budget_wait, Instant::now());
-        let host = match source.origin {
-            Origin::Host { .. } => Some(self.admit_host(clock, source.host_need, wait).await?),
-            Origin::Gpu { .. } => None,
+        let class = photo.request.turn().class;
+        let square = if runs.square { HOST_BYTES } else { 0 };
+        let need = match source.origin {
+            Origin::Host { .. } => Some(source.host_need.max(square)),
+            Origin::Gpu { .. } => runs.square.then_some(square),
         };
-        let permit = clock.wait(BUDGET, self.budget.admit(reserve, wait)).await;
+        let host = match need {
+            Some(need) => Some(self.admit_host(clock, need, wait, class).await?),
+            None => None,
+        };
+        let permit = clock
+            .wait(BUDGET, self.budget.admit(reserve, wait, class))
+            .await;
         let waited = if permit.is_ok() {
             "admitted"
         } else {
@@ -499,7 +548,21 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
             })
             .inc();
         let frame = permit.map_err(|o| Stop::Fail(PipelineError::Overload(o)))?;
-        Ok((source, Reserved { frame, host, keep }))
+        let (host, square): (Option<Box<dyn Send + Sync>>, _) = match host {
+            Some(permit) if runs.square => {
+                let share = HostShare::new(permit);
+                (Some(Box::new(share.for_decode(square))), Some(share))
+            }
+            Some(permit) => (Some(Box::new(permit)), None),
+            None => (None, None),
+        };
+        let reserved = Reserved {
+            frame,
+            host,
+            square,
+            keep,
+        };
+        Ok((source, reserved))
     }
 
     /// The host decode memory of one photo: `over_budget` when it needs more than the whole budget
@@ -509,8 +572,9 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
         clock: &mut StageClock,
         need: u64,
         wait: AdmissionWait,
+        class: TurnClass,
     ) -> Result<HostPermit, Stop> {
-        match clock.wait(BUDGET, self.host.admit(need, wait)).await {
+        match clock.wait(BUDGET, self.host.admit(need, wait, class)).await {
             Ok(permit) => Ok(permit),
             Err(HostRefusal::NeverFits) => {
                 tracing::warn!("{}", never_fits_text(need, self.host.total_bytes()));
@@ -572,7 +636,7 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
             colour,
             hold: Box::new(reserved.frame),
             keep: reserved.keep,
-            host_hold: reserved.host.map(|p| Box::new(p) as Box<dyn Send + Sync>),
+            host_hold: reserved.host,
             request: Arc::clone(&work.request),
         };
         work.clock.enter(DECODE);
@@ -618,7 +682,7 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
         let plan = &photo.plan;
         let runs = Runs::of(plan, photo.derived.as_ref());
         let image = self.load(clock, &photo).await?;
-        let (source, reserved) = self.admit(clock, &photo, &image, &runs).await?;
+        let (source, mut reserved) = self.admit(clock, &photo, &image, &runs).await?;
         let size = source.size;
         *seen = size;
         *whole_budget = source.reserve > s.budget_bytes;
@@ -630,7 +694,8 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
             s.slab_wait,
             tokio::time::Instant::from_std(request.clock.deadline),
         )
-        .asking(calls::asked_by(plan));
+        .asking(calls::asked_by(plan))
+        .turned(request.turn());
         let mut work = Work {
             clock,
             calls,
@@ -639,6 +704,7 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
                 reported: plan.reported(),
                 stopped: Vec::new(),
                 out: Vec::new(),
+                plates: None,
             },
             device: Arc::clone(&self.device),
             cancel: request.cancel_token().clone(),
@@ -655,8 +721,12 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
             Colour::Convert(t) => Some(Arc::clone(t)),
             Colour::Srgb | Colour::Ignored => None,
         };
-        let writes = std::mem::take(&mut round1.writes);
-        let (frame, inputs) = self
+        let mut writes = std::mem::take(&mut round1.writes);
+        let share = reserved.square.take();
+        if share.is_some() {
+            writes.push(work.stage_square().await?);
+        }
+        let (frame, mut inputs) = self
             .decode(&mut work, &source, reserved, writes, table)
             .await?;
         if let Some(container) = source.reduced {
@@ -673,8 +743,14 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
                 outcome: colour.label().into(),
             })
             .inc();
+        // the last of the writes; the slices before it are the calls'
+        let written = share.and_then(|share| Some((inputs.pop()?, share)));
         let calls = std::mem::take(&mut round1.calls);
         let sent = work.send_round1(calls, inputs);
+        let square = match written {
+            Some((slice, share)) => Some(work.read_square(slice, share).await?),
+            None => None,
+        };
         let later = work
             .after_round1(&photo, &runs, round1, sent, &late, frame)
             .await?;
@@ -691,6 +767,8 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
             decode_route: source.decode_route,
             branches: work.answers.states,
             outputs,
+            plates: work.answers.plates,
+            square,
         })
     }
 }

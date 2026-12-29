@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
-from harness.waits import reach_end
+from harness.waits import reach_end, wait_for_url_state
 from playwright.sync_api import expect
 from stacks_stub import serve_stacks
 from stub_data import LIBRARY_URL
@@ -59,10 +59,10 @@ def test_the_photos_list_asks_for_stacks_and_quality_by_the_address(stub, page, 
         lambda r: '/timeline/buckets' in r.url and 'collapse_stacks=false' in r.url
     ):
         bar.get_by_role('radio', name='Open').click()
-    assert 'collapse_stacks=false' in page.url
+    wait_for_url_state(page, has=['collapse_stacks=false'])
     with page.expect_request(lambda r: '/timeline/buckets' in r.url and 'quality=low' in r.url):
         bar.get_by_role('radio', name='Low quality', exact=True).click()
-    assert 'quality=low' in page.url
+    wait_for_url_state(page, has=['quality=low'])
     bar.get_by_role('radio', name='Default').click()
     page.wait_for_function("() => !location.search.includes('quality')")
     bar.get_by_role('radio', name='Collapsed').click()

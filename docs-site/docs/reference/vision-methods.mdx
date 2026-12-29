@@ -1,0 +1,198 @@
+---
+sidebar_position: 3
+title: Vision methods
+---
+
+# Vision methods
+
+The methods of the image engine's gRPC service `op.vision.v1beta1.VisionService`, for apps that send it pictures.
+How to sign in and make a first call: [Use the engine from another app](../guides/use-the-engine-from-another-app.mdx).
+The comments of the contract file (`vision.proto` of the crate `op_vision_proto`) document every field.
+
+Which methods an engine serves depends on its build and on the models installed. **Ask `Capabilities`** rather
+than trusting this table. It answers, for your client, each method with `served`, the reason when not, its
+models and the limits.
+
+## Methods
+
+In the table, "yes" means that the engine of 0.8.0 is built to serve the method when the model it needs is
+installed.
+
+| Method | What it answers | What it needs | In 0.8.0 |
+|---|---|---|---|
+| `Capabilities` | the methods, models, vector spaces, limits and what the engine knows of you | nothing | yes |
+| `Detect` | boxes with a class name and a score | a detector | yes |
+| `Pose` | a box per person with named key points | a pose model | yes |
+| `Faces` | face boxes, five points, a quality and a sharpness; on request an identity vector and expression scores | the face models | yes |
+| `EmbedImage` | one vector of the whole picture | an image encoder | yes |
+| `EmbedBoxes` | one vector per box you name | an image encoder | yes |
+| `Classify` | the best classes of the whole picture or of each box | a classification model (no install step brings one) | yes |
+| `Analyze` | several of these on one decode | what its tasks need | yes |
+| `Text` | lines of text with their corners, for a batch of pictures | the OCR models | yes |
+| `Plates` | license plates and their characters, in the whole picture or in vehicle boxes | the plate detector and the plate reader | yes |
+| `EmbedText` | one vector per text, in the image space, for searching pictures by words | the encoder's text tower | yes |
+| `Score` | the similarity of each picture to each text | an image encoder and its text tower | yes |
+| `Oriented` | rotated boxes | | no |
+| `Segment` | instance masks | | no |
+| `AnalyzeVideo` | what is on each sampled frame of one video clip, in time order: objects, faces, text, number plates, a vector, and each track when it ends | the models of what you ask | where clips are on |
+| `SegmentPrompt` | masks of what words name, or of the one object you point at | the segmenter service | where a segmenter is set |
+
+A method that is not built answers `UNIMPLEMENTED` with the reason `TASK_NOT_BUILT`. A method whose model is not
+installed answers `FAILED_PRECONDITION` with `MODEL_NOT_INSTALLED`, and one whose model is switched off answers
+`TASK_DISABLED`.
+
+`Analyze` runs several tasks on one picture. A condition gives a task's result only when `detect` of the same call
+found one of the classes you name. `classify` and `embed_boxes` work on the rows of `detect` and `pose` in the same
+call; boxes of your own beside those two are refused, so send them in a call of their own. Each task has its own outcome: `OK`, `SKIPPED`, `DISABLED` or
+`FAILED`, and one that fails does not fail the others.
+
+`Plates` looks in the whole picture, in `vehicle_boxes` you send, or, in `Analyze`, inside the detections of the
+`vehicle_classes` you name. A vehicle gives at most two plates. The text comes from the plate reader (the line reader)
+alone; the app's own library reads each plate with the page text reader too and keeps what both agree on, so its text can
+differ. A text is empty when the plate is lower than 32 pixels, when 16 better plates of the picture were read, or
+when the reading is no plate (too short or too long, a run such as `123`, or a mean confidence under 0.6).
+
+## Prompts and masks
+
+The masks come from the segmenter, a second service that runs SAM 3. The engine decodes your picture, sends the
+segmenter a small square of it and answers with what comes back. An install with the segmenter tier
+(`--tiers engine,segmenter` for the engine alone) sets `OP_FRAME_ENGINE_SEGMENTER` to its `host:port` and no other
+step is needed; without it the method answers `TASK_DISABLED`. The fake engine of the crate `op_vision_fake` answers
+the method too, so an app can be written with no card.
+
+A call holds one picture and up to 32 prompts, each answered on its own. A prompt is one of two kinds, never both:
+
+- **Words** (`text`): every object the words name, as candidates, best first.
+- **A shape**: `include` points on the object, a `box` around it, or both, with `exclude` points that are not on
+  it. It means this one object, so there is at most one candidate. `include` and `exclude` together hold at most
+  `limits.max_prompt_points` points (14). A 15th is refused, never dropped.
+
+To correct a mask, send all its points again. Sending the same picture again is cheap when only the prompts
+change. A model that takes no box says so with `limits.max_prompt_boxes` 0, and a prompt with a box is then
+refused, `PROMPT_NOT_SUPPORTED`. The first model, `sam3`, takes points and words and no box.
+
+**Which mask comes back.** With one include point and nothing else, the model gives three answers for an unclear
+click (a part, a thing, the whole) and you get the best one. With two points or more, or a box, you get its
+single answer, or the best of the three when the single one is unstable.
+
+**The mask** (`want_masks`) is run lengths in COCO's uncompressed form, at the size of the displayed picture:
+pixels read down each column, columns left to right, the runs alternate and the first is background. The Python
+client has `mask_to_coco` and `mask_to_array`; pycocotools reads the runs with `mask.frPyObjects`.
+
+**How exact an edge is.** `sam3` draws on a grid of 288 x 288 cells over the whole picture, and the mask is that
+grid scaled up smoothly. One cell is 6.7 x 3.8 pixels of a 1920x1080 picture, 13.3 x 7.5 of 3840x2160 and
+13.9 x 10.4 of 4000x3000. Expect an edge to be off by up to about a cell, and a smaller detail to be missing. For
+a small object, send a crop around it.
+
+**Holes.** The mask of two points or more has its small holes filled, up to 256 cells of that grid (0.3 % of the
+picture). To keep a gap open, such as the one between an arm and a body, put an exclude point in it: that click takes
+longer, because the picture is read again. The masks of one point alone and of words are not filled.
+
+A picture with a side above 16384 pixels has no `want_masks` (`IMAGE_TOO_LARGE`); without it you get boxes and
+outlines. A prompt whose masks pass the size limits of the contract fails alone, `MESSAGE_TOO_LARGE`. Words that
+state no `max_candidates` take up to 128.
+
+**Who goes first.** The segmenter does one thing at a time. Calls in the [queue
+classes](../guides/use-the-engine-from-another-app.mdx#queue-classes) `live` and `interactive` wait in one
+queue, `bulk` and `backfill` in another, each with its own 16 places. The first goes before the second, which
+still gets a turn after 8 calls of the first. A call that names no class is `bulk`: send `interactive` for a
+person's click.
+
+**Loading when needed.** A segmenter set to load on demand (`SEGMENTER_LOAD=on_demand`) holds no card memory
+until somebody asks for a mask, and `Capabilities` lists its model as on demand. A call waits up to 10 seconds, or
+until its deadline, for the load. A load that takes longer goes on, and the call answers `MODEL_LOADING`: send it
+again. A call whose load found no room on the card answers `MEMORY_BUDGET`, with a hint of 30 seconds where the
+segmenter is on the engine's card.
+
+**One card for both.** Where the segmenter is on the engine's card, the engine books its memory before it loads,
+beside its own models and frame buffers, so neither takes the other's. The engine's models come first: when one of
+them has no room, the engine asks an idle segmenter that loads on demand to give its memory back, then tries that
+load once more. A segmenter with a call running or waiting keeps its memory. On another card nothing is booked, and
+the segmenter's own check of the card's free memory decides.
+
+**When it cannot answer**, the call says why; only `MODEL_LOADING` of a segmenter that loads on demand can come
+after your picture was decoded:
+
+| Reason | What it means |
+|---|---|
+| `TASK_DISABLED` | no segmenter is set for this engine |
+| `ENGINE_NOT_READY` | a segmenter is set and nothing answers at its address; try again |
+| `MODEL_LOADING` | the segmenter is loading the model; try again |
+| `MODEL_NOT_INSTALLED` | the segmenter has no model to serve; its log says why |
+| `MEMORY_BUDGET` | the card has no room for the model now; try again later |
+| `QUEUE_FULL` | 16 mask calls of your kind of queue class are waiting already; try again |
+| `PROMPT_NOT_SUPPORTED` | a prompt holds a box |
+| `MODEL_UNKNOWN` | a `model` other than the one served; the message names it |
+
+**The score** of a candidate means two things. For words it is how sure the detector is, never below 0.5. For a
+shape it is the model's own estimate of how well the mask fits. Do not compare them. `score_min` unset is 0.5 for
+words and 0.0 for a shape.
+
+**No candidate is an answer**, not an error: the object is not there, its mask is empty or its score is below
+`score_min`.
+
+## Rules of every answer
+
+**Coordinates** are normalized to the displayed picture: 0.0 is the left or top edge, 1.0 the right or bottom
+edge; `x` grows right and `y` down. The orientation tag of a photo, and the rotation and flip of a video stream,
+are applied first. Boxes, text corners and pose key points are clamped to 0.0 to 1.0. Face points, the corners of
+an oriented box and the rectangle of a mask grid are not clamped and may lie outside the picture.
+
+**Times** of a video frame are its presentation time minus the start of the container, with edit lists applied,
+exact to the microsecond. A time is never a frame number divided by a frame rate. A time in a request means the
+frame shown then: the last one that starts at or before it.
+
+**Class names** are the identity of a class. The list comes from the model that answered. There is no class number
+in the interface, so two models can never be confused by their numbering.
+
+**Vectors** are 32-bit floats and always travel with their `VectorSpace`: the space's name, the vector's length,
+the model that defines it and whether vectors have length 1. Compare two vectors only when the space name and the
+model revision are both equal. A face vector and an image vector are of different spaces.
+
+**Batches** answer with exactly one entry per item, in the order of the request. Read `status` first: an item that
+failed has no result, and a failed picture in `Score` has a row of zeros. An empty list, and a blank text in
+`EmbedText` or `Score`, refuse the whole call with `REQUEST_MALFORMED`.
+
+**Unknown values.** Enumerations may gain values; treat an unknown one as unspecified. Reasons may be added; treat
+an unknown one by its status code.
+
+## Refusals
+
+A refused call ends with a gRPC status and, in the status details, `google.rpc.ErrorInfo` (domain
+`vision.openprocessor` and a reason), `google.rpc.RetryInfo` when it passes by itself, and `google.rpc.BadRequest`
+with the field path when a field is at fault. A status without `ErrorInfo` came from the gRPC library or the
+network. Decide on the code and the reason, not on the message.
+
+| Code | Reason | Retry | Meaning |
+|---|---|---|---|
+| `UNAUTHENTICATED` | `CREDENTIALS_REFUSED` | no | no secret, a wrong one or an unknown client; it does not say which |
+| `PERMISSION_DENIED` | `QUEUE_CLASS_NOT_ALLOWED` | no | a queue class above the client's |
+| `PERMISSION_DENIED` | `MOUNT_NOT_ALLOWED` | no | a file key whose mount is not the client's |
+| `PERMISSION_DENIED` | `OPERATOR_ONLY` | no | a call kept for operators |
+| `INVALID_ARGUMENT` | `REQUEST_MALFORMED` | no | a field breaks a rule of the contract |
+| `INVALID_ARGUMENT` | `QUEUE_CLASS_UNKNOWN` | no | a queue class word that does not exist |
+| `INVALID_ARGUMENT` | `CLASS_NAME_UNKNOWN` | no | a class name the model does not have |
+| `INVALID_ARGUMENT` | `IMAGE_CORRUPT` | no | the bytes are no picture the decoder can read |
+| `INVALID_ARGUMENT` | `IMAGE_FORMAT_UNSUPPORTED` | no | a format the engine does not decode |
+| `INVALID_ARGUMENT` | `IMAGE_TOO_LARGE` | no | a picture above the limit, in bytes or pixels |
+| `INVALID_ARGUMENT` | `CLIP_TOO_LARGE`, `CLIP_SEQUENCE`, `CLIP_CHECKSUM` | no | a video clip that is too large, out of order or not the announced one |
+| `INVALID_ARGUMENT` | `VIDEO_UNREADABLE`, `VIDEO_CODEC` | no | a video the engine cannot open or decode |
+| `NOT_FOUND` | `MODEL_UNKNOWN`, `SPACE_UNKNOWN` | no | a model or vector space the engine does not know |
+| `NOT_FOUND` | `SOURCE_MISSING` | no | a file key with no file |
+| `FAILED_PRECONDITION` | `MODEL_NOT_INSTALLED`, `TASK_DISABLED` | no | the model is not installed or is switched off |
+| `FAILED_PRECONDITION` | `SOURCE_CHANGED`, `SOURCE_UNREADABLE` | no | the file is not the one the key claims, or cannot be read |
+| `FAILED_PRECONDITION` | `DEPENDENCY_FAILED` | no | only inside an answer: the task this one feeds from failed |
+| `FAILED_PRECONDITION` | `PROMPT_NOT_SUPPORTED` | no | a box in a prompt, for a model that takes none |
+| `RESOURCE_EXHAUSTED` | `QUEUE_FULL`, `CLIENT_IN_FLIGHT_LIMIT`, `MEMORY_BUDGET` | yes | the queue, the client's limit or the card's memory is full now |
+| `RESOURCE_EXHAUSTED` | `MESSAGE_TOO_LARGE` | no | a message above the limit |
+| `UNAVAILABLE` | `ENGINE_NOT_READY`, `ENGINE_DRAINING`, `ENGINE_RESTARTING`, `MODEL_LOADING` | yes | the engine is starting, stopping, recovering or loading a model |
+| `DEADLINE_EXCEEDED` | `DEADLINE` | no | the call ran out of time |
+| `UNIMPLEMENTED` | `TASK_NOT_BUILT` | no | the method is not built |
+| `INTERNAL` | `MODEL_ERROR`, `ENGINE_FAULT` | no | a model call failed, or a defect of the engine |
+
+## The tensor service
+
+The same port also serves `inference.GRPCInferenceService`, raw tensors in and out, used by OpenProcessor's own
+services. Running a model on it (`ModelInfer`) and loading or unloading one are for operators. A client added with
+`engine-clients add` can only ask it what is ready and installed. The liveness call (`ServerLive`) needs no
+secret.

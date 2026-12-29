@@ -131,8 +131,8 @@ The one host folder for the model files that are downloaded: the Hugging Face hu
 
 | Name | Default | Read by | What it does |
 |---|---|---|---|
-| `OP_CORE_ENCODER` | `pe` | api | Image encoder of the library: pe or mobileclip. |
-| `OP_FACES_ENABLED` | `true` | api | Face models on this server (false: none are installed or run). |
+| `OP_CORE_ENCODER` | `pe` | api, engine | Image encoder of the library: pe or mobileclip. |
+| `OP_FACES_ENABLED` | `true` | api, engine | Face models on this server (false: none are installed or run). |
 
 **`OP_CORE_ENCODER`**
 
@@ -143,6 +143,16 @@ Image encoder of the library side: the built-in core library (/embed, /analyze, 
 Face models (SCRFD + ArcFace) and the face/person store, deployment-wide. false: no face detection or embedding anywhere, /faces, /persons, /search/face and the faces cluster index answer 400 faces_disabled, the engine does not preload the face models (the CLI and the Makefile leave them out of OP_MODEL_PRELOAD), /ready stops requiring them and the installer skips the faces model group. Stored face data stays until `./openprocessor faces purge --yes`.
 
 ## Operator settings
+
+### Network
+
+| Name | Default | Kind | Read by | What it does |
+|---|---|---|---|---|
+| `OP_ENGINE_BIND_ADDRESS` | unset | tuning | compose | Set to publish the frame engine's signed port on this address; empty keeps it closed. |
+
+**`OP_ENGINE_BIND_ADDRESS`**
+
+For an app outside this compose project that calls the frame engine. Set, it adds deploy/compose/docker-compose.engine-published.yml, which publishes the engine's port that asks every call for a client of secrets/engine/clients.toml on OP_ENGINE_BIND_ADDRESS:OP_ENGINE_PORT. Use 127.0.0.1 for an app on this host. Any other address also needs fullchain.pem and privkey.pem in secrets/tls, or the engine refuses to start.
 
 ### API front and web app
 
@@ -335,6 +345,9 @@ Vector search: the share (percent) of a space's VectorChord index lists a search
 |---|---|---|---|---|
 | `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS` | `4` | tuning | engine | Seconds a photo waits for frame memory before the overload answer. |
 | `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS` | `15` | tuning | engine | How long one model call may run; the photo is then answered unavailable and retried. |
+| `OP_FRAME_ENGINE_CLIPS` | `false` | tuning | engine | Whether other apps may send the engine video clips (the AnalyzeVideo method). |
+| `OP_FRAME_ENGINE_CLIP_DIR` | `/var/tmp/op-frame-engine-clips` | wiring | engine | Scratch folder of the clips inside the engine's container, at most 2 GiB at once. |
+| `OP_FRAME_ENGINE_SEGMENTER` | unset | wiring | engine | Address (host:port) of the SAM 3 segmenter that answers the engine's SegmentPrompt method. |
 | `OP_FRAME_ENGINE_COLOUR_TABLES` | `2` | tuning | engine | Color-profile tables kept on the card, 1 to 64. |
 | `OP_FRAME_ENGINE_DRAIN_SECONDS` | `30` | tuning | engine | Seconds the engine lets requests finish on shutdown. |
 | `OP_FRAME_ENGINE_ENCODER_PRECISION` | `auto` | tuning | engine | Precision of the encoder networks: auto, fp16 or fp32. |
@@ -362,6 +375,18 @@ Vector search: the share (percent) of a space's VectorChord index lists a search
 **`OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS`**
 
 Deadlines: one model call (counted from the start of its batch, not from its place in the queue; canceled when it has no answer by then; the photo is answered UNAVAILABLE and the API retries), and the whole request, which also bounds the wait in the queue (answered DEADLINE_EXCEEDED, the photo then fails engine_unavailable; no decode in the API). The call deadline may not exceed the request deadline; keep the request deadline under the API's 120 s call timeout.
+
+**`OP_FRAME_ENGINE_CLIPS`**
+
+On in an install of the engine alone (`--tiers engine`), off beside the product: a clip takes a video decoder and memory of the card that the library's own videos use too. Off, the method answers `TASK_DISABLED`. A clip is at most 200 MB and one hour, and is deleted when its call ends. Clips run on the slots of the library's videos, behind them.
+
+**`OP_FRAME_ENGINE_CLIP_DIR`**
+
+An absolute path the engine may write; it is made when it is missing, and clips an earlier run left there are deleted at the start. A folder that cannot be made or written turns the clips off, and the log says so once; the engine serves everything else. Two engines may not share one folder.
+
+**`OP_FRAME_ENGINE_SEGMENTER`**
+
+Empty, the method answers `TASK_DISABLED`. Set, the engine asks the segmenter what it serves every 2 s and says so in `Capabilities`: while nothing answers at the address the method answers `ENGINE_NOT_READY`, and while the model loads `MODEL_LOADING`, both to be tried again. The segmenter caches each encoded picture, so a second click on the same photo is much quicker than the first. The installer writes `segmenter:8001` when the segmenter tier is on. On the engine's own card the engine books the segmenter's memory beside its models, so one segmenter serves one engine: two engines on one segmenter are not supported.
 
 **`OP_FRAME_ENGINE_COLOUR_TABLES`**
 
@@ -440,18 +465,18 @@ Rust server only: the second pool, for the `tracks` call (the streams and the em
 | Name | Default | Kind | Read by | What it does |
 |---|---|---|---|---|
 | `ARCFACE_MODEL` | `arcface_w600k_r50` | tuning | api | Repository name of the ArcFace face-recognition model. |
-| `CLIP_IMAGE_MODEL` | `mobileclip2_s2_image_encoder` | tuning | api | Repository name of the MobileCLIP image encoder. |
-| `CLIP_TEXT_MODEL` | `mobileclip2_s2_text_encoder` | tuning | api | Repository name of the MobileCLIP text encoder. |
+| `CLIP_IMAGE_MODEL` | `mobileclip2_s2_image_encoder` | tuning | api, engine | Repository name of the MobileCLIP image encoder. |
+| `CLIP_TEXT_MODEL` | `mobileclip2_s2_text_encoder` | tuning | api, engine | Repository name of the MobileCLIP text encoder. |
 | `FACE_DETECT_MODEL` | `scrfd_10g_bnkps` | tuning | api | Repository name of the SCRFD face detector. |
-| `OCR_DET_MODEL` | `paddleocr_det_trt_uint8` | tuning | api | Repository name of the text detection model. |
-| `OCR_REC_MODEL` | `paddleocr_rec_trt_uint8` | tuning | api | Repository name of the text recognition model. |
+| `OCR_DET_MODEL` | `paddleocr_det_trt_uint8` | tuning | api, engine | Repository name of the text detection model. |
+| `OCR_REC_MODEL` | `paddleocr_rec_trt_uint8` | tuning | api, engine | Repository name of the text recognition model. |
 | `OP_POSE_MODEL` | `yolo26_small_pose` | tuning | api | Repository name of the key-point model of the pose branch. |
-| `OP_OBB_MODEL` | `yolo26_small_obb` | tuning | api | Repository name of the rotated-box model of the obb branch. |
-| `PE_CROP_MODEL` | `pe_crop_encoder` | tuning | api | Repository name of the PE encoder of object crops. |
-| `PE_CROP_SIZE` | `224` | tuning | api | Square the crop encoder was built at: 224 or 336. |
-| `PE_IMAGE_MODEL` | `pe_image_encoder` | tuning | api | Repository name of the PE image encoder. |
-| `PE_TEXT_MODEL` | `pe_text_encoder` | tuning | api | Repository name of the PE text encoder. |
-| `YOLO_MODEL` | `yolo26_small_trt` | tuning | api | Repository name of the default object detector. |
+| `OP_OBB_MODEL` | `yolo26_small_obb` | tuning | api, engine | Repository name of the rotated-box model of the obb branch. |
+| `PE_CROP_MODEL` | `pe_crop_encoder` | tuning | api, engine | Repository name of the PE encoder of object crops. |
+| `PE_CROP_SIZE` | `224` | tuning | api, engine | Square the crop encoder was built at: 224 or 336. |
+| `PE_IMAGE_MODEL` | `pe_image_encoder` | tuning | api, engine | Repository name of the PE image encoder. |
+| `PE_TEXT_MODEL` | `pe_text_encoder` | tuning | api, engine | Repository name of the PE text encoder. |
+| `YOLO_MODEL` | `yolo26_small_trt` | tuning | api, engine | Repository name of the default object detector. |
 
 **`OP_POSE_MODEL`**
 
@@ -535,11 +560,11 @@ The address a phone is given for uploads, an http(s) origin such as https://phot
 
 | Name | Default | Kind | Read by | What it does |
 |---|---|---|---|---|
-| `OP_PLATE_TEXT_MAX_MODE` | `raw` | tuning | api | Highest plate text mode any project may use: off or raw. |
+| `OP_PLATE_TEXT_MAX_MODE` | `raw` | tuning | api, engine | Highest plate text mode any project may use: off or raw. |
 
 **`OP_PLATE_TEXT_MAX_MODE`**
 
-Advanced: the highest mode of plate text (a registration mark, a serial number) any project of this deployment may use. off: nothing is read, stored, shown or searched; raw (the default): the reading is stored as text. A project gets the lower of this and its own setting, and a project with no setting of its own gets raw, so plate text is read by default; set this to off to turn it off everywhere. A value other than off or raw refuses startup.
+Advanced: the highest mode of plate text (a registration mark, a serial number) any project of this deployment may use. off: nothing is read, stored, shown or searched; raw (the default): the reading is stored as text. A project gets the lower of this and its own setting, and a project with no setting of its own gets raw, so plate text is read by default; set this to off to turn it off everywhere. A value other than off or raw refuses startup, of the API and of the frame engine. The engine reads it at its start: under off the Plates method other apps call is off, alone and in Analyze.
 
 ### Storage and S3
 
@@ -700,6 +725,9 @@ Rust server only (engine/crates/op_ingest): the upload receiver's bounds. Photos
 | `OP_VLM_TEMPERATURE` | `0.0` | tuning | api | Sampling temperature of VLM calls. |
 | `SEGMENTER_LOG_LEVEL` | `info` | tuning | front | Log level of the segmenter. |
 | `SEGMENTER_PRECISION` | `bf16` | tuning | front | Segmenter precision: bf16, tf32 or fp32. |
+| `SEGMENTER_LOAD` | `start` | tuning | front | When the segmenter loads its model: start or on_demand. |
+| `SEGMENTER_IDLE_UNLOAD_S` | `0` | tuning | front | Seconds without work after which an on-demand segmenter gives its card memory back; 0 never. |
+| `SEGMENTER_NEED_MIB` | `3096` | tuning | front | Card memory in MiB that one load of the segmenter's model is booked with. |
 | `VLM_DTYPE` | `bfloat16` | tuning | compose | Data type the in-compose vLLM loads the model in. |
 
 **`OP_VLM_CROP_MAX_SIDE`**
@@ -721,6 +749,18 @@ Who serves OP_VLM_URL: vllm (default), ollama, anthropic or openai_compatible. I
 **`SEGMENTER_PRECISION`**
 
 bf16 (default), tf32 or fp32 (the parity reference).
+
+**`SEGMENTER_LOAD`**
+
+start (default) loads the model when the segmenter starts and keeps it on the card. on_demand loads it when a mask, a labeling pass or a test needs it, so it takes no card memory until then. A load that would leave less than 1,024 MiB of the card free is refused and asked again by the next request. The installer writes on_demand with the segmenter tier for the tiny and small footprints and for `--tiers engine,segmenter`.
+
+**`SEGMENTER_IDLE_UNLOAD_S`**
+
+Only with SEGMENTER_LOAD=on_demand. The model is never given back while it works or has work waiting. The installer writes 300 where it writes on_demand.
+
+**`SEGMENTER_NEED_MIB`**
+
+An on-demand load needs this much card memory free, and 1,024 MiB more. The default is the most the segmenter's process took of an RTX A6000 at the default precision, with 32 words or 32 clicked objects in one request.
 
 ### Video and media
 
@@ -1054,7 +1094,7 @@ Host GPU ids the trainer container is attached to, in the SAME order as the comp
 
 **`OP_TRANSCRIBE_URL`**
 
-Transcripts from your own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe"). Off until the address is set here AND a library turns on "Send speech to OpenTranscribe". Only the sound of a video is sent, only to this address, which must be on this server or your own network (a Docker host address such as http://host.docker.internal:5174 counts as this server). Give the server's own address, with no /api. Two ways to sign in; if both are set the token wins: OpenTranscribe 0.8.0 and later: a service token with the scopes media:submit and media:read. Put it in the file secrets/transcribe/token and name it below; it is read from that file and never from an environment value. Older OpenTranscribe: a dedicated user without two-step sign-in; its password is read from the file secrets/transcribe/password (named by OP_TRANSCRIBE_PASSWORD_FILE) and kept nowhere else. The server's address, for example http://opentranscribe.example:5174 (empty: not connected).
+Transcripts from your own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe"). Off until the address is set here AND a library turns on "Send speech to OpenTranscribe". Only the sound of a video is sent, only to this address, which must be on this server or your own network (a Docker host address such as http://host.docker.internal:5174 counts as this server). Give the server's own address, with no /api. Two ways to sign in; if both are set the token wins: OpenTranscribe 0.8.0 and later: a service token with the scopes media:submit, media:read and media:delete (without the last one the recordings of erased videos stay there). Put it in the file secrets/transcribe/token and name it below; it is read from that file and never from an environment value. Older OpenTranscribe: a dedicated user without two-step sign-in; its password is read from the file secrets/transcribe/password (named by OP_TRANSCRIBE_PASSWORD_FILE) and kept nowhere else. The server's address, for example http://opentranscribe.example:5174 (empty: not connected).
 
 **`OP_VALKEY_MAXMEMORY`**
 
@@ -1136,13 +1176,21 @@ The 40-hex commit of VLM_MODEL on the Hugging Face hub that vLLM serves (--revis
 | `OP_DB_SUPER_PASSWORD_FILE` | `/run/secrets/op_pg/super_password` | wiring | api | File holding the superuser password; mounted only into postgres and db-migrate. |
 | `OP_DB_VECTOR_PASSWORD_FILE` | `/run/secrets/op_pg/vector_password` | wiring | api | File holding the password of the role that makes the vector tables. |
 | `OP_DOCKER_GID` | `999` | wiring | compose | Group id of the host's Docker socket, for the GPU arbiter overlay. |
+| `OP_FRAME_ENGINE_CLIENT` | `openprocessor` | wiring | api | The name this server signs its frame engine calls with. |
+| `OP_FRAME_ENGINE_CLIENT_SECRET_FILE` | unset | wiring | api | File holding this server's frame engine client secret. |
+| `OP_FRAME_ENGINE_CLIENTS_FILE` | unset | wiring | engine | File naming who may call the frame engine, each with its secret and limits. |
 | `OP_FRAME_ENGINE_CROP_MAX_SIDE` | `0` | wiring | engine | Long-side cap for crop JPEGs the engine cuts; compose passes OP_CROP_MAX_SIDE. |
 | `OP_FRAME_ENGINE_LANDING_ROOT` | `/data/store/landing` | wiring | engine | Folder the engine reads uploaded photos from by key. |
 | `OP_FRAME_ENGINE_METRICS_PORT` | `8002` | wiring | api | Prometheus port of the frame engine inside its container. |
 | `OP_FRAME_ENGINE_MODEL_DIR` | `/models` | wiring | engine | Model repository the engine runs its models from. |
 | `OP_FRAME_ENGINE_PORT` | `8001` | wiring | engine | gRPC port of the frame engine inside its container. |
 | `OP_FRAME_ENGINE_PRELOAD` | unset | wiring | engine | Models the engine loads at start; compose derives it from OP_MODEL_PRELOAD. |
+| `OP_FRAME_ENGINE_PUBLISHED_ON` | unset | wiring | engine | Host address the published engine port is bound to. |
+| `OP_FRAME_ENGINE_PUBLISHED_PORT` | unset | wiring | engine | Second gRPC port of the engine inside its container, for callers outside compose. |
+| `OP_FRAME_ENGINE_QUEUE_CLASS` | unset | tuning | api | Queue class of this process's engine calls: live, interactive, bulk or backfill. |
 | `OP_FRAME_ENGINE_SOURCE_ROOT` | `/data/keys` | wiring | engine | Folder of the source photos the engine reads by key. |
+| `OP_FRAME_ENGINE_TLS_CERT_FILE` | unset | wiring | engine | Certificate chain (PEM) the published engine port answers with. |
+| `OP_FRAME_ENGINE_TLS_KEY_FILE` | unset | wiring | engine | Key (PEM) of the certificate of the published engine port. |
 | `OP_FRAME_ENGINE_TRT_LIB_DIR` | `/opt/nvidia/lib` | wiring | engine | Folder of the TensorRT libraries the engine loads. |
 | `OP_FRAME_ENGINE_URL` | `frame-engine:8001` | wiring | api | Address the API calls the frame engine at. |
 | `OP_GID` | `1000` | wiring | compose | Group id the services run as; the installer writes your own. |
@@ -1188,6 +1236,7 @@ The 40-hex commit of VLM_MODEL on the Hugging Face hub that vLLM serves (--revis
 | `OP_VLM_WORKER_METRICS_PORT` | `4610` | wiring | workers | Metrics port of the VLM and auto-label workers; 0 turns it off. |
 | `OP_WORKER_METRICS_PORT` | `9808` | wiring | api | Metrics port of every Celery worker container; 0 turns it off. |
 | `PROMETHEUS_MULTIPROC_DIR` | unset | wiring | api | Folder Prometheus client processes share their metrics in; compose sets it. |
+| `SEGMENTER_GRPC_PORT` | `8001` | wiring | front | gRPC port the segmenter binds inside its container for the engine; published on no host port. |
 | `SEGMENTER_LISTEN_PORT` | `8000` | wiring | front | HTTP port the segmenter binds inside its container; not the host port SEGMENTER_PORT. |
 | `SEGMENTER_MODEL_DIR` | `/models/sam3` | wiring | front | Folder inside the segmenter container where its weights are mounted read-only. |
 | `WEB_CONCURRENCY` | unset | wiring | api | API worker count uvicorn reads; compose passes API_WORKERS here. |
@@ -1236,17 +1285,45 @@ The login role that makes the per-space vector tables (fixed name op_vector); sa
 
 Group id of the host's /var/run/docker.sock (`stat -c %g /var/run/docker.sock`); the arbiter overlay adds it to the worker so the non-root user can use the socket. Default 999.
 
+**`OP_FRAME_ENGINE_CLIENT`**
+
+Sent as `op-client` with every call to the frame engine, next to the secret of `OP_FRAME_ENGINE_CLIENT_SECRET_FILE`; the engine's clients file names it.
+
+**`OP_FRAME_ENGINE_CLIENT_SECRET_FILE`**
+
+Read again when the file changes and sent as `authorization: Bearer` with every call. Unset sends no sign-in entry, for an engine on loopback without a clients file. A file that is set and cannot be read stops the process at its start. A refused sign-in is never retried: the log names this file, the model routes and `/curation/health` answer 503 `engine_credentials_refused`, and ingest waits (`engine_unavailable`, no attempt of a bulk run used).
+
+**`OP_FRAME_ENGINE_CLIENTS_FILE`**
+
+TOML, at most 16 `[[client]]` tables: `name`, `secret_file`, `max_class` (live, interactive, bulk or backfill), `max_in_flight`, `mounts` and `operator`. Every call but the one that asks whether the engine lives signs in as one of them; loading a model, the raw model calls and the video service are an operator's. Neither this file nor a secret file may be readable by every user of the host (mode 0440 and a group is fine). The engine reads them again every five seconds and at SIGHUP, with no restart; a file it cannot use keeps the clients it had and is logged. A bad file at the start stops the start. Unset, the engine listens on 127.0.0.1 only and asks nobody for a secret.
+
 **`OP_FRAME_ENGINE_LANDING_ROOT`**
 
 Reading a photo by key (the native engine only; the Python engine has no such input): the directories a `landing/...` and a `source/...` key are read under, mounted read-only into the engine's container. A key whose root is unset is refused (INVALID_ARGUMENT, root_not_configured). A file the claim says is larger than OP_FRAME_ENGINE_MAX_MESSAGE_MIB answers too_large and is not opened; the engine reads each file once. A local store's landing folder must be &lt;store dir&gt;/landing.
 
 **`OP_FRAME_ENGINE_MODEL_DIR`**
 
-The models the engine runs in its own process. MODEL_DIR is the absolute path of the model repository (`<name>/config.pbtxt` and `<name>/<version>/model.safetensors` with `model.json`); a model's family (yolo, pe, clip, plate, faces, ocr) is the `architecture` its model.json names. PRELOAD is a comma-separated list of models loaded before the engine serves, in order (needs MODEL_DIR); a model that is unknown, of no family or too big for the card's ledger refuses the start and says why. Every other model loads on a repository call, and idle unload arrives the same way. The stub engine (--pipeline stub, for tests) serves MODEL_DIR's configs through the same repository, with no card and no weights. YOLO_PRECISION is auto (default), fp32 or fp16 for the YOLO detectors; a loaded model has one precision: an image whose FP16 pass is not finite fails (fp16_non_finite) and is counted, never rerun in FP32. FACES_PRECISION is the same for the face networks (the SCRFD detector and the ArcFace recognizer). auto is FP16 on a card of compute capability 8.0 or newer (tensor cores) and FP32 below, for example on an sm_75 card, with a note in the log; fp32 or fp16 name it; fp16 on an older card refuses the model. ENCODER_PRECISION and OCR_PRECISION are the same choice for the image encoders (PE and MobileCLIP) and for the OCR networks with the plate reader. The TensorRT executor runs its FP16 engine alone (auto builds the FP32 one too, for a card that resolves to FP32); the rust executor runs its own FP16 forms (an FP16 image whose outputs are not finite fails with fp16_non_finite and is counted on both). On either executor auto is FP16 from compute capability 8.0 and FP32 below, except the two PP-OCR networks, which stay FP32 under auto: the recognizer's FP16 form reads 97.98% of lines the same on the rust executor and 96.88% as a TensorRT engine (under the 99% bar), the detector's FP16 map matches the FP32 mask at 0.889 IoU at worst as a TensorRT engine (under the 0.95 bar). engine/kernels/precision_bars.toml holds the bars and, in its [auto] table, what auto does with each of the two on each executor: fp32, or evidence, which runs FP16 only where committed accuracy rows pass for the model's weights and the card class. No value is evidence today. Under auto the TensorRT build makes the FP16 engine of one of the two only once its TensorRT value is evidence. fp16 runs every network of the setting FP16, those two too, and refuses a card below 8.0. The text towers stay FP32 always. PE_PRECISION is auto (default), fp32 or tf32 for the linear layers of the PE image encoder on the rust executor: auto is TF32 tensor cores on compute capability 8.0 or newer and FP32 below; tf32 on an older card refuses the model. VRAM_RESERVE_MIB is card memory the engine's ledger leaves out (the CUDA context, library workspaces, what other processes on the card grow into), and each lease of a load is granted only while the card's own free memory still holds it, the rest of that load and the reserve; a load that does not fit is refused with the figures (RESOURCE_EXHAUSTED), before the driver is asked. The frame pool (OP_FRAME_ENGINE_POOL_MIB) is leased from the same ledger, and a pool that does not fit the card refuses the start.
+The models the engine runs in its own process. MODEL_DIR is the absolute path of the model repository (`<name>/config.pbtxt` and `<name>/<version>/model.safetensors` with `model.json`); a model's family (yolo, pe, clip, plate, faces, ocr) is the `architecture` its model.json names. PRELOAD is a comma-separated list of models loaded before the engine serves, in order (needs MODEL_DIR); a model that is unknown, of no family or too big for the card's ledger refuses the start and says why. Every other model loads on a repository call, and idle unload arrives the same way. The stub engine (--pipeline stub, for tests) serves MODEL_DIR's configs through the same repository, with no card and no weights. YOLO_PRECISION is auto (default), fp32 or fp16 for the YOLO detectors; a loaded model has one precision: an image whose FP16 pass is not finite fails (fp16_non_finite) and is counted, never rerun in FP32. FACES_PRECISION is the same for the face networks (the SCRFD detector and the ArcFace recognizer). auto is FP16 on a card of compute capability 8.0 or newer (tensor cores) and FP32 below, for example on an sm_75 card, with a note in the log; fp32 or fp16 name it; fp16 on an older card refuses the model. ENCODER_PRECISION and OCR_PRECISION are the same choice for the image encoders (PE and MobileCLIP) and for the OCR networks with the plate reader. The TensorRT executor runs its FP16 engine alone (auto builds the FP32 one too, for a card that resolves to FP32); the rust executor runs its own FP16 forms (an FP16 image whose outputs are not finite fails with fp16_non_finite and is counted on both). On either executor auto is FP16 from compute capability 8.0 and FP32 below, except the two PP-OCR networks, which stay FP32 under auto: the recognizer's FP16 form reads 97.98% of lines the same on the rust executor and 96.88% as a TensorRT engine (under the 99% bar), the detector's FP16 map matches the FP32 mask at 0.889 IoU at worst as a TensorRT engine (under the 0.95 bar). engine/kernels/precision_bars.toml holds the bars and, in its [auto] table, what auto does with each of the two on each executor: fp32, or evidence, which runs FP16 only where committed accuracy rows pass for the model's weights and the card class. No value is evidence today. Under auto the TensorRT build makes the FP16 engine of one of the two only once its TensorRT value is evidence. fp16 runs every network of the setting FP16, those two too, and refuses a card below 8.0. The text towers stay FP32 always. PE_PRECISION is auto (default), fp32 or tf32 for the linear layers of the PE image encoder on the rust executor: auto is TF32 tensor cores on compute capability 8.0 or newer and FP32 below; tf32 on an older card refuses the model. VRAM_RESERVE_MIB is card memory the engine's ledger leaves out (the CUDA context, library workspaces, what other processes on the card grow into), and each lease of a load is granted only while the card's own free memory still holds it, the rest of that load and what must stay free: the reserve, or the part of the frame pool not filled yet where that is larger. A load that does not fit is refused with the figures (RESOURCE_EXHAUSTED), before the driver is asked. The frame pool (OP_FRAME_ENGINE_POOL_MIB) is leased from the same ledger, and a pool that does not fit the card refuses the start.
 
 **`OP_FRAME_ENGINE_PORT`**
 
 Ports inside the container (gRPC, Prometheus metrics), message size cap, shutdown drain and the readiness check interval.
+
+**`OP_FRAME_ENGINE_PUBLISHED_ON`**
+
+An IP address; unset counts as a public one. Anything but a loopback address needs a certificate (`OP_FRAME_ENGINE_TLS_CERT_FILE`), or the engine does not start.
+
+**`OP_FRAME_ENGINE_PUBLISHED_PORT`**
+
+Unset: there is none. It needs `OP_FRAME_ENGINE_CLIENTS_FILE`, and shares the clients, their limits and the engine's own limit of requests with `OP_FRAME_ENGINE_PORT`. A connection may have 64 calls open.
+
+**`OP_FRAME_ENGINE_QUEUE_CLASS`**
+
+Unset: the API's calls are `interactive`, every worker's `bulk`. An ingest call is `bulk`, a re-run or re-read of stored photos `backfill` and a call a person waits on `interactive` whatever this says.
+
+**`OP_FRAME_ENGINE_TLS_CERT_FILE`**
+
+Read at the start only: a renewed certificate needs a restart. The chain and its key are set both or neither; a path with no file at it counts as not set, and is allowed only while the port is published on loopback.
 
 **`OP_FRAME_ENGINE_URL`**
 
@@ -1366,6 +1443,7 @@ Port of the /metrics server in every Celery worker container (0 turns it off). I
 |---|---|---|---|---|
 | `DCGM_PORT` | `4610` | port | compose | Host port of the GPU metrics exporter (profile monitoring). |
 | `FLOWER_PORT` | `4615` | port | compose | Host port of Flower, the Celery monitor (profile monitoring). |
+| `OP_ENGINE_PORT` | `4620` | port | compose | Host port of the frame engine's signed gRPC port, when OP_ENGINE_BIND_ADDRESS is set. |
 | `FRAME_ENGINE_METRICS_PORT` | `4613` | port | compose | Host port of the frame engine's Prometheus metrics. |
 | `GRAFANA_PORT` | `4605` | port | api | Host port of Grafana (profile monitoring). |
 | `LOKI_PORT` | `4606` | port | compose | Host port of Loki (profile monitoring). |
@@ -1624,6 +1702,10 @@ A secret is a file, never an environment value. Compose mounts the files of `sec
 | `OP_DB_OWNER_PASSWORD_FILE` | `/run/secrets/op_pg/owner_password` | File holding the password of the database owner role. |
 | `OP_DB_SUPER_PASSWORD_FILE` | `/run/secrets/op_pg/super_password` | File holding the superuser password; mounted only into postgres and db-migrate. |
 | `OP_DB_VECTOR_PASSWORD_FILE` | `/run/secrets/op_pg/vector_password` | File holding the password of the role that makes the vector tables. |
+| `OP_FRAME_ENGINE_CLIENT_SECRET_FILE` | unset | File holding this server's frame engine client secret. |
+| `OP_FRAME_ENGINE_CLIENTS_FILE` | unset | File naming who may call the frame engine, each with its secret and limits. |
+| `OP_FRAME_ENGINE_TLS_CERT_FILE` | unset | Certificate chain (PEM) the published engine port answers with. |
+| `OP_FRAME_ENGINE_TLS_KEY_FILE` | unset | Key (PEM) of the certificate of the published engine port. |
 | `OP_LIBRARY_SECRETS_DIR` | `/run/secrets/op_library` | Folder of the calendar connection's secrets (read-only mount of secrets/library). |
 | `OP_MAINTENANCE_FILE` | `/run/op-maintenance/state.json` | State file a restore writes and the front reads; a bad file refuses every request. |
 | `OP_OIDC_CLIENT_SECRET_FILE` | `/run/secrets/oidc/client_secret` | File holding the single sign-on client secret (mount it read-only). |

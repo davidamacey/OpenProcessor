@@ -1,0 +1,2 @@
+# Lane msk-crate: the licence texts come from the source that was built, not from a path with the version in it.
+tests/test_segmenter_dockerfile.py::test_the_licence_copied_from_the_crate_is_the_pinned_version	python: tests/test_segmenter_dockerfile.py::test_the_licences_are_copied_from_the_source_that_was_built

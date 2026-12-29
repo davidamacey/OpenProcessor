@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -178,7 +179,7 @@ def test_the_migrated_env_passes_the_python_guard(tmp_path: Path) -> None:
     assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
     code = 'from src.config.retired_env import reject_retired_env; reject_retired_env(); print("clean")'
     done = subprocess.run(
-        [str(REPO_ROOT / '.venv/bin/python'), '-c', code],
+        [sys.executable, '-c', code],
         cwd=REPO_ROOT,
         env={**{k: v for k, v in os.environ.items() if k in ('PATH', 'HOME')}, **_keys(env)},
         capture_output=True,

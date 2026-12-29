@@ -58,6 +58,7 @@ fn late_bed<'a>(
         clock,
         calls,
         answers: Answers {
+            plates: None,
             states: BTreeMap::new(),
             reported: parse_plan(FACES_LATE.as_bytes(), false, false)
                 .expect("plan")

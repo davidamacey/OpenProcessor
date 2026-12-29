@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from fixtures import seed_server
+from fixtures import seed_cache, seed_server
 from fixtures.seed_janitor import CacheJanitor
 
 
@@ -136,6 +136,57 @@ def test_a_prune_over_the_cap_keeps_the_base_in_use_and_drops_the_older_one() ->
     )
     janitor._cap_gb = 1.0
     assert janitor.prune().entries == ['op_seed_a']
+
+
+@pytest.mark.parametrize(
+    ('make_room', 'dropped'),
+    [
+        (True, ['op_seed_oldest', 'op_seed_older']),
+        (False, []),
+    ],
+)
+def test_a_servers_own_cache_makes_room_before_it_builds_the_next_seed(
+    monkeypatch: pytest.MonkeyPatch, make_room: bool, dropped: list[str]
+) -> None:
+    """A run's own server lives in the memory or on the disk of one CI runner: the seeds of a whole run (about
+    86 GiB) filled it, because the cap was applied once, before the first build. The seed server keeps its cap
+    for the start of a run and the prune."""
+    monkeypatch.delenv('OP_TEST_SEED_CACHE_GB', raising=False)
+    janitor, log = _janitor(
+        [
+            _entry('op_seed_oldest', 'm:oldest', age=HOUR, used=3 * HOUR),
+            _entry('op_seed_older', 'm:older', age=HOUR, used=2 * HOUR),
+            _entry('op_seed_newest', 'm:newest', age=HOUR, used=HOUR),
+        ]
+    )
+    cache = seed_cache.SeedCache(
+        seed_cache.CacheSetup(
+            conninfo=lambda _db: '',
+            build_base=lambda _name: None,
+            template_parts=dict,
+            image_id='i',
+            server_command=[],
+            run_id='run-x',
+            worker='main',
+            cap_gb=1.0,
+            make_room=make_room,
+        )
+    )
+    cache._locks, cache._registry, cache._admin = janitor._locks, janitor._registry, janitor._admin
+
+    def stop_at_the_recipe(_conninfo: str) -> None:
+        raise RuntimeError('the recipe would run now')
+
+    monkeypatch.setattr(seed_cache, 'recipe_connection', stop_at_the_recipe)
+    with pytest.raises(RuntimeError, match='the recipe would run now'):
+        cache._build(seed_cache.Seed(_recipe), 'op_base', 'b' * 64, None, seed_cache.CopyTiming())
+    created = next(i for i, s in enumerate(log) if s.startswith('CREATE DATABASE'))
+    drops = [s.split('"')[1] for s in log[:created] if s.startswith('DROP DATABASE')]
+    assert drops == dropped
+
+
+def _recipe(_conn: Any) -> dict[str, Any]:
+    return {'project': 'p'}
 
 
 def _over_cap(runs: list[tuple[Any, ...]]) -> CacheJanitor:

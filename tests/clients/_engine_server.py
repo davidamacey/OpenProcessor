@@ -36,7 +36,8 @@ PE_TEXT = 'pe_text_encoder'
 DEVICE_FULL = (
     'paddleocr_det_trt_uint8 workspace: 1513349200 bytes requested but the device reports '
     '2345074688 free, of which 0 are leased to allocations still being made and 1073741824 must '
-    'stay free (memory no lease names: the CUDA context, library pools, other processes)'
+    'stay free (the larger of the headroom for memory no lease names: the CUDA context, library '
+    'pools, other processes; and the 0 leased bytes the frame pool has not filled yet)'
 )
 
 CONTRACT = json.loads(

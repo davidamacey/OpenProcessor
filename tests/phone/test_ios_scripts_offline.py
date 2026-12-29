@@ -63,6 +63,17 @@ def test_one_xcodebuild_option_per_sweep_class(option: str, tmp_path: Path) -> N
     )
 
 
+def test_the_parts_of_the_sweep_hold_every_class_once_and_ci_runs_them_all(tmp_path: Path) -> None:
+    parts = [_lib(f'screenshot_test_args -only-testing {part}/2', tmp_path) for part in (1, 2)]
+    assert all(parts)
+    assert sorted(parts[0] + parts[1]) == sorted(
+        _lib('screenshot_test_args -only-testing', tmp_path)
+    )
+    workflow = (IOS.parents[1] / '.github/workflows/phone-ios.yml').read_text()
+    assert 'part: [1, 2]' in workflow
+    assert '--screens-only --part ${{ matrix.part }}/2' in workflow
+
+
 def test_screens_runs_the_sweep_and_a_device_run_skips_it() -> None:
     screens = (SCRIPTS / 'screens.sh').read_text()
     runner = (SCRIPTS / 'test.sh').read_text()

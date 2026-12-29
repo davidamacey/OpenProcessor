@@ -36,3 +36,25 @@ snapshot() { # FILE
     curl -fsS --max-time 10 "http://127.0.0.1:$((PORT_BASE + 1))/metrics" > "$1" \
         || echo "  no /metrics snapshot: $1" >&2
 }
+
+# The sign-in at the engine's door. engine_up.sh writes a clients file and one throw-away secret per client here
+# (git-ignored; the folder is this user's alone, the files are readable by the engine's user in the container).
+BENCH_CLIENT_DIR=${BENCH_CLIENT_DIR:-$REPO_ROOT/artifacts_local/bench_clients}
+
+# Sets sign to the flags that make a load client call as bench-bulk. It is empty when engine_up.sh wrote no
+# secret, or the binary was built before the door and has no such flags (the engine of its time has none).
+sign_flags() { # LOADGEN SUBCOMMAND
+    sign=()
+    [[ -r $BENCH_CLIENT_DIR/bench-bulk ]] || return 0
+    local help
+    help=$("$1" "$2" --help 2>&1) || true
+    [[ $help == *--secret-file* ]] || return 0
+    sign=(--client bench-bulk --secret-file "$BENCH_CLIENT_DIR/bench-bulk" --queue-class bulk)
+}
+
+# The same sign-in for the kit's Python clients (src/config/engine_client.py reads it).
+export_python_sign_in() {
+    [[ -r $BENCH_CLIENT_DIR/bench-bulk ]] || return 0
+    export OP_FRAME_ENGINE_CLIENT=bench-bulk OP_FRAME_ENGINE_CLIENT_SECRET_FILE=$BENCH_CLIENT_DIR/bench-bulk
+    export OP_FRAME_ENGINE_QUEUE_CLASS=bulk
+}

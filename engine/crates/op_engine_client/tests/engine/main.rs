@@ -14,5 +14,6 @@ mod native_engine;
 mod obb;
 mod plans;
 mod retries;
+mod sign_in;
 mod stub_engine;
 mod support;

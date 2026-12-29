@@ -1,0 +1,216 @@
+{
+ "generated_by": "scripts/codegen/vision_mapping_goldens.py",
+ "function": "src.services.detection.region_text.read_dominant_text",
+ "cases": [
+  {
+   "reading": "7ABC123",
+   "confidence": 0.97,
+   "text": "7ABC123"
+  },
+  {
+   "reading": "7abc123",
+   "confidence": 0.97,
+   "text": "7ABC123"
+  },
+  {
+   "reading": "AB-12 CD",
+   "confidence": 0.8,
+   "text": "AB12CD"
+  },
+  {
+   "reading": "ÄB12",
+   "confidence": 0.9,
+   "text": "B12"
+  },
+  {
+   "reading": "STRAßE1",
+   "confidence": 0.9,
+   "text": "STRASSE1"
+  },
+  {
+   "reading": "A",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "--",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "A1",
+   "confidence": 0.99,
+   "text": "A1"
+  },
+  {
+   "reading": "AB12345678",
+   "confidence": 0.99,
+   "text": "AB12345678"
+  },
+  {
+   "reading": "AB123456789",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "XK42",
+   "confidence": 0.6,
+   "text": "XK42"
+  },
+  {
+   "reading": "XK42",
+   "confidence": 0.5999,
+   "text": ""
+  },
+  {
+   "reading": "NO PLATE",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NOP",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NO",
+   "confidence": 0.99,
+   "text": "NO"
+  },
+  {
+   "reading": "NOPLATE1",
+   "confidence": 0.99,
+   "text": "NOPLATE1"
+  },
+  {
+   "reading": "999",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "99",
+   "confidence": 0.99,
+   "text": "99"
+  },
+  {
+   "reading": "12345",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "CBA",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "ABD",
+   "confidence": 0.99,
+   "text": "ABD"
+  },
+  {
+   "reading": "135",
+   "confidence": 0.99,
+   "text": "135"
+  },
+  {
+   "reading": "AB1",
+   "confidence": 0.99,
+   "text": "AB1"
+  },
+  {
+   "reading": "N/A",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "BLANK",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "EMPTY",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "ILLEGIBLE",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NA",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NAN",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NIL",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NONE",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NOTAPPLICABLE",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NOTAVAILABLE",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NOTEXT",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NOTLEGIBLE",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NOTREADABLE",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NOTVISIBLE",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "NULL",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "OBSCURED",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "REDACTED",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "UNKNOWN",
+   "confidence": 0.99,
+   "text": ""
+  },
+  {
+   "reading": "UNREADABLE",
+   "confidence": 0.99,
+   "text": ""
+  }
+ ]
+}

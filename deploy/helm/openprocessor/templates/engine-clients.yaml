@@ -1,0 +1,22 @@
+{{- /*
+The engine's clients: its clients file and the product's secret, which the frame engine needs before it listens
+beyond its own pod. A Secret of its own, made also beside secrets.existingSecret (the user's Secret has no such
+keys, and the upgrade of his release would fail). `lookup` keeps both keys across upgrades, the owner's edits
+included. Where `lookup` finds nothing (GitOps), name your own Secret in secrets.engineClientsSecret.
+*/}}
+{{- if not .Values.secrets.engineClientsSecret }}
+{{- $name := include "op.engineClientsSecretName" . }}
+{{- $old := (lookup "v1" "Secret" .Release.Namespace $name).data | default dict }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+data:
+  openprocessor: {{ include "op.keep" (dict "old" $old "key" "openprocessor" "make" (randAlphaNum 48)) }}
+  clients.toml: {{ include "op.keep" (dict "old" $old "key" "clients.toml" "make" (include "op.engineClientsToml" .)) }}
+{{- end }}

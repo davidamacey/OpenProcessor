@@ -57,3 +57,18 @@ def test_the_vram_table_measures_an_engine_of_its_own_after_the_gpu_stack_is_dow
     assert lines.index(measure) > next(
         i for i, ln in enumerate(lines) if ln.startswith('[stack-gpu-down] ')
     )
+
+
+def test_every_step_that_calls_the_stacks_engine_itself_names_the_harness_clients_secret(
+    full_plan: str,
+) -> None:
+    """The engine of a stack has a clients file: a step without the secret is refused on its first call."""
+    lines = [ln.replace('\\', '') for ln in command_lines(full_plan)]
+    calls = [ln for ln in lines if '$(ids frame-engine)' in ln]
+    own = [ln for ln in calls if ln.startswith(('[py-gpu] ', '[rust-stack] '))]
+    assert [ln.split()[0] for ln in own] == ['[py-gpu]', '[rust-stack]']
+    for line in own:
+        name = 'OP_FRAME_ENGINE_CLIENT_SECRET_FILE='
+        assert name in line, line[:200]
+        value = line.split(name, 1)[1].split(';', 1)[0].split()[0]
+        assert value.endswith('/stacks/op-r3-gpu/secrets/engine/clients/openprocessor'), value

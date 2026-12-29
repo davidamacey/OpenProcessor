@@ -187,7 +187,7 @@ impl KeyedRoots {
             Root::Projects => stored_source_path(dir, file.key()),
             _ => resolve_under(dir, file.key()),
         }
-        .map_err(resolve_refusal)?;
+        .map_err(|e| resolve_refusal(&e))?;
         read_checked(&path, file)
     }
 
@@ -204,9 +204,8 @@ impl KeyedRoots {
         self.within_limit(file)?;
         let bytes = originals::read(durable, file.key(), self.max_bytes)
             .await
-            .map_err(stored_refusal)?;
-        file.claim()
-            .check(&bytes)
+            .map_err(|e| stored_refusal(&e, file.key()))?;
+        file.check(&bytes)
             .map_err(|e| refuse("changed", e.to_string()))?;
         Ok(bytes)
     }
@@ -229,15 +228,15 @@ impl KeyedRoots {
 
 /// The status of a stored original that could not be read. `originals::read` refuses a key that is
 /// not an original's (`FileRef` has already ruled that out) and an object over the limit it was
-/// given, which is the `Refused` seen here.
-fn stored_refusal(e: StorageError) -> Refusal {
-    let status = match &e {
+/// given, which is the `Refused` seen here. The detail is logged, so `key` is taken out of it.
+fn stored_refusal(e: &StorageError, key: &str) -> Refusal {
+    let status = match e {
         StorageError::NotFound { .. } => "missing",
         StorageError::SizeMismatch { .. } => "changed",
         StorageError::Refused { .. } => "too_large",
         _ => "unreadable",
     };
-    refuse(status, e.to_string())
+    refuse(status, e.to_string().replace(key, "KEY"))
 }
 
 fn open_nonblocking(path: &Path) -> io::Result<File> {
@@ -246,17 +245,17 @@ fn open_nonblocking(path: &Path) -> io::Result<File> {
     OpenOptions::new().read(true).custom_flags(flags).open(path)
 }
 
-fn resolve_refusal(e: KeyError) -> Refusal {
-    match &e {
-        KeyError::Unresolvable { source, .. }
-            if matches!(
-                source.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            ) =>
-        {
-            refuse("missing", e.to_string())
-        }
-        _ => refuse("unreadable", e.to_string()),
+/// The status of a key that leads to no file. The detail is logged, so it leaves the key out.
+fn resolve_refusal(e: &KeyError) -> Refusal {
+    match e {
+        KeyError::Unresolvable { source, .. } => match source.kind() {
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => {
+                refuse("missing", source.to_string())
+            }
+            _ => refuse("unreadable", source.to_string()),
+        },
+        KeyError::OutsideRoot { .. } => refuse("unreadable", "the key leads outside its root"),
+        _ => refuse("unreadable", "the key names no file a photo is read from"),
     }
 }
 
@@ -290,8 +289,7 @@ fn read_checked(path: &Path, file: &FileRef) -> Result<Bytes, Refusal> {
     open.take(claim.size.saturating_add(1))
         .read_to_end(&mut buffer)
         .map_err(|e| io_refusal(&e))?;
-    claim
-        .check(&buffer)
+    file.check(&buffer)
         .map_err(|e| refuse("changed", e.to_string()))?;
     Ok(Bytes::from(buffer))
 }

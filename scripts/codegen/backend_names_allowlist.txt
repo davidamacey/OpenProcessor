@@ -67,3 +67,4 @@ LICENSE	NVIDIA Triton Inference Server	upstream credit: the licence of the vendo
 tests/scripts/test_round_nodes.py	triton=\{card\}	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
 tests/scripts/test_round_sh.py	'triton=2,	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
 tests/scripts/test_round_v070.py	"triton=2,	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
+engine/crates/frame_engine/assets/clip/tokenizer.json	"triton</w>"	a token of openai/clip-vit-base-patch32's vocabulary, not a name of this project

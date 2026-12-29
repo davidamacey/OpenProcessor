@@ -1,0 +1,465 @@
+---
+title: Use the engine from another app
+---
+
+# Use the engine from another app
+
+The image engine (the service `frame-engine`) reads pictures and runs the models. Another app on your network
+can use it. It sends a picture and gets back boxes with class names, faces, lines of text or vectors. It signs in
+with its own name and secret. The engine keeps nothing the app sends.
+
+The interface is gRPC, package `op.vision.v1beta1`. It is a beta: it becomes `op.vision.v1` when it is frozen,
+and that changes every call path once. The methods are listed in [Vision methods](../reference/vision-methods.mdx).
+
+The engine is not made for the open internet. Read
+[Other apps that use the image engine](https://github.com/davidamacey/OpenProcessor/blob/main/SECURITY.md#other-apps-that-use-the-image-engine)
+before you publish its port.
+
+You can run the engine with the rest of OpenProcessor or on its own. For the engine alone, without the
+database and the web app, install with `--tiers engine`
+([installation](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md#the-image-engine-alone)),
+or `--tiers engine,segmenter` for [AI masks](#click-to-mask) too.
+
+## Add a client
+
+The operator of the engine does this once per app, in the install folder:
+
+```bash
+./openprocessor engine-clients add my-app
+```
+
+A name is 1 to 64 of `a-z`, `0-9` and `-`, and does not start with `-`. The command makes a secret, writes it to
+`secrets/engine/clients/my-app` and prints what the other app needs: the network, the address, the secret file
+and a compose snippet. It never prints the secret. The running engine reads the change with no restart.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--class live\|interactive\|bulk\|backfill` | `bulk` | the highest [queue class](#queue-classes) the app may ask for |
+| `--in-flight N` | 16; 4 for `live` and `interactive` | how many calls the app may have running or waiting at once |
+| `--mount PATH` | none | a folder the app may name by file key, repeatable ([below](#send-a-picture)) |
+
+```bash
+./openprocessor engine-clients list              # names, classes, limits, mounts
+./openprocessor engine-clients check my-app      # the engine accepts this secret and refuses a wrong one
+./openprocessor engine-clients rotate my-app     # a new secret in the same file
+./openprocessor engine-clients remove my-app     # the app is refused from now on
+```
+
+The engine knows at most 16 clients. One of them, `openprocessor`, is the product's own and cannot be removed.
+
+## Connect
+
+Every call needs the address, the client name and the secret. There are three places the app can run.
+
+The examples below assume the default project name `openprocessor`. The secret file is readable only by the user
+who installed the engine, so run the other app as that user.
+
+### From another container on the same host
+
+The engine is on the network `openprocessor_engine_net`, under the name `openprocessor-engine`, port 8001. Nothing
+needs to be published. In the other app's compose file, join the network and mount the secret. The `add` command
+prints this block with your own paths:
+
+```yaml
+services:
+  your-app:
+    networks: [default, engine_net]
+    volumes:
+      - type: bind
+        source: /path/to/the/install/secrets/engine/clients/my-app
+        target: /run/secrets/op_engine_client_secret
+        read_only: true
+        bind:
+          create_host_path: false
+networks:
+  engine_net:
+    external: true
+    name: openprocessor_engine_net
+```
+
+The address is `openprocessor-engine:8001`. It has no TLS: the traffic stays inside the host's own networks.
+
+### From the same host, outside a container
+
+Publish the engine's signed port:
+
+```bash
+./openprocessor engine-clients publish
+```
+
+It opens `127.0.0.1:4620` (the command prints the port it used; it takes the next free one when 4620 is taken)
+and recreates the engine, which loads its models again. Close it with
+`./openprocessor engine-clients unpublish`.
+
+The port speaks TLS when `secrets/tls` holds a certificate, as on an install whose web app is on the network. The
+lines `add` prints say which. With TLS, give the app the authority that signed the certificate, for one the
+installer made `secrets/tls-ca/ca.pem`, and use `localhost` as the host name. Without a certificate the port is
+plain, and only this computer can reach it.
+
+### From another machine
+
+The port needs TLS beyond this computer. An install with the web app on the network already has a certificate
+(`./openprocessor network lan`). On the engine alone, make one. Replace `LAN_ADDRESS` with the engine host's
+address on your network:
+
+```bash
+mkdir -p secrets/tls-ca
+chmod 700 secrets/tls-ca
+bash scripts/tls/make_self_signed.sh --ca secrets/tls-ca secrets/tls LAN_ADDRESS
+```
+
+Then publish on that address:
+
+```bash
+./openprocessor engine-clients publish --address LAN_ADDRESS
+```
+
+The address must be `127.0.0.1` or one of the host's private network addresses. A public address is refused, and
+so is the range `100.64.0.0/10`, which some VPNs use. Copy `secrets/tls-ca/ca.pem` and the client's secret file to
+the other machine, keep the secret readable by its owner only, and use the address `LAN_ADDRESS:4620` with the
+certificate file. A renewed certificate needs a restart of the engine (`./openprocessor restart frame-engine`).
+A port published by Docker is not filtered by `ufw` or `firewalld` rules.
+
+## The first call
+
+### With the Python package
+
+The package `openprocessor-vision` is in this repository under `clients/python`. It needs Python 3.12 or newer
+and is not on PyPI:
+
+```bash
+pip install ./clients/python     # or "./clients/python[pages]" for large pages
+```
+
+```python
+from pathlib import Path
+
+from openprocessor_vision import VisionClient, pb
+
+with VisionClient('openprocessor-engine:8001', 'my-app', '/run/secrets/op_engine_client_secret') as vision:
+    photo = pb.ImageSource(content=Path('photo.jpg').read_bytes())
+    reply = vision.stub.Detect(pb.DetectRequest(image=photo))
+    for found in reply.result.detections:
+        box = found.box
+        print(found.class_name, round(found.score, 2), box.x1, box.y1, box.x2, box.y2)
+```
+
+Box coordinates run from 0.0 to 1.0 on the photo as it is displayed. The package sends the sign-in with every
+call, gives each call a deadline of 30 seconds (`timeout=` changes it) and takes messages up to 16 MiB. From the
+same host or another machine, change the address and pass `ca_file`:
+
+```python
+VisionClient('localhost:4620', 'my-app', 'my-app.secret', ca_file='ca.pem')
+```
+
+Without `ca_file` the package opens a plain connection, and only to this host or to a name without a dot.
+`AsyncVisionClient` takes the same arguments for asyncio.
+
+### Without the package
+
+Generate the stubs from the contract file of this repository, from the top of a checkout:
+
+```bash
+python -m pip install grpcio grpcio-tools
+python -m grpc_tools.protoc -I engine/crates/op_vision_proto/proto \
+  --python_out=. --grpc_python_out=. op/vision/v1beta1/vision.proto
+```
+
+Then send three metadata entries with every call, and a deadline:
+
+```python
+from pathlib import Path
+
+import grpc
+from op.vision.v1beta1 import vision_pb2, vision_pb2_grpc
+
+secret = Path('/run/secrets/op_engine_client_secret').read_text().strip()
+sign_in = [
+    ('authorization', f'Bearer {secret}'),
+    ('op-client', 'my-app'),
+    ('op-queue-class', 'bulk'),
+]
+options = [
+    ('grpc.max_send_message_length', 16 * 1024 * 1024),
+    ('grpc.max_receive_message_length', 16 * 1024 * 1024),
+    ('grpc.enable_http_proxy', 0),  # a proxy would read the secret
+]
+with grpc.insecure_channel('openprocessor-engine:8001', options=options) as channel:
+    vision = vision_pb2_grpc.VisionServiceStub(channel)
+    photo = vision_pb2.ImageSource(content=Path('photo.jpg').read_bytes())
+    reply = vision.Detect(vision_pb2.DetectRequest(image=photo), metadata=sign_in, timeout=30)
+    for found in reply.result.detections:
+        print(found.class_name, found.score, found.box)
+```
+
+For TLS, use `grpc.secure_channel` with
+`grpc.ssl_channel_credentials(root_certificates=Path('ca.pem').read_bytes())`. An entry `op-queue-class` that is
+left out means `bulk`.
+
+## Which models a first app needs
+
+Ask the engine before you write code around a method. `Capabilities` is cheap, never queued, and says for every
+method whether it is served, why not, and with which models:
+
+```python
+reply = vision.stub.Capabilities(pb.CapabilitiesRequest())
+for task in reply.tasks:
+    models = ', '.join(model.model.name for model in task.models)
+    print(pb.Task.Name(task.task), 'served' if task.served else task.reason, models)
+```
+
+A call to a method whose model is missing answers `FAILED_PRECONDITION` with the reason `MODEL_NOT_INSTALLED`.
+The operator installs the model group of the method, in the install folder:
+
+| Method | Model group | Command |
+|---|---|---|
+| `Detect` | `yolo` | `./openprocessor models install --only yolo` |
+| `Pose` | `pose` | `./openprocessor models install --only pose` |
+| `Faces` | `faces` | `./openprocessor models install --only faces` |
+| `Text` | `ocr` | `./openprocessor models install --only ocr` |
+| `Plates` | `plate_detector`, `plate_reader` | `./openprocessor models install --only plate_detector`, then the same for `plate_reader`; the detector's weights are not published, so the operator supplies one |
+| `EmbedImage`, `EmbedBoxes`, `EmbedText`, `Score` | `pe` (or `mobileclip`) | `./openprocessor models install --only pe` |
+| `Classify` | none | no install step brings a classification model |
+
+`SegmentPrompt` needs no model group: the segmenter tier brings it ([click to mask](#click-to-mask)).
+
+`./openprocessor models status` shows what is installed. A new install with `--tiers engine` brings these groups,
+except the two plate models and the classification model. `Classify` answers `MODEL_NOT_INSTALLED` until a
+converted classification model is in the model repository. A model the operator switched off answers `TASK_DISABLED`.
+
+With `OP_PLATE_TEXT_MAX_MODE=off` the operator turns `Plates` off for every app, alone and in `Analyze`. `Text` stays
+on: it reads any text in a picture, a number plate included.
+
+A model that is not loaded at start loads on its first use. That call can answer `MODEL_LOADING`; wait and send it
+again ([busy answers](#when-the-engine-is-busy)).
+
+## Send a picture
+
+A picture is always an encoded file: JPEG, PNG and the other formats in `limits.image_formats` of
+`Capabilities`. Raw pixels are not accepted. Encode a video frame before you send it. The engine applies the
+orientation tag, and `reply.image` gives the size of the displayed photo.
+
+An app that shares a folder with the engine can name a file instead of sending it. The client needs a mount, a
+folder the engine was given:
+
+```bash
+./openprocessor engine-clients add scanner --mount source/source_root/scans
+```
+
+A key is the mount and the file's path under it. `source/source_root/` is the install's photo source folder
+(`--source-root`), so `scans/a.jpg` in that folder has this key:
+
+```python
+from pathlib import Path
+
+path = Path('/path/to/the/source/folder/scans/a.jpg')    # the file, as your app sees it
+photo = pb.ImageSource(
+    key=pb.FileKey(key='source/source_root/scans/a.jpg', size_bytes=path.stat().st_size)
+)
+```
+
+The engine refuses a file of another size with `SOURCE_CHANGED`, and a key outside the client's mounts with
+`MOUNT_NOT_ALLOWED`.
+
+## Large pages
+
+`Text` shrinks a page to 1920 pixels on its long side to find lines, so small print on a large page is lost. The
+engine does not tile. Cut the page and send the parts as one batch. The package does it, with the `pages` extra:
+
+```python
+from PIL import Image
+from openprocessor_vision import pages
+
+with Image.open('page.png') as page:
+    strips = pages.cut(page)
+limit = vision.stub.Capabilities(pb.CapabilitiesRequest()).limits.max_text_images
+results = []
+for start in range(0, len(strips), limit):
+    batch = [pb.ImageSource(content=strip.content) for strip in strips[start:start + limit]]
+    results += vision.stub.Text(pb.TextRequest(images=batch)).pages
+for line in pages.join(strips, results):
+    print(line.text, line.quad)          # page coordinates
+```
+
+`pages.join` raises `ValueError` when a strip was not read. All the strips of one call travel in one message, so
+keep a batch under the message limit.
+
+The rule, for another language: a page with a long side of at most 1920 pixels is not cut. A larger page is cut
+into strips over its full width, as high as the page is wide (at least 640 pixels), that overlap by 192 pixels.
+A line that touches a cut edge of its strip (within 3 pixels) is dropped; it is whole in the neighbor. Two lines
+of neighboring strips are one line when their upright boxes overlap by at least half (intersection over union);
+keep the one with the higher score. A strip wider than 1920 pixels is still shrunk: cut columns too if you need
+more.
+
+## When the engine is busy
+
+A refusal that passes by itself carries `RetryInfo`: the time to wait at least. With the package:
+
+```python
+import time
+
+import grpc
+from openprocessor_vision import errors
+
+
+def detect(vision, request, attempts=5):
+    for attempt in range(1, attempts + 1):
+        try:
+            return vision.stub.Detect(request)
+        except grpc.RpcError as error:
+            wait = errors.retry_after(error)    # None: do not send it again
+            if wait is None or attempt == attempts:
+                raise
+            time.sleep(wait * attempt)
+```
+
+`errors.reason_of(error)` gives the reason word. The package retries nothing by itself. Decide on the status code
+and the reason, never on the message text. The retryable reasons are:
+
+| Reason | What it means |
+|---|---|
+| `QUEUE_FULL` | the engine's queue is full |
+| `CLIENT_IN_FLIGHT_LIMIT` | this client has as many calls running as it may; send fewer at once |
+| `MEMORY_BUDGET` | the card has no memory for the work now |
+| `MODEL_LOADING` | a model that loads on first use is still loading |
+| `ENGINE_NOT_READY`, `ENGINE_DRAINING`, `ENGINE_RESTARTING` | the engine is starting, stopping or recovering |
+
+A batch answer (`Text`, `Score`, `Analyze`) does not fail because one of its items or tasks did: each has its own
+reason and `retry_delay`. The deadline is one for the whole call, and a call that runs out of it ends as a whole,
+with no items. The engine works on four pictures of a batch at a time, so give a long batch a long deadline. A
+person who waits should give up after a few attempts. Bulk work may go on until its own deadline.
+
+On a channel you open yourself, gRPC can retry `UNAVAILABLE` for you with a
+[retry policy](https://grpc.io/docs/guides/retry/). Do not list `RESOURCE_EXHAUSTED` there: it also covers a
+message that is too large, which fails every time. Add this entry to `options`:
+
+```python
+import json
+
+retry = {
+    'methodConfig': [{
+        'name': [{'service': 'op.vision.v1beta1.VisionService'}],
+        'retryPolicy': {
+            'maxAttempts': 4,
+            'initialBackoff': '0.25s',
+            'maxBackoff': '4s',
+            'backoffMultiplier': 2,
+            'retryableStatusCodes': ['UNAVAILABLE'],
+        },
+    }]
+}
+options.append(('grpc.service_config', json.dumps(retry)))
+```
+
+## Queue classes
+
+Each call names a queue class. It may not be above the client's own class, or the call is refused with
+`QUEUE_CLASS_NOT_ALLOWED`.
+
+| Class | For |
+|---|---|
+| `live` | a live source that drops what comes late, such as a camera |
+| `interactive` | a person is waiting for this answer |
+| `bulk` (the default) | work nobody waits for by the second |
+| `backfill` | reprocessing that may run whenever there is room |
+
+A higher class goes first, and a lower one still gets a turn, so it is never stopped. Use `interactive` only for
+calls a person waits for. A client that never pauses above `bulk` slows the product's own imports. The package
+takes `queue_class='interactive'`; set it in the sign-in entry if you call without the package.
+
+## Limits
+
+- **Calls at once, per client:** `--in-flight` (16, or 4 for `live` and `interactive`). One more answers
+  `CLIENT_IN_FLIGHT_LIMIT`.
+- **Pictures at once, all clients:** the engine takes a bounded number (`OP_FRAME_ENGINE_MAX_IN_FLIGHT`, 128 by
+  default), and keeps a few more places for `live` and `interactive`.
+- **Sizes and time:** ask `Capabilities`. `limits` holds the largest message, image (bytes and pixels) and clip, the
+  batch sizes, the most detections one picture gives (`max_detections`, 300 today: the best by score), and the
+  default and longest deadline. Every call should set a deadline.
+- **Result ceilings of the interface:** 1000 detections, 512 faces, 4096 lines of text, 1000 boxes in one request,
+  64 images and 256 texts of at most 2048 bytes in one batch.
+- `client_ref` (at most 64 bytes) is echoed in the answer, except by `AnalyzeVideo`, whose events have no field for it.
+  The engine does not log it.
+
+## Click to mask
+
+`SegmentPrompt` answers the mask of an object you point at, or of what words name. It needs the segmenter (SAM 3):
+`--tiers engine,segmenter`, or the segmenter tier of a full install. With the package, a click in the middle of a
+photo:
+
+```python
+from pathlib import Path
+
+from openprocessor_vision import VisionClient, pb
+from openprocessor_vision.masks import mask_to_array  # pip install "./clients/python[masks]"
+
+with VisionClient('openprocessor-engine:8001', 'my-app', '/run/secrets/op_engine_client_secret') as vision:
+    photo = pb.ImageSource(content=Path('photo.jpg').read_bytes())
+    click = pb.Prompt(include=[pb.Point(x=0.5, y=0.5)])  # 0.0 to 1.0 on the displayed photo
+    reply = vision.stub.SegmentPrompt(pb.SegmentPromptRequest(image=photo, prompts=[click], want_masks=True))
+    for found in reply.results[0].candidates:  # empty when there is no object there
+        mask = mask_to_array(found.mask)  # height x width of True and False
+        print(round(found.score, 2), mask.sum(), 'pixels')
+```
+
+- **To correct a mask**, send the prompt again with all its points: the first one, an `exclude` point on what the
+  mask took by mistake, an `include` point on what it missed. The same photo is not encoded again.
+- **For a finer edge**, cut a crop around the object, send the crop, and move the answer back to the photo. The
+  model draws on a coarse grid over whatever you send, so a crop gives it more cells for the object.
+- **Words instead of a click:** `pb.Prompt(text='traffic cone')` answers every one it finds, best first.
+- **For a person who is waiting**, add the client with `--class interactive` and pass
+  `queue_class='interactive'`: a call that names no class is `bulk` and waits behind clicks.
+- A first call to a segmenter that loads on demand can answer `MODEL_LOADING`: send it again.
+
+Every field, limit and refusal is in [Prompts and masks](../reference/vision-methods.mdx#prompts-and-masks).
+
+The segmenter's SAM 3 weights are used under the
+[SAM License](https://huggingface.co/facebook/sam3/blob/3c879f39826c281e95690f02c7821c4de09afae7/LICENSE), which
+whoever installs the engine accepts. It also covers what the apps that call your engine do with it.
+
+## Send a video clip
+
+`AnalyzeVideo` takes a clip of at most 200 MB and one hour (MP4, MOV, WebM or Matroska; H.264, HEVC, VP9 or AV1)
+and answers what is on each sampled frame. It is on in an install of the engine alone. Beside the product it is off
+until you set `OP_FRAME_ENGINE_CLIPS=true` in `.env` and restart the engine, because a clip takes a decoder and card
+memory that your own videos use too. Off, it answers `TASK_DISABLED`.
+
+1. Send `start`: the size and the SHA-256 of the whole clip, which frames you want (`sampling`: every second when you
+   say nothing) and the tasks. `tracks` follows the objects of `detect` from frame to frame.
+2. Send the bytes as chunks of at most 1 MiB, in order, then `end`. No result comes before the checksum holds.
+3. Read the frames in time order, and each track when it ended. `done` is the last event. A stream that ends without
+   it failed, and its status says why; the frames before it are right.
+
+- One call answers at most 10,000 frames. `done.truncated` says there are more, and `done.next_offset` is the
+  `start_offset` of the call that goes on.
+- `done.cut_short` says that the file breaks off, and when. The frames before the break are answered. A fragmented MP4 that
+  ends exactly between two fragments looks whole, so it is answered as a shorter clip.
+- Times are those a player shows: a clip that a phone trimmed without encoding it again begins and ends at the trim. A
+  clip whose edit list joins several parts is refused with `VIDEO_CODEC`: encode it again first.
+- A clip waits for a video slot, and the product's own videos go first. Clips hold at most half of the slots that are not
+  kept for new videos, and one app at most half of those. Where no place is left, the call is refused with `QUEUE_FULL` or
+  `CLIENT_IN_FLIGHT_LIMIT` before you send a chunk: wait as long as the refusal says.
+- The model calls of a clip are yours: they run in your queue class and count in your share, as your pictures do.
+- `plates` reads number plates on each frame: in the whole frame, in `vehicle_boxes`, or in the frame's own objects of
+  the `vehicle_classes` you name. Each plate then says which object of the frame it is on.
+- A task that fails on one frame is that frame's outcome. The other frames go on.
+- The deadline covers the whole call, the upload included. A pause of 30 seconds between two chunks ends the call, and
+  so does a caller that reads nothing for a minute.
+- `detect.filter` keeps classes, a lowest score and a most of results on each frame. The detector of a clip has fixed
+  settings for the rest: `iou`, `class_agnostic` and a `score_min` under 0.25 are refused with `TASK_NOT_BUILT`, the field
+  named. The lowest score and the most of results do not apply to the tracks that ended.
+- `track_space` asks for a vector of each track that ended, and needs `tracks`. A space whose model is not installed is
+  refused with `MODEL_NOT_INSTALLED`. A clip shown mirrored has these vectors made from pictures that are not mirrored.
+- The engine keeps no clip: its scratch file is deleted when the call ends.
+
+## What is not served yet
+
+| Method or feature | Why |
+|---|---|
+| `Oriented` | the engine loads oriented-box models, but this method is not built |
+| `Segment` | instance masks are not built |
+| `AnalyzeVideo` of a file under a mount | not built yet; send the clip as bytes |
+| An HTTP form, mask prompts, masks over video | not part of the interface |
+| Raw model calls (the tensor service on the same port) | running, loading and unloading models there is for operators only |
+
+These methods answer `UNIMPLEMENTED` with `TASK_NOT_BUILT`. Ask `Capabilities` rather than trusting this table.

@@ -39,6 +39,7 @@ from tenacity import Retrying, retry_if_exception, stop_after_delay, wait_expone
 
 from scripts.research.plates import product
 from scripts.research.plates.read_plates import Item, load_openalpr
+from src.config.engine_client import engine_headers
 from src.domain import frame_engine_wire as wire
 from src.services import engine_inference
 
@@ -75,7 +76,7 @@ def engine() -> Any:
     url = _need_env('OP_TEST_FRAME_ENGINE_GRPC')
     e = InferenceServerClient(url=url)
     try:
-        ready = e.is_model_ready(wire.MODEL_NAME)
+        ready = e.is_model_ready(wire.MODEL_NAME, headers=engine_headers())
     except Exception as exc:
         pytest.fail(f'GPU tier needs a frame engine at {url}: {exc}')
     assert ready, f'the frame engine at {url} is not ready'
@@ -128,7 +129,9 @@ def _infer_waiting_its_turn(engine: Any, inputs: list[Any]) -> Any:
         reraise=True,
     ):
         with attempt:
-            return engine.infer(wire.MODEL_NAME, inputs, client_timeout=CALL_TIMEOUT_S)
+            return engine.infer(
+                wire.MODEL_NAME, inputs, client_timeout=CALL_TIMEOUT_S, headers=engine_headers()
+            )
     raise AssertionError('unreachable')
 
 

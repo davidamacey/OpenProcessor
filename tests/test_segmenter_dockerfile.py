@@ -4,7 +4,10 @@ checks of the file: the build itself is the release's."""
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -39,11 +42,72 @@ def test_the_build_stage_uses_the_workspace_toolchain() -> None:
     assert '-p op_segmenter' in INSTRUCTIONS
 
 
-def test_the_licence_copied_from_the_crate_is_the_pinned_version() -> None:
-    cargo = (ROOT / 'engine' / 'Cargo.toml').read_text()
-    pinned = re.search(r'^sam3rs = \{ version = "=([\d.]+)"', cargo, re.MULTILINE)
-    assert pinned is not None
-    assert f'sam3rs-{pinned.group(1)}' in INSTRUCTIONS
+def test_the_licences_are_copied_from_the_source_that_was_built() -> None:
+    assert 'sam3rs_src="$(docker/segmenter/crate_source.sh sam3rs engine/Cargo.toml)"' in (
+        INSTRUCTIONS
+    )
+    assert 'COPY docker/segmenter/crate_source.sh /repo/docker/segmenter/' in INSTRUCTIONS
+    assert 'target=/usr/local/cargo/git,' in INSTRUCTIONS
+    for text in ('LICENSE', 'NOTICE'):
+        assert f'install -D -m 0644 "$sam3rs_src/{text}" /out/licenses/sam3rs/{text}' in (
+            INSTRUCTIONS
+        )
+
+
+_REGISTRY = '/usr/local/cargo/registry/src/index.crates.io-1949cf8c/sam3rs-0.4.0'
+_GIT = '/usr/local/cargo/git/checkouts/sam3rs-0c2a9d4e/1f2e3d4'
+
+
+def _crate_source(tmp_path: Path, *sources: str) -> subprocess.CompletedProcess[str]:
+    """``crate_source.sh sam3rs`` with a ``cargo`` that answers the metadata of a build holding
+    the workspace's own package, another crate that depends on sam3rs, and ``sources``."""
+    others = [
+        '/repo/engine/crates/op_segment',
+        '/usr/local/cargo/registry/src/index.crates.io-1949cf8c/sam3rs-sys-0.1.0',
+    ]
+    packages = [
+        {
+            'name': Path(folder).name,
+            'dependencies': [{'name': 'sam3rs', 'req': '=0.4.0'}],
+            'manifest_path': f'{folder}/Cargo.toml',
+        }
+        for folder in (*others, *sources)
+    ]
+    metadata = json.dumps({'packages': packages}, separators=(',', ':'))
+    (tmp_path / 'metadata.json').write_text(metadata, encoding='utf-8')
+    cargo = tmp_path / 'cargo'
+    cargo.write_text(
+        '#!/bin/bash\n'
+        '[[ "$*" == "metadata --locked --format-version 1 --manifest-path engine/Cargo.toml" ]]'
+        ' || exit 9\n'
+        'cat "$(dirname "$0")/metadata.json"\n',
+        encoding='utf-8',
+    )
+    cargo.chmod(0o755)
+    script = ROOT / 'docker' / 'segmenter' / 'crate_source.sh'
+    return subprocess.run(
+        [str(script), 'sam3rs', 'engine/Cargo.toml'],
+        env={'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize('source', [_REGISTRY, _GIT], ids=['registry', 'git'])
+def test_the_source_of_a_crate_is_found_where_it_came_from(tmp_path: Path, source: str) -> None:
+    done = _crate_source(tmp_path, source)
+    assert (done.returncode, done.stdout) == (0, f'{source}\n'), done.stderr
+
+
+@pytest.mark.parametrize(('sources', 'count'), [((), 0), ((_REGISTRY, _GIT), 2)])
+def test_not_exactly_one_source_stops_the_build(
+    tmp_path: Path, sources: tuple[str, ...], count: int
+) -> None:
+    done = _crate_source(tmp_path, *sources)
+    assert done.returncode != 0
+    assert done.stdout == ''
+    assert f'{count} sources of sam3rs' in done.stderr
 
 
 def test_cublas_comes_from_one_hash_pinned_wheel() -> None:
@@ -98,3 +162,11 @@ def test_the_python_segmenter_is_gone() -> None:
     root = (ROOT / 'Dockerfile').read_text(encoding='utf-8')
     assert 'AS segmenter' not in root
     assert 'builder-segmenter' not in root
+
+
+def test_both_ports_of_the_service_are_the_ones_compose_sets() -> None:
+    compose = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
+    for name, port in (('SEGMENTER_LISTEN_PORT', '8000'), ('SEGMENTER_GRPC_PORT', '8001')):
+        assert re.search(rf'\b{name}={port}\b', INSTRUCTIONS), name
+        assert f'- {name}={port}\n' in compose, name
+    assert re.search(r'^EXPOSE 8000 8001$', INSTRUCTIONS, re.MULTILINE)

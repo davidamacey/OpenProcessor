@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use clap::{Args, Subcommand};
 use op_engine_client::input::source_document;
+use op_engine_client::{Credentials, DEFAULT_CLIENT, QueueClass};
 use op_local_file::{FileClaim, FileRef};
 
 use crate::answers::Answers;
@@ -81,12 +82,41 @@ pub struct Common {
     pub allow_failures: bool,
 }
 
+/// How the load client signs in to an engine that asks for it. The statistics connection to the
+/// model server is never signed: it is another server.
+#[derive(Debug, Args)]
+pub struct SignInArgs {
+    /// The file holding the client's secret. Without it no sign-in is sent.
+    #[arg(long)]
+    pub secret_file: Option<PathBuf>,
+    /// The client's name in the engine's clients file.
+    #[arg(long, requires = "secret_file", default_value = DEFAULT_CLIENT)]
+    pub client: String,
+    /// The queue class of the calls: live, interactive, bulk or backfill.
+    #[arg(long, requires = "secret_file", default_value = "bulk")]
+    pub queue_class: QueueClass,
+}
+
+impl SignInArgs {
+    fn credentials(&self) -> Result<Option<Credentials>, Failure> {
+        self.secret_file
+            .as_deref()
+            .map(|file| {
+                Credentials::new(&self.client, file, self.queue_class).map_err(|e| e.to_string())
+            })
+            .transpose()
+    }
+}
+
 /// Arguments of the `engine` mode.
 #[derive(Debug, Args)]
 pub struct EngineArgs {
     /// The arguments every measured row takes.
     #[command(flatten)]
     pub common: Common,
+    /// The sign-in at the engine.
+    #[command(flatten)]
+    pub sign_in: SignInArgs,
     /// The engine's gRPC address.
     #[arg(long)]
     pub url: String,
@@ -121,6 +151,9 @@ pub struct ReadyArgs {
     /// Seconds to wait for each call.
     #[arg(long, default_value_t = 5.0)]
     pub timeout_s: f64,
+    /// The sign-in at the server.
+    #[command(flatten)]
+    pub sign_in: SignInArgs,
 }
 
 /// An error in the command line's meaning or a source that cannot be opened: nothing measured.
@@ -153,7 +186,8 @@ pub async fn run(command: Command, argv: Vec<String>) -> Result<ExitCode, Failur
 
 async fn ready(a: &ReadyArgs) -> Result<ExitCode, Failure> {
     let timeout = secs("--timeout-s", a.timeout_s)?;
-    let mut clients = client::connect(&a.url, 1, timeout).await?;
+    let credentials = a.sign_in.credentials()?;
+    let mut clients = client::connect(&a.url, 1, timeout, credentials.as_ref()).await?;
     let ready = client::is_ready(&mut clients[0], &a.model, timeout).await?;
     println!("{}", if ready { "ready" } else { "not ready" });
     Ok(if ready {
@@ -196,7 +230,7 @@ pub async fn prepare(c: &Common) -> Result<Prepared, Failure> {
     let plan = PlanFile::load(&c.plan_file).map_err(|e| format!("plan: {e}"))?;
     let stats = match &c.stats_url {
         Some(url) => {
-            let mut clients = client::connect(url, 1, Duration::from_secs(10)).await?;
+            let mut clients = client::connect(url, 1, Duration::from_secs(10), None).await?;
             Some((url.clone(), clients.remove(0)))
         }
         None => None,
@@ -243,8 +277,9 @@ fn source_documents(list: &PhotoList, root: &Path) -> Result<Vec<String>, Failur
 
 async fn engine(a: EngineArgs, argv: Vec<String>) -> Result<ExitCode, Failure> {
     let timeout = secs("--timeout-s", a.timeout_s)?;
+    let credentials = a.sign_in.credentials()?;
     let p = prepare(&a.common).await?;
-    let mut clients = client::connect(&a.url, a.channels, timeout).await?;
+    let mut clients = client::connect(&a.url, a.channels, timeout, credentials.as_ref()).await?;
     if !client::is_ready(&mut clients[0], client::MODEL, Duration::from_secs(5)).await? {
         return Err(format!("{} is not ready: nothing measured", a.url));
     }
@@ -320,7 +355,52 @@ pub fn finish(c: &Common, row: Row, answers: &Answers) -> Result<ExitCode, Failu
 mod tests {
     use std::fs;
 
+    use clap::Parser;
+
     use super::*;
+
+    #[derive(Debug, Parser)]
+    struct Line {
+        #[command(subcommand)]
+        command: Command,
+    }
+
+    fn ready_line(extra: &[&str]) -> Result<SignInArgs, clap::Error> {
+        let mut words = vec!["op-fe-loadgen", "ready", "--url", "host:1"];
+        words.extend_from_slice(extra);
+        match Line::try_parse_from(words)?.command {
+            Command::Ready(ready) => Ok(ready.sign_in),
+            Command::Engine(_) => unreachable!("the line says ready"),
+        }
+    }
+
+    #[test]
+    fn the_name_and_the_class_mean_nothing_without_a_secret_file() {
+        let none = ready_line(&[]).unwrap();
+        assert_eq!(none.secret_file, None);
+        assert_eq!(none.credentials(), Ok(None));
+        let signed = ready_line(&["--secret-file", "/run/s"]).unwrap();
+        assert_eq!(
+            (signed.client.as_str(), signed.queue_class),
+            ("openprocessor", QueueClass::Bulk)
+        );
+        let named = ready_line(&[
+            "--secret-file",
+            "/run/s",
+            "--client",
+            "bench-person",
+            "--queue-class",
+            "interactive",
+        ])
+        .unwrap();
+        assert_eq!(
+            (named.client.as_str(), named.queue_class),
+            ("bench-person", QueueClass::Interactive)
+        );
+        assert!(ready_line(&["--client", "bench-person"]).is_err());
+        assert!(ready_line(&["--queue-class", "live"]).is_err());
+        assert!(ready_line(&["--secret-file", "/run/s", "--queue-class", "urgent"]).is_err());
+    }
 
     #[test]
     fn a_duration_must_be_a_positive_number_of_seconds() {

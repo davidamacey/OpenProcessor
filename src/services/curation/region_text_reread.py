@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.app.resources import job_frame_engine_pool, job_model_pool
+from src.config.engine_client import queue_class_scope
 from src.db.repos.analysers import get_or_create_analyser
 from src.db.repos.items import lock_items
 from src.db.repos.region_text import finish_run, open_run
@@ -288,7 +289,11 @@ async def run_reread_job(ctx: JobContext) -> JobResult | Yield | Paused | dict[s
             return {'skipped': 1}
         run_id, after, counts = await _open_or_resume(ctx, project, plan)
         engine = await ctx.client(ENGINE_CLIENT)
-        with job_frame_engine_pool(engine), job_model_pool(await model_pool_for_job(ctx)):
+        with (
+            job_frame_engine_pool(engine),
+            job_model_pool(await model_pool_for_job(ctx)),
+            queue_class_scope('backfill'),  # stored boxes, read again
+        ):
             outcome = await _read_pages(ctx, project, plan, run_id, after, counts)
         if outcome is not None:
             return outcome

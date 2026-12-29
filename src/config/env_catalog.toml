@@ -122,6 +122,21 @@ account; bind it to a LAN address only on a network you trust.
 service = "compose"
 
 [[setting]]
+name = "OP_ENGINE_BIND_ADDRESS"
+class = "B"
+group = "Network"
+kind = "tuning"
+default = ""
+summary = "Set to publish the frame engine's signed port on this address; empty keeps it closed."
+detail = """
+For an app outside this compose project that calls the frame engine. Set, it adds
+deploy/compose/docker-compose.engine-published.yml, which publishes the engine's port that asks every call for a
+client of secrets/engine/clients.toml on OP_ENGINE_BIND_ADDRESS:OP_ENGINE_PORT. Use 127.0.0.1 for an app on this
+host. Any other address also needs fullchain.pem and privkey.pem in secrets/tls, or the engine refuses to start.
+"""
+service = "compose"
+
+[[setting]]
 name = "OP_PUBLIC_URL"
 class = "A"
 group = "Network"
@@ -326,7 +341,7 @@ it needs a re-embed (POST /curation/projects/{project}/library/encoder/re_embed)
 library refuses the start while it holds photos, until you set it back or erase core's photos and send them
 again. A value set in the shell of `docker compose up` reaches the services too; empty means pe.
 """
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "OP_FACES_ENABLED"
@@ -341,7 +356,7 @@ the engine does not preload the face models (the CLI and the Makefile leave them
 /ready stops requiring them and the installer skips the faces model group. Stored face data stays until
 `./openprocessor faces purge --yes`.
 """
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "OP_API_CONCURRENCY_LIMIT"
@@ -1032,6 +1047,52 @@ the API's 120 s call timeout.
 service = "engine"
 
 [[setting]]
+name = "OP_FRAME_ENGINE_CLIPS"
+class = "B"
+group = "Frame engine"
+kind = "tuning"
+default = "false"
+summary = "Whether other apps may send the engine video clips (the AnalyzeVideo method)."
+detail = """
+On in an install of the engine alone (`--tiers engine`), off beside the product: a clip takes a video decoder
+and memory of the card that the library's own videos use too. Off, the method answers `TASK_DISABLED`. A clip is
+at most 200 MB and one hour, and is deleted when its call ends. Clips run on the slots of the library's videos,
+behind them.
+"""
+service = "engine"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_CLIP_DIR"
+class = "B"
+group = "Frame engine"
+kind = "wiring"
+default = "/var/tmp/op-frame-engine-clips"
+summary = "Scratch folder of the clips inside the engine's container, at most 2 GiB at once."
+detail = """
+An absolute path the engine may write; it is made when it is missing, and clips an earlier run left there are
+deleted at the start. A folder that cannot be made or written turns the clips off, and the log says so once; the
+engine serves everything else. Two engines may not share one folder.
+"""
+service = "engine"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_SEGMENTER"
+class = "B"
+group = "Frame engine"
+kind = "wiring"
+default = ""
+summary = "Address (host:port) of the SAM 3 segmenter that answers the engine's SegmentPrompt method."
+detail = """
+Empty, the method answers `TASK_DISABLED`. Set, the engine asks the segmenter what it serves every 2 s and says so
+in `Capabilities`: while nothing answers at the address the method answers `ENGINE_NOT_READY`, and while the model
+loads `MODEL_LOADING`, both to be tried again. The segmenter caches each encoded picture, so a second click on the
+same photo is much quicker than the first. The installer writes `segmenter:8001` when the segmenter tier is on. On
+the engine's own card the engine books the segmenter's memory beside its models, so one segmenter serves one engine:
+two engines on one segmenter are not supported.
+"""
+service = "engine"
+
+[[setting]]
 name = "OP_FRAME_ENGINE_COLOUR_TABLES"
 class = "B"
 group = "Frame engine"
@@ -1400,7 +1461,7 @@ group = "Model names"
 kind = "tuning"
 default = "mobileclip2_s2_image_encoder"
 summary = "Repository name of the MobileCLIP image encoder."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "CLIP_TEXT_MODEL"
@@ -1409,7 +1470,7 @@ group = "Model names"
 kind = "tuning"
 default = "mobileclip2_s2_text_encoder"
 summary = "Repository name of the MobileCLIP text encoder."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "FACE_DETECT_MODEL"
@@ -1427,7 +1488,7 @@ group = "Model names"
 kind = "tuning"
 default = "paddleocr_det_trt_uint8"
 summary = "Repository name of the text detection model."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "OCR_REC_MODEL"
@@ -1436,7 +1497,7 @@ group = "Model names"
 kind = "tuning"
 default = "paddleocr_rec_trt_uint8"
 summary = "Repository name of the text recognition model."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "OP_POSE_MODEL"
@@ -1463,7 +1524,7 @@ The rotated-box model of the obb branch (loaded on first use). The model is not 
 upload it and its labels.txt under this name before turning the stage on. Items a model found stay when the setting
 names another one: a later run replaces only its own model's.
 """
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "PE_CROP_MODEL"
@@ -1480,7 +1541,7 @@ own vector space: a NEW project takes the space of the size set here; an existin
 is refused until you re-ingest its photos into a new project. After changing it, rebuild the engine:
 ./openprocessor models install --only pe
 """
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "PE_CROP_SIZE"
@@ -1489,7 +1550,7 @@ group = "Model names"
 kind = "tuning"
 default = "224"
 summary = "Square the crop encoder was built at: 224 or 336."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "PE_IMAGE_MODEL"
@@ -1498,7 +1559,7 @@ group = "Model names"
 kind = "tuning"
 default = "pe_image_encoder"
 summary = "Repository name of the PE image encoder."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "PE_TEXT_MODEL"
@@ -1507,7 +1568,7 @@ group = "Model names"
 kind = "tuning"
 default = "pe_text_encoder"
 summary = "Repository name of the PE text encoder."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "YOLO_MODEL"
@@ -1516,7 +1577,7 @@ group = "Model names"
 kind = "tuning"
 default = "yolo26_small_trt"
 summary = "Repository name of the default object detector."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "OP_DISK_CRITICAL_PCT"
@@ -1717,9 +1778,10 @@ Advanced: the highest mode of plate text (a registration mark, a serial number) 
 deployment may use. off: nothing is read, stored, shown or searched; raw (the default): the reading is
 stored as text. A project gets the lower of this and its own setting, and a project with no setting of its
 own gets raw, so plate text is read by default; set this to off to turn it off everywhere. A value other
-than off or raw refuses startup.
+than off or raw refuses startup, of the API and of the frame engine. The engine reads it at its start: under off
+the Plates method other apps call is off, alone and in Analyze.
 """
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "OP_S3_ALLOWED"
@@ -2345,6 +2407,47 @@ default = "bf16"
 summary = "Segmenter precision: bf16, tf32 or fp32."
 detail = """
 bf16 (default), tf32 or fp32 (the parity reference).
+"""
+service = "front"
+
+[[setting]]
+name = "SEGMENTER_LOAD"
+class = "B"
+group = "VLM and segmenter"
+kind = "tuning"
+default = "start"
+summary = "When the segmenter loads its model: start or on_demand."
+detail = """
+start (default) loads the model when the segmenter starts and keeps it on the card. on_demand loads it when
+a mask, a labeling pass or a test needs it, so it takes no card memory until then. A load that would leave
+less than 1,024 MiB of the card free is refused and asked again by the next request. The installer writes
+on_demand with the segmenter tier for the tiny and small footprints and for `--tiers engine,segmenter`.
+"""
+service = "front"
+
+[[setting]]
+name = "SEGMENTER_IDLE_UNLOAD_S"
+class = "B"
+group = "VLM and segmenter"
+kind = "tuning"
+default = "0"
+summary = "Seconds without work after which an on-demand segmenter gives its card memory back; 0 never."
+detail = """
+Only with SEGMENTER_LOAD=on_demand. The model is never given back while it works or has work waiting. The
+installer writes 300 where it writes on_demand.
+"""
+service = "front"
+
+[[setting]]
+name = "SEGMENTER_NEED_MIB"
+class = "B"
+group = "VLM and segmenter"
+kind = "tuning"
+default = "3096"
+summary = "Card memory in MiB that one load of the segmenter's model is booked with."
+detail = """
+An on-demand load needs this much card memory free, and 1,024 MiB more. The default is the most the segmenter's
+process took of an RTX A6000 at the default precision, with 32 words or 32 clicked objects in one request.
 """
 service = "front"
 
@@ -3361,7 +3464,8 @@ until the address is set here AND a library turns on "Send speech to OpenTranscr
 video is sent, only to this address, which must be on this server or your own network (a Docker host address
 such as http://host.docker.internal:5174 counts as this server). Give the server's own address, with no
 /api. Two ways to sign in; if both are set the token wins: OpenTranscribe 0.8.0 and later: a service token
-with the scopes media:submit and media:read. Put it in the file secrets/transcribe/token and name it below;
+with the scopes media:submit, media:read and media:delete (without the last one the recordings of erased
+videos stay there). Put it in the file secrets/transcribe/token and name it below;
 it is read from that file and never from an environment value. Older OpenTranscribe: a dedicated user
 without two-step sign-in; its password is read from the file secrets/transcribe/password (named by
 OP_TRANSCRIBE_PASSWORD_FILE) and kept nowhere else. The server's address, for
@@ -3836,6 +3940,53 @@ to the worker so the non-root user can use the socket. Default 999.
 service = "compose"
 
 [[setting]]
+name = "OP_FRAME_ENGINE_CLIENT"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = "openprocessor"
+summary = "The name this server signs its frame engine calls with."
+detail = """
+Sent as `op-client` with every call to the frame engine, next to the secret of
+`OP_FRAME_ENGINE_CLIENT_SECRET_FILE`; the engine's clients file names it.
+"""
+service = "api"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_CLIENT_SECRET_FILE"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = ""
+summary = "File holding this server's frame engine client secret."
+detail = """
+Read again when the file changes and sent as `authorization: Bearer` with every call. Unset sends no
+sign-in entry, for an engine on loopback without a clients file. A file that is set and cannot be read
+stops the process at its start. A refused sign-in is never retried: the log names this file, the model
+routes and `/curation/health` answer 503 `engine_credentials_refused`, and ingest waits
+(`engine_unavailable`, no attempt of a bulk run used).
+"""
+service = "api"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_CLIENTS_FILE"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = ""
+summary = "File naming who may call the frame engine, each with its secret and limits."
+detail = """
+TOML, at most 16 `[[client]]` tables: `name`, `secret_file`, `max_class` (live, interactive, bulk or
+backfill), `max_in_flight`, `mounts` and `operator`. Every call but the one that asks whether the engine lives
+signs in as one of them; loading a model, the raw model calls and the video service are an operator's. Neither
+this file nor a secret file may be readable by every user of the host (mode 0440 and a group is fine). The
+engine reads them again every five seconds and at SIGHUP, with no restart; a file it cannot use keeps the
+clients it had and is logged. A bad file at the start stops the start. Unset, the engine listens on 127.0.0.1
+only and asks nobody for a secret.
+"""
+service = "engine"
+
+[[setting]]
 name = "OP_FRAME_ENGINE_CROP_MAX_SIDE"
 class = "B"
 group = "Set by compose"
@@ -3906,7 +4057,8 @@ PE_PRECISION is auto (default), fp32 or tf32 for the linear layers of the PE ima
 executor: auto is TF32 tensor cores on compute capability 8.0 or newer and FP32 below; tf32 on an older card
 refuses the model. VRAM_RESERVE_MIB is card memory the engine's ledger leaves out (the CUDA context, library
 workspaces, what other processes on the card grow into), and each lease of a load is granted only while the
-card's own free memory still holds it, the rest of that load and the reserve; a load that does not fit is refused
+card's own free memory still holds it, the rest of that load and what must stay free: the reserve, or the part
+of the frame pool not filled yet where that is larger. A load that does not fit is refused
 with the figures (RESOURCE_EXHAUSTED), before the driver is asked. The frame pool (OP_FRAME_ENGINE_POOL_MIB) is leased
 from the same ledger, and a pool that does not fit the card refuses the start.
 """
@@ -3935,12 +4087,73 @@ summary = "Models the engine loads at start; compose derives it from OP_MODEL_PR
 service = "engine"
 
 [[setting]]
+name = "OP_FRAME_ENGINE_PUBLISHED_ON"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = ""
+summary = "Host address the published engine port is bound to."
+detail = """
+An IP address; unset counts as a public one. Anything but a loopback address needs a certificate
+(`OP_FRAME_ENGINE_TLS_CERT_FILE`), or the engine does not start.
+"""
+service = "engine"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_PUBLISHED_PORT"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = ""
+summary = "Second gRPC port of the engine inside its container, for callers outside compose."
+detail = """
+Unset: there is none. It needs `OP_FRAME_ENGINE_CLIENTS_FILE`, and shares the clients, their limits and the
+engine's own limit of requests with `OP_FRAME_ENGINE_PORT`. A connection may have 64 calls open.
+"""
+service = "engine"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_QUEUE_CLASS"
+class = "B"
+group = "Set by compose"
+kind = "tuning"
+default = ""
+summary = "Queue class of this process's engine calls: live, interactive, bulk or backfill."
+detail = """
+Unset: the API's calls are `interactive`, every worker's `bulk`. An ingest call is `bulk`, a re-run
+or re-read of stored photos `backfill` and a call a person waits on `interactive` whatever this says.
+"""
+service = "api"
+
+[[setting]]
 name = "OP_FRAME_ENGINE_SOURCE_ROOT"
 class = "B"
 group = "Set by compose"
 kind = "wiring"
 default = "/data/keys"
 summary = "Folder of the source photos the engine reads by key."
+service = "engine"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_TLS_CERT_FILE"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = ""
+summary = "Certificate chain (PEM) the published engine port answers with."
+detail = """
+Read at the start only: a renewed certificate needs a restart. The chain and its key are set both or neither;
+a path with no file at it counts as not set, and is allowed only while the port is published on loopback.
+"""
+service = "engine"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_TLS_KEY_FILE"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = ""
+summary = "Key (PEM) of the certificate of the published engine port."
 service = "engine"
 
 [[setting]]
@@ -4509,6 +4722,15 @@ summary = "Folder Prometheus client processes share their metrics in; compose se
 service = "api"
 
 [[setting]]
+name = "SEGMENTER_GRPC_PORT"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = "8001"
+summary = "gRPC port the segmenter binds inside its container for the engine; published on no host port."
+service = "front"
+
+[[setting]]
 name = "SEGMENTER_LISTEN_PORT"
 class = "B"
 group = "Set by compose"
@@ -4557,6 +4779,15 @@ summary = "Host port of Flower, the Celery monitor (profile monitoring)."
 detail = """
 Flower, the Celery monitor (--profile monitoring)
 """
+service = "compose"
+
+[[setting]]
+name = "OP_ENGINE_PORT"
+class = "B"
+group = "Ports of optional profiles"
+kind = "port"
+default = "4620"
+summary = "Host port of the frame engine's signed gRPC port, when OP_ENGINE_BIND_ADDRESS is set."
 service = "compose"
 
 [[setting]]
@@ -5412,6 +5643,10 @@ name = "BENCH3_WARMUP"
 reason = "a benchmark script's own switch, set in a shell"
 
 [[internal]]
+name = "BENCH_CLIENT_DIR"
+reason = "the folder of the engine benchmark's own throw-away client secrets, set in a shell"
+
+[[internal]]
 name = "CH2_REBUILD_PROCS"
 reason = "a validation script's own switch, set in a shell"
 
@@ -5568,6 +5803,10 @@ name = "OP_LOAD_PROJECT"
 reason = "the load plan reads its project slug from the shell"
 
 [[internal]]
+name = "OP_MAC_HOST"
+reason = "the ssh alias of the Mac that builds and drives the phone apps in a test round, set in the caller's shell"
+
+[[internal]]
 name = "OP_PHONE_REFS_IOS"
 reason = "the phone screen comparison's reference folder, set in the caller's test-inputs file; never read by the product"
 
@@ -5674,6 +5913,10 @@ reason = "operating system variable"
 [[internal]]
 name = "XDG_CACHE_HOME"
 reason = "operating system variable"
+
+[[internal]]
+name = "XDG_RUNTIME_DIR"
+reason = "the user's runtime folder, set by the login session; a short path for the phone gate's ssh socket"
 
 [[internal]]
 name = "PYTHONPATH"

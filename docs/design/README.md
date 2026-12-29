@@ -71,6 +71,7 @@ gets a row here, not a new issue; an issue number is listed only where the issue
 | Faster upgrades and builds: weight streaming, side-by-side image builds | later | One native engine | [plan](v080_rust/32_release_completion_plan.md) | n/a |
 | A faster photo and video engine: the speed review, its baseline and the change waves | later | One native engine | [plan](v080_rust/33_engine_speed_plan.md) | n/a |
 | Every model family on both executors: the YOLO26 tasks end to end, the kernel work after plan 12, batching | later | One native engine | [plan](v080_rust/34_engine_families_and_kernels_plan.md) | n/a |
+| The image engine for other apps: named clients and queue classes, typed methods over gRPC, a Python client, the engine installed alone | shipped in 0.8.0 | One native engine | [plan](v080_rust/38_shared_service_in_080_cards.md) | n/a |
 | The engine as a shared model server: a task contract for other apps, named clients and queue classes, load and eviction in the engine, more than one engine | later | One native engine | [plan](v080_rust/35_shared_engine_service_plan.md), [heavy-wave runbook](v080_rust/36_stage_b_runbook.md), [phase 0 cards](v080_rust/37_shared_service_phase0_cards.md), [contract draft](v080_rust/37a_op_vision_v1_draft.md), [cards of the slice in 0.8.0](v080_rust/38_shared_service_in_080_cards.md) | n/a |
 | Uploads written to disk as they arrive | later | Storage and scale | [plan](v080_rust/32_release_completion_plan.md) | n/a |
 | Kernel runs on newer GPU generations | later | One native engine | no plan yet | n/a |
@@ -138,6 +139,10 @@ round and an install spend their time and ranks the changes that remove the idle
 [`32_release_completion_plan.md`](v080_rust/32_release_completion_plan.md) finishes 0.8.0 with the items moved into
 the release (docs and README, the 12 GB card, the Triton rename, the leak check, the speed runs) on one schedule
 and one full round. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
+[`38_shared_service_in_080_cards.md`](v080_rust/38_shared_service_in_080_cards.md) cards the part of the
+shared engine service that is in 0.8.0 (sign-in, the task methods, the client package, the engine alone).
+[`39_ai_masks_plan.md`](v080_rust/39_ai_masks_plan.md) plans masks from clicks, boxes and words, on a picture and
+over a range of a video, served by the engine through the segmenter: the contract, the choice of model, the cards.
 
 ## Reference docs
 

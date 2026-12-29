@@ -5,6 +5,8 @@
 //! The fixtures: `vp9.webm` (libvpx-vp9), `h264.mkv` (libx264), `hevc.mkv` (libx265), `vp8.webm`
 //! (libvpx, a codec NVDEC lacks).
 
+mod bounded;
+
 use std::path::{Path, PathBuf};
 
 use gpu_video::demux::{Packet, PacketSource, VideoCodec};
@@ -410,4 +412,84 @@ fn a_seek_uses_the_cues_and_does_not_read_the_clusters_before_the_key_frame() {
     let first = d.next_packet().expect("reads").expect("a packet");
     assert_eq!(first.pts_us, 9_000_000);
     assert!(first.key && first.discontinuity);
+}
+
+// -- files made to keep a reader busy, or to end it ---------------------------------------------
+
+/// A readable file whose segment starts with the elements `head`.
+fn headed(head: &[u8]) -> Vec<u8> {
+    let frames = [vec![frame(1, 0, true, 1), frame(1, 40, false, 2)]];
+    let whole = mkv(&video_entry(&[]), &frames, false, None);
+    let segment = whole.windows(4).position(|w| w == [0x18, 0x53, 0x80, 0x67]);
+    let (before, body) = (
+        segment.expect("a segment"),
+        segment.expect("a segment") + 12,
+    );
+    let inside = [head, &whole[body..]].concat();
+    [&whole[..before], &el(&[0x18, 0x53, 0x80, 0x67], &inside)].concat()
+}
+
+/// An entry of a `SeekHead` that names another at `position` of the segment.
+fn seek_to_a_head(position: u64) -> Vec<u8> {
+    let id = el(&[0x53, 0xAB], &[0x11, 0x4D, 0x9B, 0x74]);
+    el(&[0x4D, 0xBB], &[id, uint(&[0x53, 0xAC], position)].concat())
+}
+
+const SEEK_HEAD: [u8; 4] = [0x11, 0x4D, 0x9B, 0x74];
+
+/// The presentation times of every frame of `bytes`, or why it is refused.
+fn read_within(what: &str, bytes: Vec<u8>) -> Result<Vec<i64>, VideoError> {
+    bounded::within(what, move || {
+        let dir = tempfile::tempdir().expect("a folder");
+        let path = dir.path().join("made.mkv");
+        std::fs::write(&path, bytes).expect("written");
+        let mut d = MatroskaDemuxer::open(&path)?;
+        let read = all(&mut d).iter().map(|p| p.pts_us).collect();
+        Ok(read)
+    })
+}
+
+#[test]
+fn a_seek_head_that_names_itself_is_unreadable_and_not_followed_for_ever() {
+    let file = headed(&el(&SEEK_HEAD, &seek_to_a_head(0)));
+    let refused = read_within("a SeekHead of itself", file).expect_err("refused");
+    assert!(matches!(refused, VideoError::Container(_)), "{refused}");
+}
+
+#[test]
+fn a_seek_head_that_names_two_others_is_unreadable_and_no_panic() {
+    let entries = [seek_to_a_head(0), seek_to_a_head(0)].concat();
+    let file = headed(&el(&SEEK_HEAD, &entries));
+    let refused = read_within("a SeekHead of two", file).expect_err("refused");
+    assert!(matches!(refused, VideoError::Container(_)), "{refused}");
+}
+
+#[test]
+fn a_segment_that_starts_with_its_checksum_is_read() {
+    let file = headed(&el(&[0xBF], &[1, 2, 3, 4]));
+    let read = read_within("a leading CRC-32", file);
+    assert_eq!(read.expect("the format allows it"), [0, 40_000]);
+}
+
+#[test]
+fn a_seek_over_a_cluster_of_no_size_ends() {
+    let clusters: Vec<Vec<Fr>> = (0..3)
+        .map(|c| {
+            vec![
+                frame(1, c * 1000, true, 1),
+                frame(1, c * 1000 + 40, false, 2),
+            ]
+        })
+        .collect();
+    let mut file = mkv(&video_entry(&[]), &clusters, false, None);
+    let cluster = file.windows(4).position(|w| w == [0x1F, 0x43, 0xB6, 0x75]);
+    let size = cluster.expect("a cluster") + 4;
+    file[size + 1..size + 8].fill(0);
+    let read = bounded::within("a seek over an empty cluster", move || {
+        let dir = tempfile::tempdir().expect("a folder");
+        let mut d = built(&dir, &file);
+        d.seek(1.5);
+        all(&mut d).len()
+    });
+    assert!(read > 0, "a seek that fails goes on from the start");
 }

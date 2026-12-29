@@ -229,6 +229,7 @@ async fn the_service_streams_stills_and_tracks_for_a_clip() {
             profiles: shipped_profiles(),
             precision: "fp32",
             on_run_end: video_rig::metrics_sink(),
+            door: video_rig::open_door(),
         },
     )
     .expect("start");

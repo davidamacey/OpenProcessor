@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use frame_engine::front::{Front, FrontConfig, FrontHandle, ServeConfig, serve};
+use frame_engine::front::door::Door;
+use frame_engine::front::{Front, FrontConfig, FrontHandle, Keepalive, Ports, ServeConfig, serve};
 use frame_engine::metrics::Metrics;
 use frame_engine::photo::read::KeyedRoots;
 use frame_engine::stub::StubPipeline;
@@ -72,6 +73,20 @@ pub struct Fake {
     pub load_fails: Mutex<Option<Status>>,
     pub probes: AtomicU32,
     pub requests: Mutex<Vec<ModelInferRequest>>,
+    /// The sign-in entries of each call, in the order the calls came.
+    pub sign_ins: Mutex<Vec<Entries>>,
+}
+
+/// `authorization`, `op-client` and `op-queue-class` of one call.
+pub type Entries = [Option<String>; 3];
+
+fn entries<T>(request: &Request<T>) -> Entries {
+    ["authorization", "op-client", "op-queue-class"].map(|key| {
+        request
+            .metadata()
+            .get(key)
+            .map(|value| value.to_str().unwrap().to_owned())
+    })
 }
 
 impl Fake {
@@ -94,6 +109,7 @@ impl GrpcInferenceService for Shared {
         request: Request<ModelReadyRequest>,
     ) -> Result<Response<ModelReadyResponse>, Status> {
         self.0.probes.fetch_add(1, Ordering::Relaxed);
+        self.0.sign_ins.lock().unwrap().push(entries(&request));
         let name = request.into_inner().name;
         let ready = self
             .0
@@ -112,6 +128,7 @@ impl GrpcInferenceService for Shared {
     ) -> Result<Response<ModelInferResponse>, Status> {
         let fake = &self.0;
         fake.calls.fetch_add(1, Ordering::SeqCst);
+        fake.sign_ins.lock().unwrap().push(entries(&request));
         fake.requests.lock().unwrap().push(request.into_inner());
         let now = fake.current.fetch_add(1, Ordering::SeqCst) + 1;
         fake.peak.fetch_max(now, Ordering::SeqCst);
@@ -172,11 +189,25 @@ impl Stub {
         Self::start_reading(not_ready_file, max_in_flight, KeyedRoots::none()).await
     }
 
+    /// A stub whose callers sign in as a client of `clients_file`.
+    pub async fn start_signed(clients_file: PathBuf) -> Self {
+        Self::start_with(None, 8, KeyedRoots::none(), Some(clients_file)).await
+    }
+
     /// A stub that also reads photos named by a key under `roots`.
     pub async fn start_reading(
         not_ready_file: Option<PathBuf>,
         max_in_flight: u32,
         roots: KeyedRoots,
+    ) -> Self {
+        Self::start_with(not_ready_file, max_in_flight, roots, None).await
+    }
+
+    async fn start_with(
+        not_ready_file: Option<PathBuf>,
+        max_in_flight: u32,
+        roots: KeyedRoots,
+        clients_file: Option<PathBuf>,
     ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -185,15 +216,19 @@ impl Stub {
             max_in_flight,
             request_deadline_seconds: 30.0,
         };
-        let (front, handle) = Front::new(Arc::clone(&pipeline), Metrics::new(), config);
+        let metrics = Metrics::new();
+        let door = Door::open(clients_file, &metrics.door).unwrap();
+        let (front, handle) = Front::new(Arc::clone(&pipeline), metrics, config);
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let serve_config = ServeConfig {
             max_message_mib: 64,
             drain: Duration::from_secs(1),
+            keepalive: Keepalive::default(),
         };
         let served = handle.clone();
         tokio::spawn(async move {
-            serve(listener, front, served, serve_config, async {
+            let ports = Ports::inner(listener);
+            serve(ports, &door, front, served, serve_config, async {
                 let _ = stopped.await;
             })
             .await
@@ -224,6 +259,7 @@ pub fn settings(addr: SocketAddr) -> EngineSettings {
         max_in_flight: 4,
         call_timeout: Duration::from_secs(5),
         deadline: Duration::from_secs(2),
+        credentials: None,
     }
 }
 

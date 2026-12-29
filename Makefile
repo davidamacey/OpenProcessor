@@ -122,7 +122,7 @@ ensure-host-bind-mount-dirs: ## Pre-create bind-mount source dirs as the invokin
 	@mkdir -p test_images data/source cache/huggingface cache/vllm library-backup
 	@bash -c 'source scripts/lib/colors.sh && source scripts/lib/bind_dirs.sh && model_cache_move_weights . && model_cache_make_dirs .'
 	@(umask 077; mkdir -p secrets/vlm)
-	@bash -c 'source scripts/lib/secrets_control_plane.sh && ensure_control_plane_secrets .'
+	@bash -c 'source scripts/lib/secrets_control_plane.sh && ensure_control_plane_secrets . && ensure_engine_client_files . "$$OP_SECRETS_DIR"'
 	@bash -c 'source scripts/lib/colors.sh && source scripts/lib/data_dir.sh && dc() { $(COMPOSE) "$$@"; } && data_dir_prepare . "$(or $(COMPOSE_PROJECT_NAME),$(notdir $(CURDIR)))" && storage_check_data_location .'
 	@for d in test_images data/source cache/huggingface cache/vllm cache/pytorch_models library-backup secrets/vlm; do \
 		owner="$$(stat -c '%U' "$$d" 2>/dev/null || echo unknown)"; \

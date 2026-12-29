@@ -1,34 +1,37 @@
 // Adapted from transcribe-app `engine/crates/ot-engine-core/src/class.rs`, branch release/v0.8.0 at
 // 748d2d78e (AGPL-3.0-or-later, same owner).
-// Changes: the three classes of plan section 6.2 (interactive, ingest, background) replace the four of
-// the source; the audio-second unit becomes `WorkUnits`, whose meaning the caller picks.
+// Changes: the four classes are named as the shared service's contract names them (live, interactive, bulk,
+// backfill); the audio-second unit becomes `WorkUnits`, whose meaning the caller picks.
 
 //! Request classes, fairness keys and the unit admission counts in.
 
 use std::fmt;
 
-/// Dispatch order, highest first (plan 6.2: strict at dispatch).
+/// Dispatch order, highest first (plan 6.2: strict at dispatch, but for the turn a starved class is owed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Class {
+    /// A live source that drops what comes late (a camera).
+    Live,
     /// A person is waiting for the answer (a route call).
     Interactive,
-    /// Photos being ingested.
-    Ingest,
+    /// Work nobody waits for by the second (photos being ingested).
+    Bulk,
     /// Reprocessing and backfills.
-    Background,
+    Backfill,
 }
 
 impl Class {
     /// Every class, highest priority first. The order is the dispatch order.
-    pub const ALL: [Self; 3] = [Self::Interactive, Self::Ingest, Self::Background];
+    pub const ALL: [Self; 4] = [Self::Live, Self::Interactive, Self::Bulk, Self::Backfill];
 
     /// Index into per-class arrays (`ALL[c.index()] == c`).
     #[must_use]
     pub const fn index(self) -> usize {
         match self {
-            Self::Interactive => 0,
-            Self::Ingest => 1,
-            Self::Background => 2,
+            Self::Live => 0,
+            Self::Interactive => 1,
+            Self::Bulk => 2,
+            Self::Backfill => 3,
         }
     }
 
@@ -36,9 +39,10 @@ impl Class {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Live => "live",
             Self::Interactive => "interactive",
-            Self::Ingest => "ingest",
-            Self::Background => "background",
+            Self::Bulk => "bulk",
+            Self::Backfill => "backfill",
         }
     }
 }

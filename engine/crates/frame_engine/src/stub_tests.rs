@@ -1,6 +1,7 @@
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use super::steering::Script;
 use super::*;
 use crate::admission::RequestClock;
 use crate::pipeline::RequestState;
@@ -598,4 +599,61 @@ async fn a_classify_plan_answers_the_three_class_tensors_of_every_box() {
             }
         );
     }
+}
+
+/// The scores of the detections `plan` found in `image`.
+async fn detection_scores(stub: &StubPipeline, image: &[u8], plan: &str) -> Vec<f32> {
+    let answer = stub
+        .process(photo(image, plan, None))
+        .await
+        .expect("answer");
+    let scores = answer.outputs.into_iter().find(|(n, _)| n == "det_scores");
+    let Some((_, Tensor::Fp32 { data, .. })) = scores else {
+        panic!("no det_scores");
+    };
+    data
+}
+
+#[tokio::test]
+async fn a_score_floor_the_stubs_score_does_not_pass_finds_nothing() {
+    let floor = |conf: f64| {
+        FRAME.replace(
+            r#""letterbox_fill": 114}"#,
+            &format!(r#""letterbox_fill": 114, "suppression": {{"conf": {conf}}}}}"#),
+        )
+    };
+    let picture = tiny_jpeg().expect("a picture");
+    for (stub, image, found) in [
+        (StubPipeline::new(None), &b"\xff\xd8x"[..], 2),
+        (StubPipeline::new(None).with_decode(), &picture[..], 1),
+    ] {
+        let kept = detection_scores(&stub, image, &floor(0.5)).await;
+        assert_eq!(kept.len(), found);
+        // the engine keeps a row that scores strictly above the floor, so a floor of the score drops it
+        assert!(detection_scores(&stub, image, &floor(0.9)).await.is_empty());
+        assert!(detection_scores(&stub, image, &floor(1.0)).await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn the_conformance_kits_word_holds_a_photo_and_then_answers_it() {
+    let stub = Arc::new(StubPipeline::new(None).with_decode());
+    let p = photo(b"fake:hold_ms=300", FRAME, None);
+    let state = Arc::clone(&p.request);
+    let began = Instant::now();
+    let running = tokio::spawn({
+        let stub = Arc::clone(&stub);
+        async move { stub.process(p).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(state.stage(), "detect");
+    let answer = running.await.expect("joined").expect("answered");
+    assert!(began.elapsed() >= Duration::from_millis(300));
+    assert_eq!(answer.status, "ok");
+    // the kit's other word is no steering: it is bytes that are no picture
+    let answer = stub
+        .process(photo(b"fake:corrupt", FRAME, None))
+        .await
+        .expect("answered");
+    assert_eq!(answer.status, "corrupt");
 }

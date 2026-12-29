@@ -1,6 +1,7 @@
 //! The service's calls: request checks, status, cancel, admission, drain, a real connection.
 
 use super::*;
+use crate::front::door::metrics::DoorMetrics;
 use crate::video::proto::LoadModelRequest;
 
 // -- the call -----------------------------------------------------------------------------------
@@ -47,8 +48,7 @@ async fn an_invalid_request_is_invalid_argument_and_a_not_ready_engine_is_unavai
 
     let down = VideoService::new(
         ServiceConfig {
-            slots: 1,
-            fresh_slots: 0,
+            admission: Admission::new(1, 0).expect("slot counts"),
             media_roots: vec![ROOT.into()],
             idle: Duration::from_secs(1),
             queue: 4,
@@ -60,8 +60,7 @@ async fn an_invalid_request_is_invalid_argument_and_a_not_ready_engine_is_unavai
             not_ready_reason: "engine for yolo26s is not built".into(),
             ..Facts::default()
         }),
-    )
-    .expect("slots");
+    );
     let status = VideoEngine::status(&down, Request::new(StatusRequest {}))
         .await
         .expect("status")
@@ -141,6 +140,7 @@ async fn cancel_of_an_unknown_video_is_not_found_and_of_a_running_one_ends_its_s
     assert!(
         rig.service
             .shared
+            .config
             .admission
             .wait_idle(Duration::from_secs(5))
             .await
@@ -244,14 +244,14 @@ async fn the_service_answers_over_a_real_connection() {
         .expect("bind");
     let addr = listener.local_addr().expect("addr");
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(serve(
-        listener,
-        rig.service.clone(),
-        Duration::from_secs(2),
-        async {
+    let service = rig.service.clone();
+    let server = tokio::spawn(async move {
+        let door = Door::open(None, &DoorMetrics::default()).expect("no file to read");
+        let stop = async {
             let _ = stopped.await;
-        },
-    ));
+        };
+        serve(listener, &door, service, Duration::from_secs(2), stop).await
+    });
     let channel = tonic::transport::Endpoint::from_shared(format!("http://{addr}"))
         .expect("endpoint")
         .connect()
@@ -277,6 +277,66 @@ async fn the_service_answers_over_a_real_connection() {
     assert!(status.ready);
     let _ = stop.send(());
     server.await.expect("joined").expect("served");
+}
+
+/// `Analyse` takes a path of the container: whether it is there is not a stranger's to learn.
+#[tokio::test]
+async fn a_client_that_is_no_operator_gets_one_refusal_whatever_the_path() {
+    use std::num::NonZeroU32;
+
+    use op_vision_proto::metadata::QueueClass;
+    use op_vision_server::clients::{ClientSpec, Clients};
+
+    const SECRET: &str = "a-secret-of-this-test-with-32-bytes-or-more";
+    let spec = |name: &str, secret: String, operator| ClientSpec {
+        name: name.to_owned(),
+        secret,
+        max_class: QueueClass::Live,
+        max_in_flight: NonZeroU32::MIN,
+        mounts: vec!["landing".to_owned()],
+        operator,
+    };
+    let other = SECRET.replace("this", "that");
+    let clients = Clients::of(vec![
+        spec("app", SECRET.to_owned(), false),
+        spec("product", other.clone(), true),
+    ]);
+    let door = Door::of(clients.expect("clients"), &DoorMetrics::default());
+    let rig = rig(&[(VIDEO, clip(5, 1920, 1080))]);
+    let bind = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+    let listener = bind.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let service = rig.service.clone();
+    let server = tokio::spawn(async move {
+        let never = std::future::pending();
+        serve(listener, &door, service, Duration::from_secs(1), never).await
+    });
+    let endpoint = tonic::transport::Endpoint::from_shared(format!("http://{addr}"));
+    let channel = endpoint.expect("endpoint").connect().await;
+    let mut client =
+        crate::video::proto::video_engine_client::VideoEngineClient::new(channel.expect("connect"));
+    let ask = |path: &str, name: &'static str, secret: &str| {
+        let mut asked = Request::new(request(path));
+        let bearer = format!("Bearer {secret}").parse().expect("ascii");
+        asked.metadata_mut().insert("authorization", bearer);
+        asked
+            .metadata_mut()
+            .insert("op-client", name.parse().expect("ascii"));
+        asked
+    };
+    let mut told = Vec::new();
+    for path in [VIDEO, "/data/store/no-such.mp4", "/etc/passwd"] {
+        let refused = client.analyse(ask(path, "app", SECRET)).await;
+        let status = refused.map(|_| ()).expect_err("an operator's call");
+        assert_eq!(status.code(), Code::PermissionDenied);
+        told.push(status.message().to_owned());
+    }
+    told.dedup();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(rig.opens.load(Ordering::SeqCst), 0, "no file was looked at");
+    let operator = client.analyse(ask(VIDEO, "product", &other)).await;
+    assert!(operator.is_ok());
+    server.abort();
 }
 
 // -- the tasks a request states ------------------------------------------------------------------
@@ -349,7 +409,7 @@ async fn a_model_that_cannot_run_is_refused_before_a_slot_while_another_video_ru
         .into_inner();
     let first = stream.next().await.expect("an event").expect("ok");
     assert!(first.event.is_some());
-    let busy = rig.service.shared.admission.snapshot();
+    let busy = rig.service.slots().snapshot();
     assert_eq!(busy.running, 1);
     let opened = rig.opens.load(Ordering::SeqCst);
 
@@ -368,7 +428,7 @@ async fn a_model_that_cannot_run_is_refused_before_a_slot_while_another_video_ru
     let unstated = refused_call(&rig, &|r| r.tasks_version = 0).await;
     assert_eq!(unstated.code(), Code::InvalidArgument);
 
-    let after = rig.service.shared.admission.snapshot();
+    let after = rig.service.slots().snapshot();
     assert_eq!(
         (after.running, after.waiting),
         (1, 0),

@@ -235,14 +235,19 @@ against a real test server, step by step and with nobody watching, and compare e
 headers list the inputs). A real phone is still needed for the camera's code scan, a mobile network and the moment iOS
 or Android itself chooses for a background run.
 
+A release round runs both against its own fresh install (tiers `ios-gate` and `android-gate` of
+`scripts/test/tiers.toml`). `python -m scripts.dev.phone_gate` makes the seed from public photos, the account file and
+the last release's build, forwards the install to the Mac as `https://localhost` over ssh, stops and starts its server
+on the gate's `GATE server` lines, and writes one JUnit case per step: a step that did not run is a failure.
+
 ### CI
 
 `.github/workflows/phone-ios.yml` (macOS runner) and `phone-android.yml` (Linux runner, KVM) run those same
 scripts on a pull request or a push to main that touches `phone/ios/`, `phone/android/`, the phone core crates,
 `engine/Cargo.lock`, `contracts/` or the workflow. The core's cargo tests run once, in `ci.yml`'s `native` job.
-Neither workflow signs anything. The iOS workflow has two jobs on two runners: `test.sh --skip-screens` (lint, Periphery,
-unit tests, the UI tests) and `test.sh --screens-only` (the `*ScreenshotTests` walk through every screen in every
-state, about half an hour on a runner). Every UI test has a time allowance and the log shows one line per test, so a
+Neither workflow signs anything. The iOS workflow has two jobs: `test.sh --skip-screens` (lint, Periphery, unit
+tests, the UI tests) and `test.sh --screens-only --part K/2` on two runners (the `*ScreenshotTests` walk through every
+screen in every state, over 50 minutes on one). Every UI test has a time allowance and the log shows one line per test, so a
 stalled test fails by name.
 
 ### Releasing

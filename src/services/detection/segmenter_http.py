@@ -26,6 +26,7 @@ import httpx
 
 from src.config.env import env_str
 from src.services.detection.cascade_detect.candidate import RegionCandidate
+from src.services.detection.segmenter_state import health_status, post_until_not_busy
 from src.utils.upstream_errors import describe_upstream_error
 
 
@@ -121,11 +122,14 @@ async def _post_json(
     timeout_s: float,
     client: httpx.AsyncClient | None,
 ) -> dict[str, Any]:
-    """``POST {url}{route}``; the JSON object of a 2xx reply. A redirect is never followed."""
+    """``POST {url}{route}``; the JSON object of a 2xx reply. A busy answer is waited out
+    (:func:`post_until_not_busy`); a redirect is never followed."""
     owned = client is None
     http = client or httpx.AsyncClient(timeout=timeout_s, follow_redirects=False)
     try:
-        resp = await http.post(f'{url.rstrip("/")}{route}', json=payload, timeout=timeout_s)
+        resp = await post_until_not_busy(
+            lambda: http.post(f'{url.rstrip("/")}{route}', json=payload, timeout=timeout_s)
+        )
         resp.raise_for_status()
         body = resp.json()
     except (httpx.HTTPError, ValueError) as exc:
@@ -222,16 +226,20 @@ def _prompt_body(prompt: SegmentPrompt) -> dict[str, Any]:
 
 async def segmenter_instances(url: str, *, timeout_s: float = 3.0) -> int | None:
     """``instances`` from the segmenter's ``GET /health`` (its in-flight
-    forward capacity), or ``None`` when it cannot be read. Only used to
-    estimate a pass's duration, never to decide anything."""
+    forward capacity), 1 for a model that is not loaded but takes work, or
+    ``None`` when there is no segmenter to count on."""
     try:
         async with httpx.AsyncClient(timeout=timeout_s, follow_redirects=False) as http:
             resp = await http.get(f'{url.rstrip("/")}/health')
             resp.raise_for_status()
-            value = resp.json().get('instances')
+            body = resp.json()
+            value = body.get('instances')
+            usable = health_status(body) != 'unavailable'
     except (httpx.HTTPError, ValueError, AttributeError):
         return None
-    return int(value) if isinstance(value, int) and value > 0 else None
+    if isinstance(value, int) and value > 0:
+        return value
+    return 1 if usable else None
 
 
 async def segment_image_prompts_http(

@@ -128,6 +128,13 @@ impl FramePool {
         self.pool.reserved_bytes()
     }
 
+    /// [`FramePool::reserved`] as a reading that keeps the driver's pool alive and not the cap, so
+    /// what granted the cap can hold the reading without holding itself.
+    pub fn reserved_reader(&self) -> impl Fn() -> Result<u64, CudaError> + Send + Sync + use<> {
+        let pool = Arc::clone(&self.pool);
+        move || pool.reserved_bytes()
+    }
+
     /// The most device bytes the pool held at once (`CU_MEMPOOL_ATTR_RESERVED_MEM_HIGH`).
     ///
     /// # Errors

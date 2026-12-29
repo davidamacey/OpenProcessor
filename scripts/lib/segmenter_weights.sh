@@ -51,7 +51,8 @@ sam3_licence_notice() {
     cat << EOF
 SAM 3 (Meta) is used under the SAM License: redistribution carries the license, results that use it
 acknowledge SAM, reverse engineering and uses its trade restrictions forbid are not allowed, and Meta may
-change the terms. Text: ${SAM3_LICENCE_URL}
+change the terms. This also covers what the apps that call your engine do with it.
+Text: ${SAM3_LICENCE_URL}
 The weights are fetched from ${SAM3_REPO} at ${SAM3_REVISION} with your HuggingFace token, which stays
 on this machine (the segmenter container never sees it).
 EOF

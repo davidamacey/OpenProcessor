@@ -97,6 +97,15 @@ class FakeDb:
 class FakeLink:
     ok: bool = True
     refused: list[str] = field(default_factory=list)
+    held_for: list[int] = field(default_factory=list)
+    full: bool = False
+
+    async def busy(self) -> bool:
+        return self.full
+
+    async def hold(self, seconds: int) -> None:
+        self.held_for.append(seconds)
+        self.full = True
 
     async def usable(self) -> bool:
         return self.ok
@@ -324,6 +333,150 @@ async def test_a_file_already_in_opentranscribe_is_reused_and_nothing_is_uploade
 
 
 @pytest.mark.asyncio
+async def test_a_prepared_file_whose_bytes_never_came_gets_them_instead_of_counting_as_sent(
+    tmp_path: Path,
+) -> None:
+    """A crash after the prepare and before the row: the next prepare calls that empty file a duplicate."""
+    w = world(tmp_path)
+    prepared = w.fake.add_file('pending', file_hash=job.file_hash_of(PROJECT, IMAGE))
+    await run(w)
+    (upload,) = w.fake.calls('POST', '/api/files')
+    assert upload.headers['x-file-id'] == prepared.uuid
+    assert w.db.ledger_writes == [('pending', 'uploading'), ('pending', 'submitted')]
+    assert list(w.fake.files) == [prepared.uuid]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_upload_whose_record_is_gone_is_prepared_again_and_its_new_id_is_kept(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path, upload_fails_with=503)
+    assert 'unreachable' in await run(w)
+    first = present(w.db.speech).external_ref
+    assert w.fake.files == {}
+    w.fake.upload_fails_with = None
+    assert 'sent' in await run(w)
+    (held,) = w.fake.files
+    assert held != first
+    assert present(w.db.speech).external_ref == held
+    assert len(w.fake.calls('POST', '/prepare')) == 2
+    assert present(w.db.ledger).reason == 'submitted'
+
+
+@pytest.mark.asyncio
+async def test_the_id_in_the_answer_to_an_upload_is_the_one_that_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record goes between the prepare and the upload: the server files the bytes under a new id."""
+    w = world(tmp_path)
+    begin = w.db.begin_send
+
+    async def begin_then_lose_the_record(row: repo.VideoRow, file_id: str, reason: str) -> None:
+        await begin(row, file_id, reason)
+        if reason == 'uploading':
+            w.fake.files.clear()
+
+    monkeypatch.setattr(w.db, 'begin_send', begin_then_lose_the_record)
+    await run(w)
+    (held,) = w.fake.files
+    assert present(w.db.speech).external_ref == held
+    assert w.db.ledger_writes[-1] == ('pending', 'submitted')
+
+
+@pytest.mark.asyncio
+async def test_a_sound_that_arrived_before_the_answer_was_lost_is_not_sent_twice(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    file_id = submitted(w, 'processing')
+    w.db.ledger = repo.LedgerRow('pending', 'uploading', NOW)
+    await run(w)
+    assert w.media.extracted == []
+    assert w.fake.calls('POST', '/api/files') == []
+    assert w.fake.calls('POST', '/prepare') == []
+    assert present(w.db.speech).external_ref == file_id
+    assert w.db.ledger_writes == [('pending', 'submitted')]
+
+
+@pytest.mark.asyncio
+async def test_a_video_erased_while_its_sound_was_being_sent_leaves_no_recording_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world(tmp_path)
+    begin = w.db.begin_send
+
+    async def begin_then_erase(row: repo.VideoRow, file_id: str, reason: str) -> None:
+        await begin(row, file_id, reason)
+        w.db.row = None
+        w.fake.files.clear()  # the erasure deleted the empty file, so the upload makes a new one
+
+    monkeypatch.setattr(w.db, 'begin_send', begin_then_erase)
+    answer = await run(w)
+    assert 'gone' in answer
+    (left,) = w.fake.files.values()
+    assert left.purge_queued
+    assert w.db.ledger_writes == [('pending', 'uploading')], 'an erased video gets no row again'
+
+
+@pytest.mark.asyncio
+async def test_a_recording_that_could_not_be_withdrawn_fails_the_job_and_names_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world(tmp_path, may_delete=False)
+    begin = w.db.begin_send
+
+    async def begin_then_erase(row: repo.VideoRow, file_id: str, reason: str) -> None:
+        await begin(row, file_id, reason)
+        w.db.row = None
+        w.fake.files.clear()
+
+    monkeypatch.setattr(w.db, 'begin_send', begin_then_erase)
+    with pytest.raises(JobFailedError) as raised:
+        await run(w)
+    assert raised.value.code == 'transcript_recording_left'
+    (left,) = w.fake.files
+    assert left in str(raised.value)
+    assert w.link.refused == []
+
+
+@pytest.mark.asyncio
+async def test_a_video_opentranscribe_has_no_place_for_waits_its_turn_and_is_sent_later(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path, places=1)
+    other = w.fake.add_file('processing')
+    assert await run(w) == {'busy': 'OpenTranscribe has no free place'}
+    assert w.db.ledger_writes == [('pending', 'ot_busy')]
+    assert w.link.held_for == [30]
+    assert w.db.speech is None
+
+    # while the hold lasts nothing is extracted and nothing is asked
+    asked = len(w.fake.requests)
+    assert await run(w) == {'busy': 'OpenTranscribe has no free place'}
+    assert (len(w.media.extracted), len(w.fake.requests)) == (1, asked)
+
+    other.status, w.link.full = 'completed', False
+    assert await run(w) == {'sent': 'the sound was uploaded'}
+    assert w.db.ledger_writes[-1] == ('pending', 'submitted')
+
+
+@pytest.mark.asyncio
+async def test_a_failed_video_that_met_a_full_server_is_sent_when_its_turn_comes(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path, places=1)
+    old = submitted(w, 'error')
+    w.db.ledger = repo.LedgerRow('failed', 'ot_failed', NOW)
+    other = w.fake.add_file('processing')
+    assert await run(w, refresh=True) == {'busy': 'OpenTranscribe has no free place'}
+    other.status, w.link.full = 'completed', False
+    # the sweep's job carries no refresh flag and the old file id is still on the row
+    assert await run(w) == {'sent': 'the sound was uploaded'}
+    assert w.db.speech is not None
+    assert w.db.speech.external_ref != old
+
+
+@pytest.mark.asyncio
 async def test_a_file_over_the_upload_limit_fails_with_its_reason(tmp_path: Path) -> None:
     w = world(tmp_path, too_large=True)
     await run(w)
@@ -394,6 +547,11 @@ async def test_a_file_still_processing_or_with_captions_not_ready_writes_nothing
     submitted(w2)
     assert 'waiting' in await run(w2)
     assert w.db.ledger_writes == w2.db.ledger_writes == []
+    assert 'waiting' in await run(w2, refresh=True), 'a refresh reads again and sends nothing'
+    assert w2.fake.calls('POST', '/prepare') == []
+    w2.fake.captions_status = None
+    await run(w2)
+    assert w2.db.stored == [(3, 'en')]
 
 
 @pytest.mark.asyncio
@@ -409,7 +567,7 @@ async def test_a_finished_file_with_no_captions_is_done_with_no_cue_and_so_no_tr
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('status', ['error', 'cancelled', 'orphaned', 'quarantined'])
+@pytest.mark.parametrize('status', ['error', 'cancelled', 'orphaned'])
 async def test_a_file_that_failed_in_opentranscribe_fails_the_video(
     tmp_path: Path, status: str
 ) -> None:
@@ -423,6 +581,10 @@ async def test_a_file_that_failed_in_opentranscribe_fails_the_video(
 async def test_a_file_deleted_in_opentranscribe_before_it_finished_fails_the_video(
     tmp_path: Path,
 ) -> None:
+    w = world(tmp_path)
+    submitted(w, 'quarantined')  # under a takedown it answers 404 too
+    await run(w)
+    assert w.db.ledger_writes == [('failed', 'ot_deleted')]
     w = world(tmp_path)
     submitted(w)
     w.fake.files.clear()
@@ -469,10 +631,14 @@ def page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
 
     world = SimpleNamespace(
         switch=True,
-        detail=repo.DetailRow(None, None, False),
+        detail=repo.DetailRow(None, None, False, True),
         link=None,
         reads=0,
+        analysing=True,
     )
+
+    async def analysis_running() -> bool:
+        return world.analysing
 
     async def read_values(_s: Any, _p: Any) -> Any:
         return SimpleNamespace(video_transcript=world.switch)
@@ -487,6 +653,7 @@ def page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     monkeypatch.setattr(library_settings, 'read_values', read_values)
     monkeypatch.setattr(repo, 'detail_row', detail_row)
     monkeypatch.setattr(link, 'read_link', read_link)
+    monkeypatch.setattr(link, 'analysis_running', analysis_running)
     monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
     monkeypatch.setenv('OP_TRANSCRIBE_USERNAME', USER)
     use_password_file(monkeypatch, tmp_path)
@@ -534,13 +701,34 @@ async def test_a_page_follows_the_ledger_and_the_link(page: Any) -> None:
 
     page.link = stored_link('connected')
     assert (await link.read_transcript(None, PROJECT, 41)).state == 'waiting'
-    page.detail = repo.DetailRow('pending', 'submitted', True)
+    page.detail = repo.DetailRow('pending', 'submitted', True, True)
     assert (await link.read_transcript(None, PROJECT, 41)).state == 'transcribing'
-    page.detail = repo.DetailRow('done', None, True)
+    page.detail = repo.DetailRow('done', None, True, True)
     page.link = stored_link('unreachable')
     assert (await link.read_transcript(None, PROJECT, 41)).state == 'done'
-    page.detail = repo.DetailRow('skipped', 'no_audio', False)
+    page.detail = repo.DetailRow('skipped', 'no_audio', False, True)
     assert (await link.read_transcript(None, PROJECT, 41)).state == 'no_audio'
+
+
+@pytest.mark.asyncio
+async def test_a_page_says_when_a_video_waits_for_an_analysis_that_does_not_run(page: Any) -> None:
+    from src.domain.video_words import TRANSCRIPT_NO_ANALYSIS_WORDS as NO_ANALYSIS
+    from src.services.library.video import transcript_link as link
+
+    page.link = stored_link('connected')
+
+    async def shown() -> tuple[str, bool]:
+        found = await link.read_transcript(None, PROJECT, 41)
+        return found.state, found.words == NO_ANALYSIS
+
+    page.detail = repo.DetailRow(None, None, False, False)
+    assert await shown() == ('waiting', False)  # its analysis is still to come
+    page.analysing = False
+    assert await shown() == ('waiting', True)
+    page.detail = repo.DetailRow('skipped', 'locked', False, False)
+    assert await shown() == ('waiting', False)
+    page.detail = repo.DetailRow(None, None, False, True)
+    assert await shown() == ('waiting', False)  # analysed before it was switched off: it is sent
 
 
 @pytest.mark.asyncio

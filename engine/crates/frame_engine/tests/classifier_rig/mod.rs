@@ -1,5 +1,5 @@
 //! What the device tests of a converted classification model share (`yolo_tasks_device`,
-//! `classify_crops_device`): a repository that holds it.
+//! `classify_crops_device`, `vision_goldens_device`): a repository that holds it.
 
 use std::path::Path;
 

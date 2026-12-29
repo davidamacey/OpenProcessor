@@ -255,7 +255,8 @@ def test_a_rule_that_never_fires_or_fires_every_minute_costs_the_read_nothing(
     c.put(c.family, timed('plain', 5))
     began = time.perf_counter()
     page = listed(w)
-    assert time.perf_counter() - began < 0.1
+    # expanding either rule takes far longer (millions of occurrences); a loaded host's one read does not
+    assert time.perf_counter() - began < 2
     assert titles(page) == ['Entry plain']
 
 

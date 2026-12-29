@@ -1,0 +1,43 @@
+[package]
+name = "op_vision_conformance"
+description = "The conformance kit of op.vision.v1beta1: a client that holds any implementation of the contract to the form and the rules of its answers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "op-vision-conformance"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true, features = ["derive", "error-context", "help", "std", "usage"] }
+op_vision_proto = { path = "../op_vision_proto" }
+prost = { workspace = true }
+# One generic comparison and one generic walk over any answer, instead of one per message.
+prost-reflect = { workspace = true }
+# `google.protobuf.Duration` of the contract's messages.
+prost-types = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-stream = { workspace = true }
+tonic = { workspace = true, features = ["channel", "codegen", "tls-ring"] }
+tonic-prost = { workspace = true }
+tonic-types = { workspace = true }
+
+[build-dependencies]
+prost = { workspace = true }
+protox = { workspace = true }
+tonic-prost-build = { workspace = true }
+
+[dev-dependencies]
+op_vision_fake = { path = "../op_vision_fake", features = ["test-support"] }
+tokio = { workspace = true, features = ["net"] }
+
+[lints]
+workspace = true

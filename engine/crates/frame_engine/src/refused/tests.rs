@@ -1,7 +1,12 @@
 //! The refusal a restarting engine serves.
 
 use super::*;
+use tokio::net::TcpListener;
+
+use crate::front::Keepalive;
+use crate::front::door::metrics::DoorMetrics;
 use crate::health;
+use crate::settings::Settings;
 
 fn configs() -> (FrontConfig, ServeConfig) {
     (
@@ -12,6 +17,7 @@ fn configs() -> (FrontConfig, ServeConfig) {
         ServeConfig {
             max_message_mib: 4,
             drain: Duration::from_millis(200),
+            keepalive: Keepalive::default(),
         },
     )
 }
@@ -43,14 +49,22 @@ async fn the_engine_is_live_but_not_ready_while_it_waits_and_the_wait_ends_by_it
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
     let port = listener.local_addr().expect("an address").port();
     let (front, serve_config) = configs();
-    let held = tokio::spawn(hold(
-        listener,
-        front,
-        serve_config,
-        "the CUDA context was lost",
-        Duration::from_millis(600),
-    ));
-    let ready = health::probe(port, Duration::from_secs(3))
+    let door = Door::open(None, &DoorMetrics::default()).expect("no file to read");
+    let settings = Settings::from_lookup(&|_| None).expect("the defaults");
+    let vision = Vision::from_settings(&settings, &|_| None).expect("the defaults");
+    let held = tokio::spawn(async move {
+        hold(
+            Ports::inner(listener),
+            &door,
+            Arc::new(vision),
+            front,
+            serve_config,
+            "the CUDA context was lost",
+            Duration::from_millis(600),
+        )
+        .await
+    });
+    let ready = health::probe(port, Duration::from_secs(3), None)
         .await
         .expect("it answers");
     assert!(

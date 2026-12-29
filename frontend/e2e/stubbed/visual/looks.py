@@ -33,6 +33,16 @@ BROKEN_IMAGES = """Promise.all([...document.images]
     .then(srcs => srcs.filter(Boolean))"""
 
 
+# Chromium keeps the text line of a `<select>` where the fallback font put it when the web font was not
+# loaded yet, one pixel lower or not by the fonts of the machine; a new layout box takes the web font's.
+LAY_OUT_SELECTS_AGAIN = """document.querySelectorAll('select').forEach(s => {
+    const display = s.style.display;
+    s.style.display = 'none';
+    s.getBoundingClientRect();
+    s.style.display = display;
+})"""
+
+
 def settle(page) -> None:
     """Fonts loaded, every image loaded and decoded, every video sized and two frames painted, so a picture
     is taken of a finished screen. An image's own size can set its box (the review crop), so a picture taken
@@ -47,6 +57,7 @@ def settle(page) -> None:
     page.wait_for_function(
         "[...document.querySelectorAll('video')].every(v => v.readyState >= 1 || v.error)"
     )
+    page.evaluate(LAY_OUT_SELECTS_AGAIN)
     page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
 
 

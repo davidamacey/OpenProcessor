@@ -9,6 +9,7 @@
 //! model run on the whole photo, plan 13 section 4.6), `obb` (an oriented-box model run on the whole
 //! photo), `classify_crops` (a classification model over the boxes of the crop list); every other
 //! branch the protocol knows answers `unsupported_branch`.
+//! `plates` and `square` are no branches of the protocol: the task layer alone asks for them.
 
 pub mod area;
 pub mod classify;
@@ -21,9 +22,11 @@ pub mod expressions;
 pub mod faces;
 pub mod obb;
 pub mod ocr;
+pub mod plates;
 pub mod pose;
 pub mod region;
 pub mod signals;
+pub mod square;
 
 use std::borrow::Cow;
 

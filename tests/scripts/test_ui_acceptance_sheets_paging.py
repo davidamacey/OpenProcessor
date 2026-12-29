@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 import math
+import re
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -19,6 +20,8 @@ from PIL import Image
 
 
 LIVE = Path(__file__).resolve().parents[2] / 'frontend' / 'e2e' / 'live'
+# `ui_acceptance_api` imports its siblings as the browser tier does, from `frontend/e2e`.
+sys.path.append(str(LIVE.parent))
 
 
 def _load(name: str) -> ModuleType:
@@ -157,3 +160,23 @@ def test_the_members_of_a_cluster_are_read_to_the_last_page() -> None:
     crops = api.cluster_crops(SimpleNamespace(get=get), '/p', 'u')
 
     assert [c['crop_id'] for c in crops] == ['a', 'b']
+
+
+def test_the_promote_wait_is_the_acceptance_scripts_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A promote builds a TensorRT engine: a shorter wait here fails a run that the release scripts pass."""
+    script = LIVE.parents[2] / 'scripts' / 'release' / 'acceptance_run.sh'
+    export_timeout = re.search(r'^EXPORT_TIMEOUT=(\d+)$', script.read_text(), re.MULTILINE)
+    assert export_timeout is not None
+
+    waits: list[float] = []
+
+    def ended_at_once(what: str, once: Any, *, timeout_s: float = api.PHASE_TIMEOUT_S) -> Any:
+        waits.append(timeout_s)
+        return {'status': 'done', 'result': {'served_name': 'detector'}}
+
+    monkeypatch.setattr(api, 'poll', ended_at_once)
+    accepted = SimpleNamespace(status=202, json=lambda: {'promote_id': 'p1'})
+    server = SimpleNamespace(post=lambda url, data: accepted)
+
+    assert api.promote(server, '/curation/projects/p', 'job', 'detector') == 'detector'
+    assert waits == [float(export_timeout.group(1))]

@@ -33,6 +33,7 @@ from src.config.env import env_str
 from src.config.project_context import current_project_id
 from src.db.repos.records import get_project_state, modify_project_state
 from src.db.session import project_tx
+from src.services.detection.segmenter_state import SEGMENTER_WAITING
 from src.services.models.model_readiness import installed_models
 from src.utils.upstream_errors import UpstreamError
 
@@ -99,10 +100,10 @@ async def _default_check_segmenter_health() -> tuple[bool, str]:
     ``GET /curation/models/status`` already uses for the segmenter roster
     entry (:func:`src.services.detection.segmenter_health._segmenter_health`),
     rather than re-implementing an HTTP health check here. That probe
-    hits the segmenter's own HTTP service directly and requires
-    ``loaded: true`` -- unlike the model repository index, which SAM 3 (or
-    whatever's configured) never appears in, since it isn't an engine-served
-    model (V-1 follow-up)."""
+    hits the segmenter's own HTTP service directly and reads whether its
+    model is loaded or loads when needed -- unlike the model repository
+    index, which SAM 3 (or whatever's configured) never appears in, since it
+    isn't an engine-served model (V-1 follow-up)."""
     from src.services.detection.segmenter_health import _segmenter_health
 
     url = env_str('OP_SEGMENTER_URL')
@@ -114,7 +115,9 @@ async def _default_check_segmenter_health() -> tuple[bool, str]:
     first_url = url.split(',')[0].strip().rstrip('/')
     status, last_error = await _segmenter_health(first_url)
     if status == 'ready':
-        return True, f'{first_url}/health loaded=true'
+        return True, f'{first_url}/health ready'
+    if status == 'busy':
+        return False, SEGMENTER_WAITING
     return False, last_error or f'{first_url}/health unavailable'
 
 
@@ -132,8 +135,8 @@ async def check_region_dependencies(
     repository index (``get_repository_index``). The segmenter (e.g.
     SAM 3) runs as its own HTTP service, not in the frame engine -- it's checked via
     ``check_segmenter_health`` (defaults to :func:`_default_check_segmenter_health`,
-    a ``GET {OP_SEGMENTER_URL}/health`` with a short timeout, requiring
-    ``loaded: true``). Looking the segmenter up in the model repository
+    a ``GET {OP_SEGMENTER_URL}/health`` with a short timeout; one that waits
+    for card memory is not ready and not unavailable either). Looking the segmenter up in the model repository
     index (the original implementation) meant ``stall_reason`` never
     cleared even with a perfectly healthy segmenter, since it would never
     appear in that index.
@@ -212,7 +215,18 @@ async def check_region_dependencies(
         model = profile.segmenter_name
         checker = check_segmenter_health or _default_check_segmenter_health
         ready, detail = await checker()
-        if ready:
+        if detail == SEGMENTER_WAITING:
+            tracked.pop(model, None)
+            results.append(
+                RegionDependencyStatus(
+                    role='segmenter',
+                    model=model,
+                    ready=False,
+                    unavailable_since=None,
+                    detail=detail,
+                )
+            )
+        elif ready:
             tracked.pop(model, None)
             results.append(
                 RegionDependencyStatus(
@@ -256,7 +270,12 @@ def stall_reason(
         unavailable = [d for d in unavailable if d.role != 'detector']
     if not unavailable:
         return None
-    parts = [f'{d.role} ({d.model}) unavailable since {d.unavailable_since}' for d in unavailable]
+    parts = [
+        f'{d.role} ({d.model}) unavailable since {d.unavailable_since}'
+        if d.unavailable_since
+        else f'{d.role} ({d.model}): {d.detail}'
+        for d in unavailable
+    ]
     return f'{pending_detection} item(s) awaiting region detection; ' + '; '.join(parts)
 
 

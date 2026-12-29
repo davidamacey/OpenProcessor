@@ -2,7 +2,8 @@
 //! root, a kept original, a kept video still or a poster rendition (the last three only under
 //! `projects/`, see [`check_stored_source`]), and the claim the server made for the file.
 
-use crate::claim::FileClaim;
+use crate::claim::{ClaimMismatch, FileClaim};
+use crate::imohash::ImoHash;
 use crate::key::{KeyError, Root, check_stored_source, validate_key};
 
 /// A validated local key with the claim for its file.
@@ -11,6 +12,8 @@ pub struct FileRef {
     key: String,
     root: Root,
     claim: FileClaim,
+    /// Whether the claim states the file's hash, or its size alone.
+    hashed: bool,
 }
 
 impl FileRef {
@@ -33,7 +36,43 @@ impl FileRef {
             key: key.to_owned(),
             root,
             claim,
+            hashed: true,
         })
+    }
+
+    /// The file at `key` with its size as the whole claim, under the key rules of [`FileRef::new`]:
+    /// for a caller of the task layer that states no hash. Its [`FileRef::claim`] holds a hash of
+    /// zeros, which no such file has, so whoever compares the two by hand refuses the file.
+    ///
+    /// # Errors
+    ///
+    /// As [`FileRef::new`].
+    pub fn of_size(key: &str, size: u64) -> Result<Self, KeyError> {
+        let claim = FileClaim {
+            size,
+            imohash: ImoHash::UNSTATED,
+        };
+        Ok(Self {
+            hashed: false,
+            ..Self::new(key, claim)?
+        })
+    }
+
+    /// Whether `bytes` are the file the claim was made for.
+    ///
+    /// # Errors
+    ///
+    /// As [`FileClaim::check`]; a claim of the size alone fails for the size alone.
+    pub fn check(&self, bytes: &[u8]) -> Result<(), ClaimMismatch> {
+        if self.hashed {
+            return self.claim.check(bytes);
+        }
+        let found = bytes.len() as u64;
+        if found == self.claim.size {
+            Ok(())
+        } else {
+            Err(ClaimMismatch::Size(found))
+        }
     }
 
     /// The key: `landing/...`, `source/...` or a stored source under `projects/<project>/`.

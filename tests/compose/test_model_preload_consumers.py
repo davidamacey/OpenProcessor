@@ -23,9 +23,16 @@ from src.config.settings import ServedModels
 
 PASS_THROUGH = 'OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}'
 #: Services that name the encoder or the engine and are not judged by the readiness rules: the
-#: migration only reads the encoder, the build and evaluation stacks name the models they run.
+#: migration only reads the encoder, the build and evaluation stacks name the models they run, and the
+#: engine takes the same list under its own name (the test of the shell's value below).
 NOT_READERS = frozenset(
-    {'db-migrate', 'model-export-worker', 'curation-evaluator', 'curation-trainer'}
+    {
+        'db-migrate',
+        'frame-engine',
+        'model-export-worker',
+        'curation-evaluator',
+        'curation-trainer',
+    }
 )
 #: The home overlay's combined app runs the API and every worker in one container.
 HOME = overlay('home')

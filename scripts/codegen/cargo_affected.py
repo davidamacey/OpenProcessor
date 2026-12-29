@@ -90,7 +90,11 @@ NO_RUST_EFFECT_DIRS = (f'{ENGINE}/video_engine/',)
 # crosses ``/``). A build input is compiled into the reader, so the reader counts as changed and its
 # dependents run too; a test input is read by the reader's tests or benches, so the reader alone runs.
 BUILD_INPUTS: dict[str, tuple[str, ...]] = {
-    f'{ENGINE}/crates/gpu_frame/proto/*': ('frame_engine_loadgen', 'op_engine_client'),
+    f'{ENGINE}/crates/gpu_frame/proto/*': (
+        'frame_engine_loadgen',
+        'op_engine_client',
+        'op_vision_conformance',
+    ),
 }
 TEST_INPUTS: dict[str, tuple[str, ...]] = {
     # gpu_ctx_gate/tests/call_sites.rs walks every crate's sources for raw driver calls

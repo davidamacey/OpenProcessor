@@ -14,7 +14,7 @@ from __future__ import annotations
 import _library_people_seed as seed
 import pytest
 from _app_plan import scanned
-from _people_handle import PEOPLE_SEED, people_from_handle
+from _people_handle import PEOPLE_SEED, PROJECT_FACES, people_from_handle
 from _site_plan import assert_plan, compiled, connect, plan_of, plan_tree
 from fixtures.seed_cache import seed_handle
 
@@ -27,8 +27,8 @@ pytestmark = pytest.mark.db
 
 # (case, index that must appear, large tables never scanned, statement)
 CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
-    ('face count', 'ix_faces_project_key', ('faces',), str(repo._COUNT_FACES)),
-    ('grouping faces', 'ix_faces_project_key', ('faces',), str(repo._FACES)),
+    ('face count', PROJECT_FACES, ('faces',), str(repo._COUNT_FACES)),
+    ('grouping faces', PROJECT_FACES, ('faces',), str(repo._FACES)),
     ('faces of photos', 'ix_faces_photo_key', ('faces',), str(repo._FACES_OF_PHOTOS)),
     ('faces by key', 'pk_faces', ('faces',), str(repo._FACES_BY_KEY)),
     ('faces with a person', 'ix_face_state_project_id|ix_face_state_person_entity_key', ('face_state',), str(repo._FACE_PEOPLE)),

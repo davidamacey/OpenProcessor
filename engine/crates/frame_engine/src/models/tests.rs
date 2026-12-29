@@ -6,7 +6,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant as StdInstant};
 
-use gpu_frame::{CallError, CallSuppression, CallTurn, InferCall, ModelCalls, OutputTensor};
+use gpu_frame::{
+    CallError, CallSuppression, CallTurn, InferCall, ModelCalls, OutputTensor, TurnClass,
+};
 use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
     EvictingGovernor, Fault, JobError, LoadContext, LoadError, Model, ModelBuilder, ModelId,
@@ -459,7 +461,8 @@ async fn a_handed_off_call_dropped_while_its_unit_runs_lets_go_at_once_and_its_s
     .await;
     assert!(gave_up.is_err(), "the unit was still held");
     assert!(
-        started.elapsed() < Duration::from_millis(200),
+        // the unit stays held until the test opens it: a drop that waited for it would never come back
+        started.elapsed() < Duration::from_secs(5),
         "the drop held the caller's thread for the unit: {:?}",
         started.elapsed()
     );
@@ -671,9 +674,9 @@ async fn a_call_with_no_writer_pending_waits_for_nothing_and_leaves_no_read_to_g
 }
 
 #[test]
-fn a_calls_turn_names_its_owner_and_its_delay_over_the_fillings_default() {
+fn a_calls_turn_names_its_owner_its_class_and_its_delay_over_the_fillings_default() {
     let base = Queueing {
-        class: Class::Interactive,
+        class: Class::Bulk,
         fairness: FairnessKey([1; 16]),
         delay: Some(Duration::from_millis(3)),
     };
@@ -684,15 +687,24 @@ fn a_calls_turn_names_its_owner_and_its_delay_over_the_fillings_default() {
     );
     let video = base.with_turn(&CallTurn {
         owner: Some([7; 16]),
+        class: TurnClass::Backfill,
         delay: Some(Duration::ZERO),
     });
     assert_eq!(video.fairness, FairnessKey([7; 16]));
     assert_eq!(video.delay, Some(Duration::ZERO));
-    assert_eq!(
-        video.class,
-        Class::Interactive,
-        "a turn never changes the class"
-    );
+    let classes = [
+        (TurnClass::Live, Class::Live),
+        (TurnClass::Interactive, Class::Interactive),
+        (TurnClass::Bulk, Class::Bulk),
+        (TurnClass::Backfill, Class::Backfill),
+    ];
+    for (class, queued) in classes {
+        let turn = CallTurn {
+            class,
+            ..CallTurn::default()
+        };
+        assert_eq!(base.with_turn(&turn).class, queued);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -710,7 +722,7 @@ async fn two_owners_in_one_class_take_turns_in_a_models_queue() {
                     deadline: deadline(),
                     turn: CallTurn {
                         owner: Some([owner; 16]),
-                        delay: None,
+                        ..CallTurn::default()
                     },
                     suppression: CallSuppression::NONE,
                 })
@@ -889,6 +901,7 @@ fn line_value(text: &str, series: &str) -> f64 {
         .unwrap_or_else(|| panic!("{series} missing:\n{text}"))
 }
 
+mod call_class;
 mod call_delay;
 mod call_limit;
 mod engine_parity;

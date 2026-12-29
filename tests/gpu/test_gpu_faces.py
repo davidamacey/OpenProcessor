@@ -34,6 +34,7 @@ import cv2
 import numpy as np
 import pytest
 
+from src.config.engine_client import engine_headers
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from tests.gpu import alignment, scrfd
 
@@ -101,7 +102,7 @@ def _engine(client: Any, data: bytes, plan: str | None = None) -> dict[str, Any]
         inp = grpcclient.InferInput(name, [1], 'BYTES')
         inp.set_data_from_numpy(np.array([value], dtype=np.object_))
         inputs.append(inp)
-    res = client.infer(wire.MODEL_NAME, inputs, client_timeout=120)
+    res = client.infer(wire.MODEL_NAME, inputs, client_timeout=120, headers=engine_headers())
     assert res.as_numpy(engine_out.STATUS)[0].decode() == 'ok'
     states = wire.decode_branch_status(res.as_numpy(engine_out.BRANCH_STATUS)[0])
     assert states == {'faces': ('ok', ''), 'face_embed': ('ok', '')}
@@ -157,7 +158,9 @@ def _ref_candidates(
         planes = np.ascontiguousarray(np.stack(canvases[at : at + PASSES_PER_CALL]))
         inp = grpcclient.InferInput('images', list(planes.shape), 'UINT8')
         inp.set_data_from_numpy(planes)
-        res = client.infer(_env('OP_TEST_FACE_DETECTOR'), [inp], client_timeout=60)
+        res = client.infer(
+            _env('OP_TEST_FACE_DETECTOR'), [inp], client_timeout=60, headers=engine_headers()
+        )
         for i, p in enumerate(passes[at : at + PASSES_PER_CALL]):
             outs = {n: res.as_numpy(n)[i] for n in scrfd.OUTPUT_NAMES}
             parts.append(scrfd.to_source(p, w, h, *scrfd.decode(outs, 640, 640, SCORE_MIN)))
@@ -179,12 +182,18 @@ def _ref_vectors(client: Any, img: np.ndarray, landmarks: np.ndarray) -> np.ndar
     x = np.ascontiguousarray(crops[:, :, :, ::-1].transpose(0, 3, 1, 2))
     recogniser = _env('OP_TEST_FACE_RECOGNISER')
     # a crowd photo has more faces than the model's batch: the engine chunks, so the reference does
-    step = int(client.get_model_config(recogniser).config.max_batch_size) or len(x)
+    step = int(
+        client.get_model_config(recogniser, headers=engine_headers()).config.max_batch_size
+    ) or len(x)
     rows = []
     for i in range(0, len(x), step):
         inp = grpcclient.InferInput('images', list(x[i : i + step].shape), 'UINT8')
         inp.set_data_from_numpy(np.ascontiguousarray(x[i : i + step]))
-        rows.append(client.infer(recogniser, [inp], client_timeout=60).as_numpy('output'))
+        rows.append(
+            client.infer(recogniser, [inp], client_timeout=60, headers=engine_headers()).as_numpy(
+                'output'
+            )
+        )
     v = np.concatenate(rows)
     return v / np.linalg.norm(v, axis=1, keepdims=True)
 

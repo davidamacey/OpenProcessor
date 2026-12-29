@@ -25,6 +25,8 @@ pub struct Cut {
     /// The detector's class of each rectangle, in the class ids of the detector that gave it;
     /// `None` for stored boxes.
     pub classes: Option<Vec<i32>>,
+    /// The detector's score of each rectangle; empty for stored boxes.
+    pub scores: Vec<f32>,
     /// The float frame box of each rectangle, before rounding (what the crop is named by); empty
     /// for stored boxes.
     pub frame_boxes: Vec<[f64; 4]>,
@@ -56,6 +58,7 @@ impl Cut {
         Self {
             rects: detections.iter().flat_map(|d| d.rects.clone()).collect(),
             classes: Some(detections.iter().flat_map(|d| d.classes.clone()).collect()),
+            scores: detections.iter().flat_map(|d| d.scores.clone()).collect(),
             frame_boxes: detections.iter().flat_map(|d| d.frame_boxes()).collect(),
             sources: parts
                 .iter()
@@ -91,6 +94,7 @@ impl Cut {
         Ok(Self {
             rects,
             classes: None,
+            scores: Vec::new(),
             frame_boxes: Vec::new(),
             sources: Vec::new(),
             main: 0,

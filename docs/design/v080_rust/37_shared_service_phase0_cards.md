@@ -120,7 +120,9 @@ Sixteen methods (plan 37a). The rules that hold for all of them:
   the answering model's own list, and the capabilities answer publishes that list per model.
 - **A vector travels with its space**: name, dimension, model and revision. Two vectors compare only when name
   and revision are equal.
-- **Nothing is stored.** So every method is a pure function of its request and the loaded models.
+- **Nothing is stored.** So every method is a pure function of its request and the loaded models. The proto says
+  so of today's methods only: a later method may keep an upload for a short time that it states.
+- **A file key starts with the name of a mount**, one of `Caller.mounts`. A mount is one path part.
 - **One image per call, except three [WD W8].** `Text`, `EmbedText` and `Score` take a batch because plan 35
   gives them one. Every other method takes one image: a client gets batching by sending calls side by side on
   one connection. The evidence is this engine's batcher as read, not a page: `GS/batcher.rs` sends at once
@@ -148,6 +150,11 @@ Sixteen methods (plan 37a). The rules that hold for all of them:
   Two rules the handler must keep: **no event is sent before `end` has arrived and the checksum holds**
   (otherwise `CLIP_CHECKSUM` would arrive after results), and **the handler reads `start` before it returns
   the response**, so that a refusal at `start` is trailers only (B7).
+  **Times and sampling** (after the first outside review; the proto is the text that counts). A time is the
+  frame's presentation time minus the container's start time, with edit lists applied. The sample times are
+  `start_offset + k * every`, before `end_offset`, and each picks the frame shown then. `every` set to zero
+  answers every frame. A call that stops at `max_frames` answers `truncated` and `next_offset`. A file that
+  stops decoding part way answers `cut_short`, not a refusal.
 - **Not built.** `EmbedText` and `Score` are in the contract and the real engine cannot serve them yet: it
   has no tokenizer (W18). They answer `UNIMPLEMENTED`, `TASK_NOT_BUILT`, and the capabilities mark them not
   served.
@@ -268,7 +275,7 @@ the HTTP form of phase 2, where the same reason is a JSON field and the hint is 
 | Code | Reason | When | `RetryInfo` |
 |---|---|---|---|
 | `UNAUTHENTICATED` | `CREDENTIALS_REFUSED` | no secret, a wrong one, an unknown client | no |
-| `PERMISSION_DENIED` | `QUEUE_CLASS_NOT_ALLOWED`, `MOUNT_NOT_ALLOWED`, `OPERATOR_ONLY` | a class above the client's, a key outside its mounts, a repository call by a non-operator | no |
+| `PERMISSION_DENIED` | `QUEUE_CLASS_NOT_ALLOWED`, `MOUNT_NOT_ALLOWED`, `OPERATOR_ONLY` | a class above the client's, a key that does not begin with one of its mounts, a repository call by a non-operator | no |
 | `INVALID_ARGUMENT` | `REQUEST_MALFORMED` (with a `BadRequest` detail naming the field), `QUEUE_CLASS_UNKNOWN`, `CLASS_NAME_UNKNOWN`, `IMAGE_CORRUPT`, `IMAGE_FORMAT_UNSUPPORTED`, `IMAGE_TOO_LARGE`, `CLIP_TOO_LARGE`, `CLIP_SEQUENCE`, `CLIP_CHECKSUM`, `VIDEO_UNREADABLE`, `VIDEO_CODEC` | the request is wrong whatever the engine's state. The gRPC guide: "problematic regardless of the state of the system" | no |
 | `NOT_FOUND` | `MODEL_UNKNOWN`, `SPACE_UNKNOWN`, `SOURCE_MISSING` | a name the engine does not know, a key with no file | no |
 | `FAILED_PRECONDITION` | `TASK_DISABLED`, `MODEL_NOT_INSTALLED`, `SOURCE_CHANGED`, `SOURCE_UNREADABLE` | the task's model is off or absent, the file is not the one claimed, or it cannot be read where it lies. The guide: the client "should not retry until the system state has been explicitly fixed" | no |
@@ -278,6 +285,10 @@ the HTTP form of phase 2, where the same reason is a JSON field and the hint is 
 | `DEADLINE_EXCEEDED` | `DEADLINE` (metadata `stage`) | the call ran out of time, by the engine's own clock | no |
 | `UNIMPLEMENTED` | `TASK_NOT_BUILT` | the method is in the contract and this engine has not built it | no |
 | `INTERNAL` | `MODEL_ERROR` (metadata `model`), `ENGINE_FAULT` | a model call failed, or a defect. Logged with the caller's reference | no |
+
+The proto lists the same reasons with one line of meaning each, for a caller that has only that file. The
+test `the_proto_lists_every_reason_and_no_other` holds the list and the enum `Reason` together.
+`VIDEO_UNREADABLE` also names a file that stops decoding part way, as the reason of `VideoDone.cut_short`.
 
 Reasons inside an answer (`ItemStatus.reason`, `TaskOutcome.reason`) come from the same list:
 `IMAGE_CORRUPT`, `IMAGE_FORMAT_UNSUPPORTED`, `IMAGE_TOO_LARGE`, `SOURCE_MISSING`, `SOURCE_CHANGED`,
@@ -592,7 +603,7 @@ compile.
   - `src/steer.rs`: an image whose bytes start with `fake:` is a list of `key=value` words, the idiom of the
     engine's own stub (`FE/stub.rs`): `fail=<reason>` (the refusal of C1 for that reason, with a `RetryInfo`
     of 250 ms where `Reason::retryable` says so), `hold_ms=N` (the call takes that long, so a deadline can be
-    tested), `corrupt` (the image fails as `IMAGE_CORRUPT`).
+    tested), `corrupt` (the image fails as `IMAGE_CORRUPT`), `cut_ms=N` (the clip stops decoding there).
   - `src/errors.rs`: `fn refuse(reason: Reason, retry: Option<Duration>) -> tonic::Status`, built with
     `tonic_types::StatusExt::with_error_details`. The one place a status is made.
   - `src/auth.rs`: the interceptor. Reads the three keys of `op_vision_proto::metadata`, compares the
@@ -609,8 +620,10 @@ compile.
   - `src/video.rs`: the `AnalyzeVideo` stream. It reads `start` **before** it returns the response, so a
     refusal at `start` is trailers only (B7). It enforces chunks in order with no gap, at most 1 MiB each,
     the sum equal to `size_bytes`, the SHA-256 at `end`. **No event is sent before `end` is verified.** Then
-    one `FrameResult` per 64 KiB of clip (deterministic), then `done`. It keeps its own clock for the
-    deadline (B5).
+    the frames the sampling picks, then `done`. It keeps its own clock for the deadline (B5).
+  - `src/sampling.rs`: what a clip shows and which frames are answered. A clip lasts one second per 64 KiB
+    and shows four frames in each second, at 0, 100, 200 and 600 ms: uneven on purpose, so that a frame
+    number times a rate gives a wrong time.
   - `src/capabilities.rs`: the fixed answer: every task served by a fake model, the limits of `FakeConfig`,
     the caller from the interceptor.
   - `src/defect.rs`, compiled only with `test-support`: `pub enum Defect`, one value per kit check that must
@@ -688,7 +701,8 @@ compile.
   two figures are starting values, not measured. Phase 2 sets them from the engine's own repeat rows and
   writes them into the report. Byte equality is **not** asked of an engine. It is asked of the fake, in the
   fake's own test 1.
-- **The checks: 30.** (The first version had 25. The review asked for K1, Q1 and X1. E4 and G2 are new too.)
+- **The checks: 35.** (The first version had 25. The review asked for K1, Q1 and X1. E4 and G2 are new too.
+  P1 came with the plates of a clip, K2 and M1 to M3 after the first outside review.)
   `NotServed` is the outcome when the capabilities say a task is not served. It is not a pass and not a
   failure, and the report counts it.
 
@@ -702,7 +716,7 @@ compile.
   | E2 | methods with a model or space name | an unknown model: `NOT_FOUND`, `MODEL_UNKNOWN`. An unknown space: `NOT_FOUND`, `SPACE_UNKNOWN` |
   | E3 | image methods | bytes that are no image: `INVALID_ARGUMENT`, `IMAGE_CORRUPT` for a single image, an `ItemStatus` for a batch item while the other items succeed |
   | E4 | every method that takes an image | a message above `max_message_bytes` answers `RESOURCE_EXHAUSTED` with `MESSAGE_TOO_LARGE` (the mapping of C2), never `OUT_OF_RANGE` |
-  | B1 | every bounded request field | one item above the live limit of the capabilities is refused with `INVALID_ARGUMENT` and a `BadRequest` detail that names the field, and the call returns: nothing hangs |
+  | B1 | every bounded request field | one item above the live limit of the capabilities is refused with `INVALID_ARGUMENT` and a `BadRequest` detail that names the field, and the call returns: nothing hangs. For a clip also a negative time and an `end_offset` that is not after `start_offset` |
   | D1 | every unary method | **a server check when the engine can hold a call** (the fake's `hold_ms`): a held call with a deadline of 200 ms is ended within one second, and the next call succeeds. On an engine with no way to hold a call the report marks D1 "client-side only": a 1 ms deadline is then answered by the client's own clock and proves nothing about the server |
   | R1 | every method | `client_ref` is echoed |
   | R2 | every method | the same request twice gives the same answer by `compare.rs` |
@@ -714,6 +728,7 @@ compile.
   | T1 | `Text`, `EmbedText`, `Score` | one answer item per request item, in order |
   | X1 | `Classify`, `EmbedBoxes`, `SegmentPrompt` | one region per box in order, at most `top_k` classes per region and best first, one vector per box, one result per prompt |
   | K1 | image methods, with `--key` | a key inside the caller's mounts with the right size answers. A wrong size: `SOURCE_CHANGED`. A key with no file: `SOURCE_MISSING`. A key outside the mounts: `PERMISSION_DENIED`, `MOUNT_NOT_ALLOWED`, and the answer is the same whether the file exists or not. Without `--key` the check is `NotServed` |
+  | K2 | image methods, for a caller with mounts | the `--key` begins with a whole one of `Caller.mounts`. Under each mount a key with no file: `SOURCE_MISSING`. A key that goes on where the mount's name ends, or holds the mount further on: `MOUNT_NOT_ALLOWED` |
   | Q1 | any unary method | more calls in flight than the caller's `max_in_flight` of the capabilities: the extra ones answer `RESOURCE_EXHAUSTED`, `CLIENT_IN_FLIGHT_LIMIT`, with a `RetryInfo`. A call sent again after the hint succeeds |
   | A1 | `Analyze` | one outcome per requested task. A result is set exactly when its outcome is ok. A condition with no `detect`, or on a task not asked, is refused |
   | A2 | `Analyze` | each result equals the single-task method's result for the same image and spec, by `compare.rs`. Derived rows carry a `BoxOrigin` that points at the row they came from |
@@ -723,10 +738,15 @@ compile.
   | V3 | `AnalyzeVideo` | a clip above `max_clip_bytes` is refused at `start`, before any chunk is read |
   | V4 | `AnalyzeVideo` | closing the call early ends it. The next call succeeds |
   | V5 | `AnalyzeVideo` | a deadline shorter than the clip's work ends the stream with a status, not with silence |
+  | P1 | `AnalyzeVideo` | a clip asked with `plates` answers one `PLATES` outcome on every frame, with a result exactly when it is ok |
+  | M1 | `AnalyzeVideo` | the range is `start <= t < end`, a sample time between two frames picks the one shown then, and the grid starts at `start_offset`. The clip needs four frames |
+  | M2 | `AnalyzeVideo` | `every` set to zero answers the same frames as a grid of one millisecond, each once |
+  | M3 | `AnalyzeVideo` | `next_offset` is set exactly when `truncated` is, and calls joined there lose and repeat no frame. `media_duration` is after the last frame. `cut_short` never comes with `truncated` |
   | L1 | layer 1 | `ServerLive` answers without a secret. `ModelInfer` without one is refused. A repository call by a non-operator is `PERMISSION_DENIED`. **Rule:** an engine that does not offer layer 1 is run with `--skip-layer-1` and L1 is then `NotServed`. Without the flag a missing layer 1 is a failure |
 
   Rules still without a check, said plainly so nobody thinks they are covered: `MODEL_LOADING` (needs an
-  engine with on-demand models, phase 4) and a video by key (the fake reads no file).
+  engine with on-demand models, phase 4), a video by key (the fake reads no file), `cut_short` and the
+  engine's own rotation and start time (they need a real file: the tests of card `svc-clips` in plan 38).
 - **How a consumer app runs it.** Phase 0: from a checkout of this repository, against the fake or an engine
   address:
   `cargo run --release -p op_vision_fake -- --listen 127.0.0.1:PORT --client test:SECRET_FILE` and
@@ -761,7 +781,7 @@ compile.
     | a frame event before the checksum is verified | V2 |
     | an answer that changes between two equal calls | R2, A2, S2 |
     | an empty success for a task marked not served | C2 |
-    | the decode limit answered as `OUT_OF_RANGE` | E4 |
+    | the decode limit answered as `OUT_OF_RANGE` | E1, E4 (the unmapped status carries no `ErrorInfo`) |
     | a held call not ended at its deadline | D1 |
     | one region too few | X1 |
 
@@ -1170,7 +1190,8 @@ planning lane, not in this file.
 7. **How the `region` branch and the line reader join into one plate answer** was not read.
 8. **The keepalive difference of B6**, and whether the metadata keys `op-client` and `op-queue-class` should
    equal those of the audio engine of the other project, whose keys were not read.
-9. **`AnalyzeVideo` is thinner than its first caller needs.** Ask that caller before phase 2.
+9. **`AnalyzeVideo` is served by no engine yet.** Its first outside caller has read the contract, and the
+   answers are in it. Card `svc-clips` of plan 38 has to build them.
 10. **The card lease's times are guesses** and stay so until the rows of section I and phase 4's own figure
     (the time from a call to a hold) exist. The design is not frozen before the real neighbour of row 6 has
     been measured: two equal frame engines are a fair stand-in for turn-taking and not for the hold.

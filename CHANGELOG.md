@@ -43,6 +43,7 @@ This release moves the GPU work from NVIDIA Triton to a native Rust engine, whic
 
 The upgrade moves your data and settings; a script, monitor or client of your own must change its calls.
 
+- **Breaking: every gRPC port of the frame engine needs a sign-in.** Each call sends `authorization: Bearer <secret>`, `op-client` and, when it is not `bulk`, `op-queue-class` as call metadata; only the liveness call is open. The product's services do this themselves, with the secret the installer makes in `secrets/engine/`. A script of yours that called the engine directly must send the three entries, with a client made by `./openprocessor engine-clients add NAME`. Running a model directly and loading or unloading one need the product's own operator client.
 - The home layout is no longer a footprint overlay of merged `worker` and `worker-fast` containers beside `api-py`
   and `jobs-beat`: those are members of `api`. `docker-compose.home-data-dir.yml` and
   `docker-compose.home-backup-nas.yml` are gone (the base data-dir and backup-NAS overlays now serve both layouts);
@@ -75,6 +76,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Added
 
+- The segmenter makes masks from clicks and from words over an internal gRPC port (`op.segment.v1`, SAM 3): the picture is encoded once, every further click on an object is answered from that. One click alone is asked in one pass, which on 200 COCO objects left 55 poor masks instead of 80. No app reaches the port by itself: the engine asks it. A `live` or `interactive` call goes before waiting `bulk` and `backfill` ones, which still get their turn, and a panic of the model ends the segmenter so that it is started again.
+- **The segmenter can load its model only when it is needed.** With `SEGMENTER_LOAD=on_demand` SAM 3 takes no card memory until somebody asks for a mask, a labeling pass or a test, and `SEGMENTER_IDLE_UNLOAD_S` gives the memory back after a quiet time. The project screens say ready or waiting for memory, never broken, and a long labeling pass waits for the load and skips no photo. The default, `start`, loads at start as before.
+- **One command installs the engine with AI masks.** `./setup-openprocessor.sh --tiers engine,segmenter` installs the image engine and SAM 3 for your other apps, with no port of the segmenter published and the model loaded only when a mask is asked for. A product install with the segmenter gets the engine's `SegmentPrompt` switched on (`OP_FRAME_ENGINE_SEGMENTER`), at its next upgrade or repair too, and the tiny and small footprints load its model on demand. The installer's licence notice says that the SAM License also covers what the apps that call your engine do with it. The Helm chart has a segmenter, off by default.
 - **The frame engine loads YOLO classification models.** A converted classification model in the model repository loads and answers `output0`, the probability of each class in the head's order, over the engine's `ModelInfer` tensor call; the names of the columns are the model's `class_names`. No ingest stage calls one. The reason `pose_head` of the metric `op_frame_engine_model_executor` is now `task_head`, given for every YOLO model that is neither a box detector nor a pose model.
 - **Pose models run on TensorRT.** A YOLO pose model has TensorRT engines like a box detector: the install builds them, and `auto` uses a current one, else the engine's own kernels. The rows are the same; their last digits may differ between the two executors. A pose engine that fails to build fails the install's engines step, as a detector's does; pose is still served on the engine's own kernels.
 - **The frame engine loads YOLO oriented-box models.** A converted oriented-box model in the model repository loads and answers `output0`, 300 rows of `cx, cy, w, h, score, class, angle` per image in the model's input pixels, over the engine's `ModelInfer` tensor call. The values are the model's own, with no angle rule applied; a call can set a score floor and a row limit. A class number is a column of the model's `class_names`. No ingest stage calls one.
@@ -187,6 +191,19 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- An object that the left edge of the picture cuts off has an outline: `mask_polygon` of the segmenter was null for it.
+- **Number plates are read again on TensorRT engines.** The plate reader's engine already answers probabilities; the
+  frame engine took them for raw scores, so every reading fell under the lowest accepted score and a plate was found but
+  its text stayed empty.
+- On a narrow screen the arrows of the video page stand in its bottom corners; they lay on the names of the people under the video.
+- The release round refuses a loaded host also where `awk` is gawk: the check stopped with an error there and the host passed.
+- **Transcripts work with the current OpenTranscribe.** It dropped the status route OpenProcessor asked, so every video
+  it was sent was marked as deleted there; an upload sent again under a new file id was lost; a transcript that was not
+  ready was never asked for again. A video it has no free place for now waits its turn and is offered again within
+  minutes, not after an hour.
+- **A video says when its transcript waits for an analysis that does not run.** A video is sent to OpenTranscribe only
+  after it was analyzed; without the `video` tier it said "Waiting to be transcribed." for ever.
+- **Erasing a video says when its recording is still in OpenTranscribe**, and counts it as erased only once it is gone.
 - **Renaming a class no longer loses the class of its items.** After a rename, items labeled under the old name lost
   their class at their next recompute, and moved without a word to a new class that later took the old name. A
   rename now records the old name: labels, detector results, combine, reviewed negatives and the review tabs follow
@@ -203,6 +220,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - **A model loads while another one is unloaded.** Freeing a TensorRT model at the moment another model recorded its CUDA graphs could fail the load with `CUDA_ERROR_STREAM_CAPTURE_INVALIDATED`; the model then stayed off until the next try. The engine now makes the two take turns. On a one-card install, a model that cannot be loaded again after a GPU job no longer stops the unloading of idle models.
 - **A busy engine or one slow to accept a connection is no longer taken for one that is down.** The API and the workers gave the first connection attempt to the frame engine, a model server or the video engine about 0.3 seconds, whatever the call's own deadline, so a healthy server on a loaded host or a slow network was taken for down (`engine_unavailable`), and a worker could decide wrongly about a model. An attempt now has up to 10 seconds, within the call's deadline, as the Rust client's does. A refused connection still fails at once, and a restarted engine is still reached in seconds.
 - **A job cut short by a database outage is no longer shown as completed.** A job that cannot reach the database for 90 seconds stops itself. When the database came back before the periodic check had run, the job was stored as `completed` (or `failed`) with only part of its work done. It is now `interrupted`, so it can be resumed, and the kinds that resume by themselves do
+- **A failed face model no longer fails the whole photo in a project with face traits.** The engine also reported the face vectors, which such a project never asks for, as failed, so ingest refused the photo instead of storing it without faces.
 - **An install with `--executor tensorrt` starts.** The two face landmarker models (`facemesh_v2`, `blendshape_v2`) have no TensorRT engine and the install builds none, but the frame engine asked for one and restarted without end. They now run on the engine's own kernels under every executor setting, as the text towers and the pose model do; the gauge reason is `landmark_model`.
 - **One object is one item with the YOLO26 detector.** The default detector has no overlap suppression in its network and could answer the same object twice, at two sizes or as two classes (car and truck), so clusters showed near-identical crops: 40 of 200 COCO photos had such a pair. The engine now keeps the best-scoring box when another of the same class overlaps it by more than 0.7, or one of any class by more than 0.95; a person in a car keeps both boxes. This applies to photos, imports, videos, `/detect` and the pose model. Items already stored are not changed.
 - **A promoted or uploaded detector that finds little gets its TensorRT engine.** The check that an engine carries the model's weights compared class probabilities relative to the best score of its test photos, so for a model that finds nothing on them the rounding of one operator read as other weights, and the model ran on the slower executor. The weights are now compared before the sigmoid, at the same tolerance. Promote or export such a model again to build its engine.
@@ -316,6 +334,10 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   check refuses yanked crates.
 - The iOS screen-walk waits for the app in the foreground and warms the simulator's screenshot service before its first
   screenshot, so a cold simulator no longer fails the run with "Timed out while requesting screenshot".
+- The release round scripts use `grep` and `find`, not ripgrep: a host without `rg` (every GitHub runner) stopped at the preflight.
+- The guards that scan the tree start their worker processes from a fork server, so one beside a thread that holds a lock no longer hangs.
+- The crate rule guard prints what cargo said when `cargo metadata` fails, not a traceback.
+- The three-stack benchmark bed stops when it cannot read stack C's model conversions; it converted nothing and went on.
 
 ### Security
 
@@ -345,6 +367,10 @@ paired phones and shares carry over. Every change and what the upgrade does with
 [`docs/releases/upgrade_0.7.0_to_0.8.0.md`](docs/releases/upgrade_0.7.0_to_0.8.0.md); the items below are the ones
 that need you.
 
+- **The frame engine asks for a sign-in.** Who: every install. What you see: a new folder `secrets/engine/` (the clients file and the product's secret), a second compose network `engine_net` on the engine, and the port 4620, which stays closed until you run `engine-clients publish`. The upgrade makes the files and recreates the engine and its callers together; while they change over, a worker with the old settings can be refused for a few seconds and the photo ends as `engine_unavailable`, which costs no attempt of a bulk run. If you edit compose by hand and skip the installer, `up` stops and names the missing file: run `./openprocessor repair`.
+- **The OpenTranscribe service token needs a third scope.** Who: an install that connects to OpenTranscribe with a
+  token. Issue one with `media:submit`, `media:read` and `media:delete`; without the last, the recordings of videos you
+  erase stay in OpenTranscribe, and the connection's status says so.
 - **Scripts and clients of the API use the new names.** Who: anyone calling the API or the installer from their own
   scripts. What you see: 404 or 422. What to do: identity text is plate text in every route, field, error code, job
   kind and export option (`/plate_text/...`, `plate_text*`, `include_plate_text`); request fields that are gone
@@ -388,6 +414,17 @@ that need you.
 - **An erasure that 0.7.0 left unfinished is finished.** Who: an install where an erasure job stopped part way. The first trash check after the upgrade removes the files still on disk and, for a photo erased from a library, its copies in other projects.
 
 ### Added
+
+#### The image engine for other apps
+
+- **Other apps can use the image engine.** A gRPC service, `op.vision.v1beta1`, takes an encoded picture or a text and answers detections, poses, faces, lines of text, vectors, text-and-picture scores and several tasks on one decode (`Capabilities`, `Detect`, `Pose`, `Faces`, `EmbedImage`, `EmbedBoxes`, `Classify`, `Analyze`, `Text`, `EmbedText`, `Score`). `Oriented` and `Segment` are in the contract and answer `TASK_NOT_BUILT`. It is a beta name: it changes once, to `v1`, when it is frozen.
+- **A video clip of another app, frame by frame.** `AnalyzeVideo` takes a clip as bytes (up to 200 MB and one hour) and answers the objects, faces, text, number plates and vector of each sampled frame in time order, and each track when it ends. The clip is deleted when the call ends. Clips use the video slots of the library, behind its own videos, and run in the queue class and share of the app that sends them. It is on in an install of the engine alone and off beside the product (`OP_FRAME_ENGINE_CLIPS`).
+- **Masks from clicks and words.** `SegmentPrompt` takes points on and off an object, or words, and has fields for full-size masks (COCO run lengths) and outlines. SAM 3 makes them in the segmenter, which `OP_FRAME_ENGINE_SEGMENTER` names; a second click on the same photo is quicker than the first. The Python client turns a mask into an array, and the fake engine answers the method too. On one card the engine books the segmenter's memory beside its own models (`op_frame_engine_segmenter_leased_bytes`): a mask call with no room answers `MEMORY_BUDGET`, and a model of the engine that does not fit has an idle on-demand segmenter give its memory back first.
+- **Named clients with their own secret, queue class and limits.** `./openprocessor engine-clients list|add|rotate|remove|check|publish|unpublish` manages them; a change is in force with no restart. Each call is `live`, `interactive`, `bulk` or `backfill`, up to what its client may ask for, and a client's calls in flight are bounded. Another compose project joins `<project>_engine_net` and calls `openprocessor-engine:8001`; `publish` opens port 4620 on this computer, or on a private address with TLS.
+- **The engine alone.** `--tiers engine` installs the frame engine with no database, accounts or web page.
+- **A Python client package,** `openprocessor-vision` in `clients/python`, adds the sign-in, the deadline and the message limits, reads a refusal's reason and retry time, and cuts a large page before `Text`.
+- **Busy answers say when to come back, and people go first.** A refusal that passes by itself carries the time to wait; a picture a person waits for no longer stands behind every queued bulk photo.
+- **Calls by client on `/metrics`.** `op_frame_engine_client_calls_total{client,method,outcome}` and `op_frame_engine_client_in_flight{client}`.
 
 #### Models and engine
 

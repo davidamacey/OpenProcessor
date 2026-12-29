@@ -1,0 +1,11 @@
+# The shared engine's contract (https://buf.build/docs/configuration/v2/buf-yaml/). FILE is the strictest
+# breaking category; the check itself starts with the freeze (tests/test_vision_contract_guard.py).
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE

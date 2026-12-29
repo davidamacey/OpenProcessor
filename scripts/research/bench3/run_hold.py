@@ -39,12 +39,14 @@ from statistics import fmean
 from typing import Any, Protocol
 
 from scripts.research.bench3 import paths, rules, stats
+from src.config.engine_client import CLIENT_VAR, SECRET_FILE_VAR
 
 
 DEFAULT_MAX_RERUNS = 2
 DEFAULT_REPEATS = 3
 DEFAULT_HOLD_BUDGET_S = 600.0
 WARM_ENV = 'BENCH3_WARMUP'
+SIGN_IN_VARS = (CLIENT_VAR, SECRET_FILE_VAR)
 STDERR_TAIL = 2000
 CLOCK_SAMPLE_MS = 500
 #: What a plan's ``evidence`` must hold (plan 05 section 5.4 step 7) before any pass runs.
@@ -194,6 +196,8 @@ class RealHost:
             'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
             'HOME': os.environ.get('HOME', '/'),
             'CUDA_DEVICE_ORDER': 'PCI_BUS_ID',
+            # an engine with a clients file refuses a client that does not sign in
+            **{name: os.environ[name] for name in SIGN_IN_VARS if name in os.environ},
         }
         self._sampler: subprocess.Popen[str] | None = None
 

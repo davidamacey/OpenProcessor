@@ -30,6 +30,8 @@ export function modelStatusPill(
         className: 'bg-success/20 text-success-text border-success/40',
         title: null,
       };
+    // a segmenter waiting for card memory: busy, as not yet ready
+    case 'busy':
     case 'not_ready':
       return {
         label: model.status_label,

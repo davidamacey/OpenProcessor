@@ -6,15 +6,15 @@
     reason = "helper functions outside #[test] fns: a failed setup must fail the test"
 )]
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpu_runtime::fake::FakeDevice;
 use gpu_runtime::{
-    JobError, LoadContext, LoadError, ModelBuilder, ModelHandle, ModelId, RegistryError,
-    Sha256Digest, SubmitError, Unload, VramError, WeightError,
+    EvictingGovernor, JobError, Lease, LoadContext, LoadError, ModelBuilder, ModelHandle, ModelId,
+    RegistryError, Sha256Digest, SubmitError, Unload, VramError, WeightError,
 };
 use gpu_sched::ResidencyState;
 
@@ -355,6 +355,45 @@ fn what_a_load_holds_beyond_its_leases_is_measured_onto_the_ledger_until_it_unlo
     );
     s.registry.unload(&id("m"), Duration::from_secs(1)).unwrap();
     assert_eq!(s.gov.leased_to(&id("m")), 0, "the unload hands it all back");
+}
+
+/// [`Unnamed`], while another process's memory, booked during the load, takes the card's too.
+struct BesideAnother {
+    inner: Unnamed,
+    gov: Arc<EvictingGovernor>,
+    held: Arc<Mutex<Option<Lease>>>,
+}
+
+impl ModelBuilder<FakeDevice> for BesideAnother {
+    type Model = common::TestModel;
+
+    fn build(&self, ctx: &LoadContext<'_, FakeDevice>) -> Result<Self::Model, LoadError> {
+        let lease = self.gov.lease_workspace(&id("other"), 20 * MIB)?;
+        *self.held.lock().unwrap() = Some(lease);
+        self.inner.build(ctx)
+    }
+}
+
+#[test]
+fn memory_another_process_takes_during_a_load_is_booked_once() {
+    let s = stack(100 * MIB);
+    s.gov.count_beside(&id("other"));
+    let dir = tempfile::tempdir().unwrap();
+    let (inner, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 1000, 1)]);
+    let unnamed = 10 * MIB;
+    let held = Arc::new(Mutex::new(None));
+    let b = BesideAnother {
+        inner: Unnamed {
+            inner,
+            probe: Arc::clone(&s.probe),
+            free_after: 100 * MIB - 1000 - unnamed - 20 * MIB,
+        },
+        gov: Arc::clone(&s.gov),
+        held: Arc::clone(&held),
+    };
+    s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
+    assert_eq!(s.gov.leased_to(&id("m")), 1000 + unnamed);
+    assert_eq!(s.gov.leased_to(&id("other")), 20 * MIB);
 }
 
 #[test]

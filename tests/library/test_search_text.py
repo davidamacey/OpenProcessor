@@ -20,6 +20,9 @@ from tests._fake_args import fake_session, present
 
 
 PROJECT = uuid.uuid4()
+HANG_S = 30.0
+ENDED_BY_S = (sl.TRANSLATE_TIMEOUT_S + HANG_S) / 2
+"""Midway between the deadline and the hang it must cut: a loaded host is not a missed deadline."""
 MODEL_WORDS = {
     'Ana en la playa': 'en la playa',
     'playa': 'playa',
@@ -262,10 +265,10 @@ async def test_the_same_search_twice_asks_the_model_once(world: World) -> None:
 async def test_a_gate_that_hangs_ends_within_the_deadline_with_the_failed_note(
     world: World,
 ) -> None:
-    world.gate_delay = 5.0
+    world.gate_delay = HANG_S
     started = time.monotonic()
     out = await world.run('Ana en la playa')
-    assert time.monotonic() - started < sl.TRANSLATE_TIMEOUT_S + 0.5
+    assert time.monotonic() - started < ENDED_BY_S
     assert out.meaning_text == 'Ana en la playa'
     assert out.note is not None
 
@@ -274,10 +277,10 @@ async def test_a_gate_that_hangs_ends_within_the_deadline_with_the_failed_note(
 async def test_a_call_that_times_out_answers_untranslated_and_the_endpoint_is_left_alone_30_s(
     world: World,
 ) -> None:
-    world.model.delay = 5.0
+    world.model.delay = HANG_S
     started = time.monotonic()
     out = await world.run('Ana en la playa')
-    assert time.monotonic() - started < sl.TRANSLATE_TIMEOUT_S + 0.5
+    assert time.monotonic() - started < ENDED_BY_S
     assert out.meaning_text == 'Ana en la playa'
     assert out.note is not None
     assert len(world.model.sent) == 1

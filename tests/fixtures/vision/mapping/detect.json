@@ -1,0 +1,387 @@
+{
+ "generated_by": "scripts/codegen/vision_mapping_goldens.py",
+ "function": "src.services.engine_inference.detections",
+ "cases": [
+  {
+   "name": "landscape_with_top_and_bottom_padding",
+   "labels": {
+    "model": "made_up_detector",
+    "names": ["person", "car", "traffic light", "véhicule"]
+   },
+   "tensors": [
+    {
+     "name": "size",
+     "datatype": "INT32",
+     "shape": [2],
+     "data": [1920, 1080]
+    },
+    {
+     "name": "det_boxes",
+     "datatype": "FP32",
+     "shape": [6, 4],
+     "data": [100.0, 200.0, 300.5, 400.25, 10.0, 100.0, 90.0, 200.0, 600.0, 420.0, 700.0, 560.0, -5.0, 300.0, 0.0, 320.0, 50.0, 10.0, 80.0, 120.0, 200.0, 200.0, 210.0, 210.0]
+    },
+    {
+     "name": "det_scores",
+     "datatype": "FP32",
+     "shape": [6],
+     "data": [0.9700000286102295, 0.800000011920929, 0.6000000238418579, 0.44999998807907104, 0.30000001192092896, 0.30000001192092896]
+    },
+    {
+     "name": "det_classes",
+     "datatype": "INT32",
+     "shape": [6],
+     "data": [1, 2, 3, 0, 0, 1]
+    },
+    {
+     "name": "letterbox",
+     "datatype": "FP64",
+     "shape": [3],
+     "data": [0.3333333333333333, 0.0, 140.0]
+    }
+   ],
+   "answer": {
+    "detections": [
+     {
+      "x1": 0.15625,
+      "y1": 0.1666666716337204,
+      "x2": 0.46953123807907104,
+      "y2": 0.7229166626930237,
+      "confidence": 0.9700000286102295,
+      "class": 1,
+      "class_name": "car"
+     },
+     {
+      "x1": 0.015625,
+      "y1": 0.0,
+      "x2": 0.140625,
+      "y2": 0.1666666716337204,
+      "confidence": 0.800000011920929,
+      "class": 2,
+      "class_name": "traffic light"
+     },
+     {
+      "x1": 0.9375,
+      "y1": 0.7777777910232544,
+      "x2": 1.0,
+      "y2": 1.0,
+      "confidence": 0.6000000238418579,
+      "class": 3,
+      "class_name": "véhicule"
+     },
+     {
+      "x1": 0.0,
+      "y1": 0.4444444477558136,
+      "x2": 0.0,
+      "y2": 0.5,
+      "confidence": 0.44999998807907104,
+      "class": 0,
+      "class_name": "person"
+     },
+     {
+      "x1": 0.078125,
+      "y1": 0.0,
+      "x2": 0.125,
+      "y2": 0.0,
+      "confidence": 0.30000001192092896,
+      "class": 0,
+      "class_name": "person"
+     },
+     {
+      "x1": 0.3125,
+      "y1": 0.1666666716337204,
+      "x2": 0.328125,
+      "y2": 0.1944444477558136,
+      "confidence": 0.30000001192092896,
+      "class": 1,
+      "class_name": "car"
+     }
+    ],
+    "num_detections": 6,
+    "status": "success",
+    "image": {
+     "height": 1080,
+     "width": 1920
+    },
+    "model": {
+     "name": "made_up_detector",
+     "backend": "frame_engine"
+    }
+   }
+  },
+  {
+   "name": "portrait_with_side_padding",
+   "labels": {
+    "model": "made_up_detector",
+    "names": ["person", "car", "traffic light", "véhicule"]
+   },
+   "tensors": [
+    {
+     "name": "size",
+     "datatype": "INT32",
+     "shape": [2],
+     "data": [1080, 1920]
+    },
+    {
+     "name": "det_boxes",
+     "datatype": "FP32",
+     "shape": [3, 4],
+     "data": [140.0, 0.0, 500.0, 640.0, 100.0, 30.0, 200.0, 90.0, 450.0, 600.0, 640.0, 700.0]
+    },
+    {
+     "name": "det_scores",
+     "datatype": "FP32",
+     "shape": [3],
+     "data": [0.9100000262260437, 0.550000011920929, 0.25999999046325684]
+    },
+    {
+     "name": "det_classes",
+     "datatype": "INT32",
+     "shape": [3],
+     "data": [0, 2, 3]
+    },
+    {
+     "name": "letterbox",
+     "datatype": "FP64",
+     "shape": [3],
+     "data": [0.3333333333333333, 140.0, 0.0]
+    }
+   ],
+   "answer": {
+    "detections": [
+     {
+      "x1": 0.0,
+      "y1": 0.0,
+      "x2": 1.0,
+      "y2": 1.0,
+      "confidence": 0.9100000262260437,
+      "class": 0,
+      "class_name": "person"
+     },
+     {
+      "x1": 0.0,
+      "y1": 0.046875,
+      "x2": 0.1666666716337204,
+      "y2": 0.140625,
+      "confidence": 0.550000011920929,
+      "class": 2,
+      "class_name": "traffic light"
+     },
+     {
+      "x1": 0.8611111044883728,
+      "y1": 0.9375,
+      "x2": 1.0,
+      "y2": 1.0,
+      "confidence": 0.25999999046325684,
+      "class": 3,
+      "class_name": "véhicule"
+     }
+    ],
+    "num_detections": 3,
+    "status": "success",
+    "image": {
+     "height": 1920,
+     "width": 1080
+    },
+    "model": {
+     "name": "made_up_detector",
+     "backend": "frame_engine"
+    }
+   }
+  },
+  {
+   "name": "fractional_padding",
+   "labels": {
+    "model": "made_up_detector",
+    "names": ["person", "car", "traffic light", "véhicule"]
+   },
+   "tensors": [
+    {
+     "name": "size",
+     "datatype": "INT32",
+     "shape": [2],
+     "data": [1000, 667]
+    },
+    {
+     "name": "det_boxes",
+     "datatype": "FP32",
+     "shape": [2, 4],
+     "data": [0.30000001192092896, 106.5, 320.70001220703125, 533.4000244140625, 13.100000381469727, 217.89999389648438, 600.2000122070312, 300.0]
+    },
+    {
+     "name": "det_scores",
+     "datatype": "FP32",
+     "shape": [2],
+     "data": [0.7699999809265137, 0.5099999904632568]
+    },
+    {
+     "name": "det_classes",
+     "datatype": "INT32",
+     "shape": [2],
+     "data": [2, 1]
+    },
+    {
+     "name": "letterbox",
+     "datatype": "FP64",
+     "shape": [3],
+     "data": [0.64, 0.0, 106.5]
+    }
+   ],
+   "answer": {
+    "detections": [
+     {
+      "x1": 0.0004687500186264515,
+      "y1": 0.0,
+      "x2": 0.5010937452316284,
+      "y2": 1.0,
+      "confidence": 0.7699999809265137,
+      "class": 2,
+      "class_name": "traffic light"
+     },
+     {
+      "x1": 0.020468750968575478,
+      "y1": 0.2609632611274719,
+      "x2": 0.9378125071525574,
+      "y2": 0.4532889723777771,
+      "confidence": 0.5099999904632568,
+      "class": 1,
+      "class_name": "car"
+     }
+    ],
+    "num_detections": 2,
+    "status": "success",
+    "image": {
+     "height": 667,
+     "width": 1000
+    },
+    "model": {
+     "name": "made_up_detector",
+     "backend": "frame_engine"
+    }
+   }
+  },
+  {
+   "name": "upscaled_small_picture",
+   "labels": {
+    "model": "made_up_detector",
+    "names": ["person", "car", "traffic light", "véhicule"]
+   },
+   "tensors": [
+    {
+     "name": "size",
+     "datatype": "INT32",
+     "shape": [2],
+     "data": [320, 240]
+    },
+    {
+     "name": "det_boxes",
+     "datatype": "FP32",
+     "shape": [2, 4],
+     "data": [64.0, 144.0, 128.0, 208.0, 0.0, 80.0, 640.0, 560.0]
+    },
+    {
+     "name": "det_scores",
+     "datatype": "FP32",
+     "shape": [2],
+     "data": [0.6600000262260437, 0.4000000059604645]
+    },
+    {
+     "name": "det_classes",
+     "datatype": "INT32",
+     "shape": [2],
+     "data": [3, 0]
+    },
+    {
+     "name": "letterbox",
+     "datatype": "FP64",
+     "shape": [3],
+     "data": [2.0, 0.0, 80.0]
+    }
+   ],
+   "answer": {
+    "detections": [
+     {
+      "x1": 0.10000000149011612,
+      "y1": 0.13333334028720856,
+      "x2": 0.20000000298023224,
+      "y2": 0.2666666805744171,
+      "confidence": 0.6600000262260437,
+      "class": 3,
+      "class_name": "véhicule"
+     },
+     {
+      "x1": 0.0,
+      "y1": 0.0,
+      "x2": 1.0,
+      "y2": 1.0,
+      "confidence": 0.4000000059604645,
+      "class": 0,
+      "class_name": "person"
+     }
+    ],
+    "num_detections": 2,
+    "status": "success",
+    "image": {
+     "height": 240,
+     "width": 320
+    },
+    "model": {
+     "name": "made_up_detector",
+     "backend": "frame_engine"
+    }
+   }
+  },
+  {
+   "name": "nothing_found",
+   "labels": {
+    "model": "made_up_detector",
+    "names": ["person", "car", "traffic light", "véhicule"]
+   },
+   "tensors": [
+    {
+     "name": "size",
+     "datatype": "INT32",
+     "shape": [2],
+     "data": [640, 480]
+    },
+    {
+     "name": "det_boxes",
+     "datatype": "FP32",
+     "shape": [0, 4],
+     "data": []
+    },
+    {
+     "name": "det_scores",
+     "datatype": "FP32",
+     "shape": [0],
+     "data": []
+    },
+    {
+     "name": "det_classes",
+     "datatype": "INT32",
+     "shape": [0],
+     "data": []
+    },
+    {
+     "name": "letterbox",
+     "datatype": "FP64",
+     "shape": [3],
+     "data": [1.0, 0.0, 80.0]
+    }
+   ],
+   "answer": {
+    "detections": [],
+    "num_detections": 0,
+    "status": "success",
+    "image": {
+     "height": 480,
+     "width": 640
+    },
+    "model": {
+     "name": "made_up_detector",
+     "backend": "frame_engine"
+    }
+   }
+  }
+ ]
+}

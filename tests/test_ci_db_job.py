@@ -111,9 +111,8 @@ def test_db_job_is_sharded_and_every_shard_reports_its_own_coverage_file() -> No
 
 
 def test_db_job_runs_at_most_two_workers_and_samples_the_runner_resources() -> None:
-    """Each worker owns a PostgreSQL whose data is in RAM (3 to 4 GB at the big seeded modules), so the
-    16 GB runner takes two, and the sampler leaves memory readings in the log of a runner that is
-    shut down (which runs no later step)."""
+    """Each worker owns a PostgreSQL, so the 4-core, 16 GB runner takes two, and the sampler leaves memory readings
+    in the log of a runner that is shut down (which runs no later step)."""
     job = WORKFLOW['jobs']['db']
     command = _pytest_command(job)
     assert re.search(r'-n 2\b', command)
@@ -121,6 +120,18 @@ def test_db_job_runs_at_most_two_workers_and_samples_the_runner_resources() -> N
     assert (ROOT / 'scripts' / 'dev' / 'ci_resource_sampler.sh').is_file()
     assert any(s.get('if') == 'failure()' and 'free -m' in s['run'] for s in job['steps'])
     assert run.index('ci_resource_sampler.sh') < run.index('pytest')
+
+
+def test_db_job_keeps_the_databases_on_the_disk_and_a_small_seed_cache() -> None:
+    """One seeded module takes its seed, the parent's and its own copy (4.6 GiB each at most), so two servers with
+    their data in RAM filled a 16 GB runner: "No space left on device" from the tmpfs, then the shutdown."""
+    sys.path.insert(0, str(ROOT / 'tests'))
+    from fixtures.postgres import DATA_ON_DISK_ENV
+    from fixtures.seed_janitor import CACHE_GB_ENV
+
+    env = WORKFLOW['jobs']['db']['env']
+    assert env[DATA_ON_DISK_ENV] == '1'
+    assert 5 <= float(env[CACHE_GB_ENV]) <= 15
 
 
 def test_the_test_postgres_keeps_its_wal_small_because_its_data_directory_is_ram() -> None:

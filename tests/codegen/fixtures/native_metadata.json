@@ -201,6 +201,50 @@
      "path": "/w/engine/crates/gpu_runtime"
     }
    ]
+  },
+  {
+   "name": "op_vision_proto",
+   "dependencies": []
+  },
+  {
+   "name": "op_vision_fake",
+   "dependencies": [
+    {
+     "name": "op_vision_proto",
+     "kind": null,
+     "path": "/w/engine/crates/op_vision_proto"
+    },
+    {
+     "name": "op_vision_fake",
+     "kind": "dev",
+     "path": "/w/engine/crates/op_vision_fake"
+    }
+   ]
+  },
+  {
+   "name": "op_vision_conformance",
+   "dependencies": [
+    {
+     "name": "op_vision_proto",
+     "kind": null,
+     "path": "/w/engine/crates/op_vision_proto"
+    },
+    {
+     "name": "op_vision_fake",
+     "kind": "dev",
+     "path": "/w/engine/crates/op_vision_fake"
+    }
+   ]
+  },
+  {
+   "name": "op_vision_server",
+   "dependencies": [
+    {
+     "name": "op_vision_proto",
+     "kind": null,
+     "path": "/w/engine/crates/op_vision_proto"
+    }
+   ]
   }
  ]
 }
