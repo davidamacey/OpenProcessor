@@ -6387,6 +6387,7 @@
           "analysis_absent": {
             "items": {
               "enum": [
+                "obb",
                 "classify",
                 "expressions",
                 "focus"
@@ -6403,6 +6404,7 @@
                 "ocr",
                 "signals",
                 "pose",
+                "obb",
                 "classify",
                 "expressions",
                 "focus"
@@ -6419,6 +6421,7 @@
                 "ocr",
                 "signals",
                 "pose",
+                "obb",
                 "classify",
                 "expressions",
                 "focus"
@@ -6471,6 +6474,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "open_vocab",
                 "classify",
                 "region",
@@ -6547,6 +6551,7 @@
             "enum": [
               "detect",
               "pose",
+              "obb",
               "open_vocab",
               "classify",
               "region",
@@ -17001,6 +17006,7 @@
               "test_busy",
               "image_engine_busy",
               "image_engine_unavailable",
+              "engine_credentials_refused",
               "model_memory_full",
               "test_timeout",
               "vlm_transport_error",
@@ -27919,6 +27925,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "open_vocab",
                 "classify",
                 "region",
@@ -34791,6 +34798,23 @@
               }
             ],
             "title": "Needs New Class Note"
+          },
+          "obb_corners": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obb Corners"
           },
           "on_negative_frame": {
             "default": false,
@@ -61644,6 +61668,10 @@
             "title": "Near Duplicates",
             "type": "boolean"
           },
+          "obb": {
+            "title": "Obb",
+            "type": "boolean"
+          },
           "ocr": {
             "title": "Ocr",
             "type": "boolean"
@@ -61676,6 +61704,7 @@
         "required": [
           "detect",
           "pose",
+          "obb",
           "open_vocab",
           "classify",
           "region",
@@ -67999,6 +68028,23 @@
             ],
             "title": "Needs New Class Note"
           },
+          "obb_corners": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obb Corners"
+          },
           "on_negative_frame": {
             "default": false,
             "title": "On Negative Frame",
@@ -70659,6 +70705,7 @@
           "analysis_absent": {
             "items": {
               "enum": [
+                "obb",
                 "classify",
                 "expressions",
                 "focus"
@@ -70675,6 +70722,7 @@
                 "ocr",
                 "signals",
                 "pose",
+                "obb",
                 "classify",
                 "expressions",
                 "focus"
@@ -70691,6 +70739,7 @@
                 "ocr",
                 "signals",
                 "pose",
+                "obb",
                 "classify",
                 "expressions",
                 "focus"
@@ -71468,6 +71517,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "classify",
                 "open_vocab",
                 "region",
@@ -71541,6 +71591,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "classify",
                 "open_vocab",
                 "region",
@@ -71590,6 +71641,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "classify",
                 "open_vocab",
                 "region",
@@ -71672,6 +71724,7 @@
             "enum": [
               "detect",
               "pose",
+              "obb",
               "classify",
               "open_vocab",
               "region",
@@ -74020,6 +74073,23 @@
               }
             ],
             "title": "Needs New Class Note"
+          },
+          "obb_corners": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obb Corners"
           },
           "on_negative_frame": {
             "default": false,
@@ -76823,6 +76893,23 @@
             ],
             "title": "Needs New Class Note"
           },
+          "obb_corners": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obb Corners"
+          },
           "on_negative_frame": {
             "default": false,
             "title": "On Negative Frame",
@@ -78215,7 +78302,7 @@
         "type": "object"
       },
       "SegmenterAvailability": {
-        "description": "The segmenter every open-vocabulary run needs. ``configured``: a\nsegmenter URL is set; ``reachable``: it answered its health probe and has\nits model loaded (never true when not configured). The same fact\n``GET /models/status`` reports in its segmenter row.",
+        "description": "The segmenter every open-vocabulary run needs. ``configured``: a\nsegmenter URL is set; ``reachable``: it answered its health probe and takes\nwork: its model is loaded, loads when a call needs it, or is waiting for\ncard memory (never true when not configured). The same fact\n``GET /models/status`` reports in its segmenter row.",
         "properties": {
           "configured": {
             "title": "Configured",
@@ -84636,6 +84723,17 @@
             ],
             "title": "Near Duplicates"
           },
+          "obb": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obb"
+          },
           "ocr": {
             "anyOf": [
               {
@@ -84739,6 +84837,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "open_vocab",
                 "classify",
                 "region",
@@ -84765,6 +84864,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "open_vocab",
                 "classify",
                 "region",
@@ -84791,6 +84891,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "open_vocab",
                 "classify",
                 "region",
@@ -84831,6 +84932,7 @@
             "enum": [
               "detect",
               "pose",
+              "obb",
               "open_vocab",
               "classify",
               "region",
@@ -152187,7 +152289,7 @@
     },
     "/curation/projects/{project}/library/videos/{image_id}/transcript/refresh": {
       "post": {
-        "description": "Read the video's transcript again from OpenTranscribe (the speakers may have been named there since), or\nsend the sound of a video whose transcript failed again. The answer is the job. 404 for a video this\nlibrary does not serve (one in the trash or in the locked folder too); 409 `transcript_busy` while the\nsound is being sent or transcribed, and 409 `transcript_off`, `transcript_not_connected` or\n`transcript_no_audio` (with the served words) when there is nothing to do.",
+        "description": "Read the video's transcript from OpenTranscribe now (the speakers may have been named there since), or\nsend the sound of a video whose transcript failed again. The answer is the job. 404 for a video this\nlibrary does not serve (one in the trash or in the locked folder too); 409 `transcript_busy` while the\nsound waits to be sent or is being sent, and 409 `transcript_off`, `transcript_not_connected` or\n`transcript_no_audio` (with the served words) when there is nothing to do.",
         "operationId": "refresh_transcript_curation_projects__project__library_videos__image_id__transcript_refresh_post",
         "parameters": [
           {

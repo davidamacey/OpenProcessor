@@ -147,6 +147,7 @@ async def load_model(model_name: str) -> ModelLoadResponse:
     success, message = await frame_engine.load_model(model_name, for_person=True)
 
     if not success:
+        frame_engine.raise_sign_in_refusal()
         raise HTTPException(status_code=500, detail=message)
     set_explicitly_unloaded(model_dir, False)
     forget_detector_size(model_name)
@@ -174,6 +175,7 @@ async def unload_model(
     success, message = await frame_engine.unload_model(model_name)
 
     if not success:
+        frame_engine.raise_sign_in_refusal()
         raise HTTPException(status_code=500, detail=message)
     set_explicitly_unloaded(ENGINE_MODELS_DIR / model_name, True)
     forget_detector_size(model_name)
@@ -235,6 +237,14 @@ async def delete_model(
     if export_stopped:  # the stopped export took back what it had placed
         model_dirs = resolve_model_dirs(ENGINE_MODELS_DIR, model_name)
 
+    # Unload from the frame engine first: a refused sign-in deletes nothing
+    for model_dir in model_dirs:
+        success, _ = await frame_engine.unload_model(model_dir.name)
+        if success:
+            unloaded = True
+        else:
+            frame_engine.raise_sign_in_refusal()
+
     # Delete the stored weights
     for suffix in SOURCE_SUFFIXES:
         pt_file = PYTORCH_MODELS_DIR / f'{model_name}{suffix}'
@@ -244,11 +254,6 @@ async def delete_model(
             logger.info(f'Deleted stored weights: {pt_file}')
 
     for model_dir in model_dirs:
-        # Unload from the frame engine first
-        success, _ = await frame_engine.unload_model(model_dir.name)
-        if success:
-            unloaded = True
-
         # Collect files for response
         deleted_files.extend(
             str(f.relative_to(ENGINE_MODELS_DIR.parent))

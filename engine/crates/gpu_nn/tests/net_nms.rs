@@ -386,7 +386,7 @@ fn the_device_lowering_names_the_three_launches_and_the_box_decode() {
         assert_eq!(names(&plan.ops[0]), ["yolo_boxes_f32"]);
         assert_eq!(
             names(&plan.ops[1]),
-            ["norm_argmax_f32", "yolo_nms_f32", "yolo_rows_nms_f32"]
+            ["norm_argmax_small_f32", "yolo_nms_f32", "yolo_rows_nms_f32"]
         );
         // Neither step needs the oriented-box area: the axis-aligned NMS is in the `yolo` area.
         assert!(!plan.ops[0].needs_obb() && !plan.ops[1].needs_obb());

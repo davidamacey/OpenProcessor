@@ -392,6 +392,7 @@ def serialize_record(
     )
     open_vocab = next((d for d in record.detections if d.prompt is not None), None)
     pose = next((d for d in record.detections if d.keypoints is not None), None)
+    rotated = next((d for d in record.detections if d.obb is not None), None)
     imported = next((d.import_id for d in record.detections if d.import_id is not None), None)
     item: dict[str, Any] = {
         'id': crop_id,
@@ -455,6 +456,7 @@ def serialize_record(
         **open_vocab_provenance(record),
         'mask_polygon': _outline(open_vocab.mask_polygon if open_vocab else None),
         'keypoints': _triples(pose.keypoints if pose else None),
+        'obb_corners': _outline(rotated.obb if rotated else None),
         **_classifier_suggestion(record),
         **_record_probe(record, probe_floor),
         **_record_scores(record),

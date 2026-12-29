@@ -7,14 +7,15 @@ fn index_matches_all_order_and_priority_order() {
     for (i, c) in Class::ALL.iter().enumerate() {
         assert_eq!(c.index(), i);
     }
-    assert!(Class::Interactive < Class::Ingest);
-    assert!(Class::Ingest < Class::Background);
+    assert!(Class::Live < Class::Interactive);
+    assert!(Class::Interactive < Class::Bulk);
+    assert!(Class::Bulk < Class::Backfill);
 }
 
 #[test]
-fn labels_are_the_plan_names() {
+fn labels_are_the_names_of_the_contract() {
     let labels: Vec<_> = Class::ALL.iter().map(ToString::to_string).collect();
-    assert_eq!(labels, ["interactive", "ingest", "background"]);
+    assert_eq!(labels, ["live", "interactive", "bulk", "backfill"]);
 }
 
 #[test]

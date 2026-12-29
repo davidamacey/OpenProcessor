@@ -1,0 +1,2 @@
+# Card svc-card-tests (plan 38): the bench engine has a third operator client.
+tests/bench/test_engine_speed_scripts.py::test_the_bench_engine_has_a_door_and_two_operator_clients	python:tests/bench/test_engine_speed_scripts.py::test_the_bench_engine_has_a_door_and_its_operator_clients

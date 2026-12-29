@@ -309,7 +309,7 @@ async def test_the_per_process_concurrency_cap(monkeypatch: pytest.MonkeyPatch) 
     running = [asyncio.create_task(run()) for _ in range(probe_mod.MAX_CONCURRENT_PROBES)]
     await asyncio.sleep(0.05)
     with pytest.raises(ProbeBusyError):
-        await asyncio.wait_for(run(), timeout=2)
+        await asyncio.wait_for(run(), timeout=10)  # a busy refusal, not a wait for the gate
     gate.set()
     await asyncio.gather(*running)
     # the slots are released afterwards

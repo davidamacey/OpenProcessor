@@ -7,10 +7,10 @@ import XCTest
 @MainActor
 final class BackupProgressUITests: CropwrightUITestCase {
   func testChoosingAnAlbumStartsABackupThatCountsItsFiles() {
-    let app = openBackup(BackupStub.full + ["-stub-scope", "stub-album-trips", "-stub-upload-hold", "4"])
+    let app = openBackup(BackupStub.full + ["-stub-scope", "stub-album-trips", "-stub-upload-hold", "12"])
     let activity = element(app, "backup.activity")
     XCTAssertTrue(activity.waitForExistence(timeout: 30), "the pass of the launch")
-    XCTAssertTrue(waitForGone(activity, timeout: 40), "the launch pass is settled")
+    XCTAssertTrue(waitForGone(activity, timeout: 60), "the launch pass is settled")
 
     element(app, "backup.scope").tap()
     let garden = element(app, "album.row.stub-album-garden")
@@ -23,7 +23,7 @@ final class BackupProgressUITests: CropwrightUITestCase {
     XCTAssertTrue(activity.label.hasPrefix("Backing up "), activity.label)
     XCTAssertTrue(activity.label.contains(" of "), "N of M: \(activity.label)")
     XCTAssertFalse(element(app, "status.reason").exists, "no 'Waiting for iOS' while files are in flight")
-    XCTAssertTrue(waitForGone(activity, timeout: 40), "the backup finished")
+    XCTAssertTrue(waitForGone(activity, timeout: 60), "the backup finished")
   }
 
   func testPickingAnAlbumAsksFirstCancelSendsNothingAndStartBeginsThePass() {

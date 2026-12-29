@@ -99,8 +99,9 @@ class OpenVocabTemplateSummary(BaseModel):
 
 class SegmenterAvailability(BaseModel):
     """The segmenter every open-vocabulary run needs. ``configured``: a
-    segmenter URL is set; ``reachable``: it answered its health probe and has
-    its model loaded (never true when not configured). The same fact
+    segmenter URL is set; ``reachable``: it answered its health probe and takes
+    work: its model is loaded, loads when a call needs it, or is waiting for
+    card memory (never true when not configured). The same fact
     ``GET /models/status`` reports in its segmenter row."""
 
     configured: bool

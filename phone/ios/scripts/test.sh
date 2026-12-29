@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The iOS app's checks, run on the Mac build host through scripts/dev/mac_build.sh:
 #
-#   phone/ios/scripts/test.sh [--probe] [--lint-only] [--dead-code-only] [--unit-only] [--skip-screens | --screens-only] [--ui-class <Name>]... [--only <state prefix>] [--device-udid <udid> --team <id>]
+#   phone/ios/scripts/test.sh [--probe] [--lint-only] [--dead-code-only] [--unit-only] [--skip-screens | --screens-only [--part K/N]] [--ui-class <Name>]... [--only <state prefix>] [--device-udid <udid> --team <id>]
 #
 # Steps: SwiftLint and swift-format run over the app; the core and project are built; Periphery scans the
 # app for unused code; the string catalog is checked to hold exactly the sentences of the code; then the unit tests
@@ -27,6 +27,8 @@
 #   --skip-screens  the unit tests and the UI tests except the screen-generating classes (every `*ScreenshotTests`)
 #   --screens-only  only the screen-generating UI test classes: no lint, Periphery scan or unit tests (the CI job that
 #                 runs them beside the one that runs --skip-screens; together they run every test once)
+#   --part        with --screens-only, only every Nth of those classes from the Kth on (1/2 and 2/2: the CI job runs the
+#                 walk on two machines, because one needs over an hour)
 #   --only        with the screen sweep, only the states whose name starts with the prefix (for example `settings`)
 #   --ui-class    only these UI test classes (for example SpaceUITests, or Class/testMethod), and no unit tests; repeatable
 #   --device-udid run the UI tests on the phone with this UDID (cabled, unlocked, Developer Mode on; `xcrun devicectl
@@ -41,7 +43,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-PROBE=0 LINT_ONLY=0 DEAD_CODE_ONLY=0 UNIT_ONLY=0 SKIP_SCREENS=0 SCREENS_ONLY=0 UI_CLASSES=() DEVICE_UDID="" TEAM="" ONLY=""
+PROBE=0 LINT_ONLY=0 DEAD_CODE_ONLY=0 UNIT_ONLY=0 SKIP_SCREENS=0 SCREENS_ONLY=0 UI_CLASSES=() DEVICE_UDID="" TEAM="" ONLY="" PART=""
 while [[ $# -gt 0 ]]; do
     arg=$1
     shift
@@ -52,6 +54,7 @@ while [[ $# -gt 0 ]]; do
         --unit-only) UNIT_ONLY=1 ;;
         --skip-screens) SKIP_SCREENS=1 ;;
         --screens-only) SCREENS_ONLY=1 ;;
+        --part) PART=${1:?--part needs K/N} && shift ;;
         --only) ONLY=${1:?--only needs a state prefix} && shift ;;
         --ui-class) UI_CLASSES+=("CropwrightUITests/${1:?--ui-class needs a test class}") && shift ;;
         --device-udid) DEVICE_UDID=${1:?--device-udid needs a UDID} && shift ;;
@@ -70,6 +73,10 @@ require_mac
 [[ $SKIP_SCREENS == 0 || $SCREENS_ONLY == 0 ]] || die "--skip-screens and --screens-only exclude each other" 2
 [[ $SKIP_SCREENS == 0 && $SCREENS_ONLY == 0 || (${#UI_CLASSES[@]} -eq 0 && $UNIT_ONLY == 0 && -z $DEVICE_UDID) ]] \
     || die "--skip-screens and --screens-only stand alone (no --ui-class, --unit-only or --device-udid)" 2
+if [[ -n $PART ]]; then
+    [[ $SCREENS_ONLY == 1 ]] || die "--part belongs to --screens-only" 2
+    [[ $PART =~ ^([1-9])/([1-9])$ && ${BASH_REMATCH[1]} -le ${BASH_REMATCH[2]} ]] || die "--part is K/N, K from 1 to N: $PART" 2
+fi
 : > "$OP_RESULTS_DIR/summary.txt"
 probe_tools | tee "$OP_RESULTS_DIR/tools.txt"
 [[ $PROBE == 1 ]] && exit 0
@@ -190,9 +197,6 @@ run_group() { # <label> <scheme> [-only-testing:<target/class>...]
     return "$status"
 }
 
-# The screen-generating classes (`final class <Name>ScreenshotTests`), read from the sources so a new one is covered.
-screen_classes() { grep -rhoE "class [A-Za-z]*ScreenshotTests" "$IOS_DIR/CropwrightUITests" | awk '{print $2}' | sort; }
-
 STATUS=0
 if [[ -n $DEVICE_UDID && ${#UI_CLASSES[@]} -eq 0 ]]; then
     skips=()
@@ -211,7 +215,7 @@ if [[ ${#UI_CLASSES[@]} -gt 0 ]]; then
 fi
 if [[ $SCREENS_ONLY == 1 ]]; then
     only=()
-    for class in $(screen_classes); do only+=("-only-testing:CropwrightUITests/$class"); done
+    while read -r arg; do only+=("$arg"); done < <(screenshot_test_args -only-testing "$PART")
     run_group ui CropwrightUITests "${only[@]}" || STATUS=1
     exit "$STATUS"
 fi
@@ -219,7 +223,7 @@ run_group unit Cropwright || STATUS=1
 if [[ $UNIT_ONLY == 0 ]]; then
     skip=()
     if [[ $SKIP_SCREENS == 1 ]]; then
-        for class in $(screen_classes); do skip+=("-skip-testing:CropwrightUITests/$class"); done
+        while read -r arg; do skip+=("$arg"); done < <(screenshot_test_args -skip-testing)
     fi
     # An empty array is unbound under bash 3.2 (the Mac's) with set -u, hence the ${skip[@]+...} form.
     run_group ui CropwrightUITests ${skip[@]+"${skip[@]}"} || STATUS=1

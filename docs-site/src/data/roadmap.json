@@ -39,7 +39,8 @@
         "Model sharing names its consumer projects (#490)",
         "Request-driven processing plans (#509)",
         "Car wheel example: label, train, promote, compare (#84)",
-        "S3-compatible object storage (#483)"
+        "S3-compatible object storage (#483)",
+        "The image engine for other apps: named clients and queue classes, typed methods over gRPC, a Python client, the engine installed alone"
       ]
     },
     {

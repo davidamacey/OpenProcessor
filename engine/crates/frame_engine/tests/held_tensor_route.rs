@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use frame_engine::engine::native::stub_repository;
+use frame_engine::front::door::let_in;
 use frame_engine::front::{Front, FrontConfig};
 use frame_engine::metrics::Metrics;
 use frame_engine::pipeline::Pipeline;
@@ -63,7 +64,7 @@ async fn a_held_model_is_loaded_by_name_and_answers_a_row_of_its_declared_classe
     let front = Front::with_repository(pipeline, metrics, config, repository).0;
 
     let unloaded = front
-        .model_infer(Request::new(two_images()))
+        .model_infer(let_in(two_images()))
         .await
         .expect_err("not loaded yet");
     assert_eq!(unloaded.code(), Code::Unavailable, "{unloaded}");
@@ -76,7 +77,7 @@ async fn a_held_model_is_loaded_by_name_and_answers_a_row_of_its_declared_classe
         .await
         .expect("loads");
     let answer = front
-        .model_infer(Request::new(two_images()))
+        .model_infer(let_in(two_images()))
         .await
         .expect("answered")
         .into_inner();
@@ -142,7 +143,7 @@ async fn a_held_oriented_model_answers_three_hundred_rows_of_seven_values_per_im
     let mut request = two_images();
     request.model_name = ORIENTED.into();
     let answer = front
-        .model_infer(Request::new(request))
+        .model_infer(let_in(request))
         .await
         .expect("answered")
         .into_inner();

@@ -11,6 +11,7 @@ use tonic::{Code, Request, Response, Status};
 
 use super::tests::stub_front;
 use crate::front::Front;
+use crate::front::door::let_in;
 use crate::proto::grpc_inference_service_server::GrpcInferenceService;
 use crate::proto::model_infer_request::InferInputTensor;
 use crate::proto::{
@@ -90,10 +91,7 @@ async fn infer(
     front: &Front<StubPipeline>,
     r: ModelInferRequest,
 ) -> Result<ModelInferResponse, Status> {
-    front
-        .model_infer(Request::new(r))
-        .await
-        .map(Response::into_inner)
+    front.model_infer(let_in(r)).await.map(Response::into_inner)
 }
 
 async fn load(front: &Front<StubPipeline>, name: &str) {

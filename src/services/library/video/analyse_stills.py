@@ -36,6 +36,7 @@ from src.services.curation.ingest_library import (
 )
 from src.services.curation.ingest_pose_items import pose_rows
 from src.services.library.encoder_choice import chosen_key
+from src.services.models.model_wait import naming_refused_sign_in
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -182,16 +183,18 @@ class StillAnalyser:
 
         Raises:
             PhotoEngineDownError: never from one still; :func:`raise_if_down` reads the window's failures.
+            EngineCredentialsRefusedError: the engine refused this server's sign-in, which holds for every still.
         """
         try:
-            eng = await engine_inference.run(
-                jpeg, self._plan, pool=self._pool, deadline_s=STILL_DEADLINE_S
-            )
-            vector = (
-                engine_inference.frame_vector(eng, self._encoder).tolist()
-                if self._vector_on
-                else None
-            )
+            with naming_refused_sign_in():
+                eng = await engine_inference.run(
+                    jpeg, self._plan, pool=self._pool, deadline_s=STILL_DEADLINE_S
+                )
+                vector = (
+                    engine_inference.frame_vector(eng, self._encoder).tolist()
+                    if self._vector_on
+                    else None
+                )
         except EngineUnavailableError as exc:
             return StillFailure(f'engine_unavailable: {exc}')
         except (engine_inference.ImageRejectedError, UpstreamError) as exc:
@@ -210,6 +213,11 @@ class StillAnalyser:
         )
         rows = library_rows([photo], self._analysers)
         boxes = [tuple(box) for box in (answer.faces or {}).get('face_boxes', [])]
+        try:
+            people = self._people(eng)
+        except ValueError as exc:  # the pose model names no class for one of its boxes
+            logger.warning('video_still_failed', t_s=t_s, error=str(exc))
+            return StillFailure(str(exc))
         return StillAnalysis(
             vector=vector,
             quality=None
@@ -218,7 +226,7 @@ class StillAnalyser:
             faces=[FaceWrite(row, None, rows.vectors[row['face_id']]) for row in rows.faces],
             face_boxes=boxes,
             text_lines=rows.text.get(self._photo_key, []),
-            pose=self._people(eng),
+            pose=people,
         )
 
     def _people(self, eng: engine_inference.Engine) -> list[StillBox]:

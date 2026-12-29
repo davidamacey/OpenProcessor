@@ -11,6 +11,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -24,7 +25,9 @@ async def no_database():
 
 
 class _NotReadyClient:
-    def is_model_ready(self, _name: str, client_timeout: float | None = None) -> bool:
+    def is_model_ready(
+        self, _name: str, client_timeout: float | None = None, headers: Any = None
+    ) -> bool:
         return False
 
 
@@ -60,7 +63,7 @@ def test_the_refusal_imports_no_torch_and_no_tokenizer_package() -> None:
         from src.clients.pe_encoder import PEEncoder, PETextModelNotReadyError
 
         class _Client:
-            def is_model_ready(self, name, client_timeout=None):
+            def is_model_ready(self, name, client_timeout=None, headers=None):
                 return False
 
         enc = PEEncoder(model_client_factory=_Client)

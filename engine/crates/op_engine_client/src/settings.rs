@@ -6,6 +6,7 @@ use op_config::{Env, EnvError};
 
 use crate::error::ConfigError;
 use crate::retry::DEADLINE;
+use crate::sign_in::Credentials;
 
 /// The engine's address when `OP_FRAME_ENGINE_URL` is not set (`DEFAULT_URL`).
 pub const DEFAULT_ENGINE_URL: &str = "frame-engine:8001";
@@ -21,14 +22,11 @@ pub const KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a dial may take.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-fn address(env: &Env, key: &str, default: &str) -> Result<String, EnvError> {
-    let value: String = env.get(key, default.to_owned())?;
-    // a blank value is no value, as `env_str` reads it
-    Ok(if value.trim().is_empty() {
-        default.to_owned()
-    } else {
-        value.trim().to_owned()
-    })
+/// The trimmed value of `key`; a blank value is no value, as `env_str` reads it.
+pub(crate) fn value(env: &Env, key: &str) -> Result<Option<String>, EnvError> {
+    let text: String = env.get(key, String::new())?;
+    let text = text.trim();
+    Ok((!text.is_empty()).then(|| text.to_owned()))
 }
 
 /// How to reach the engine and how much to ask of it at once.
@@ -44,22 +42,29 @@ pub struct EngineSettings {
     pub call_timeout: Duration,
     /// How long a photo waits for the engine across retries ([`DEADLINE`]).
     pub deadline: Duration,
+    /// Who this process is to the engine's door; `None` sends no sign-in entry.
+    pub credentials: Option<Credentials>,
 }
 
 impl EngineSettings {
     /// `OP_FRAME_ENGINE_URL` (default [`DEFAULT_ENGINE_URL`]) with the pool sizes the process
-    /// takes as its share of the deployment (the API divides the totals among its processes).
+    /// takes as its share of the deployment (the API divides the totals among its processes), and
+    /// the sign-in of `OP_FRAME_ENGINE_CLIENT`, `OP_FRAME_ENGINE_CLIENT_SECRET_FILE` and
+    /// `OP_FRAME_ENGINE_QUEUE_CLASS`.
     ///
     /// # Errors
     ///
-    /// [`EnvError`] naming the key when the value is not Unicode.
+    /// [`EnvError`] naming the key when a value is not Unicode, the queue class is not one of
+    /// the four words, or a secret file that is set cannot be used.
     pub fn from_env(env: &Env, channels: usize, max_in_flight: usize) -> Result<Self, EnvError> {
         Ok(Self {
-            url: address(env, "OP_FRAME_ENGINE_URL", DEFAULT_ENGINE_URL)?,
+            url: value(env, "OP_FRAME_ENGINE_URL")?
+                .unwrap_or_else(|| DEFAULT_ENGINE_URL.to_owned()),
             channels,
             max_in_flight,
             call_timeout: CALL_TIMEOUT,
             deadline: DEADLINE,
+            credentials: Credentials::from_env(env)?,
         })
     }
 

@@ -3,13 +3,15 @@
 //! an answer that breaks its own table. The wire is `tests/native/`'s.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use gpu_frame::{CallError, OutputTensor};
+use gpu_frame::{CallError, CallTurn, OutputTensor, TurnClass};
 use tokio::sync::Notify;
 use tonic::{Code, Request, Response, Status};
 
+use crate::front::door::let_in;
 use crate::front::{Front, FrontConfig};
 use crate::metrics::Metrics;
 use crate::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError, TensorCall, call_failure};
@@ -68,10 +70,7 @@ pub(super) async fn infer<P: Pipeline>(
     front: &Front<P>,
     r: ModelInferRequest,
 ) -> Result<ModelInferResponse, Status> {
-    front
-        .model_infer(Request::new(r))
-        .await
-        .map(Response::into_inner)
+    front.model_infer(let_in(r)).await.map(Response::into_inner)
 }
 
 pub(super) async fn refusal<P: Pipeline>(front: &Front<P>, r: ModelInferRequest) -> String {
@@ -340,6 +339,8 @@ struct Fake {
     notify: Notify,
     answer: Box<dyn Fn() -> Result<Vec<OutputTensor>, PipelineError> + Send + Sync>,
     hang: bool,
+    /// How the last call would ask the model's queue.
+    turn: Mutex<Option<CallTurn>>,
 }
 
 impl Fake {
@@ -350,6 +351,7 @@ impl Fake {
             notify: Notify::new(),
             answer: Box::new(answer),
             hang: false,
+            turn: Mutex::new(None),
         }
     }
 }
@@ -368,7 +370,8 @@ impl Pipeline for Fake {
     fn tensor_model_ready(&self, _model: &str) -> bool {
         true
     }
-    async fn infer_tensors(&self, _call: TensorCall) -> Result<Vec<OutputTensor>, PipelineError> {
+    async fn infer_tensors(&self, call: TensorCall) -> Result<Vec<OutputTensor>, PipelineError> {
+        *self.turn.lock().expect("turn") = Some(call.as_infer(&[], &[]).turn);
         if self.hang {
             std::future::pending::<()>().await;
         }
@@ -450,6 +453,26 @@ async fn each_way_a_model_fails_has_the_status_the_photos_failures_have() {
 }
 
 #[tokio::test]
+async fn a_tensor_call_carries_its_owner_and_class() {
+    let answers = || Ok(vec![embeddings("FP32", &[1, 1024], 4096)]);
+    let model = super::shipped(PE).expect("a shipped model");
+    let person = CallTurn {
+        owner: Some([7; 16]),
+        class: TurnClass::Interactive,
+        delay: None,
+    };
+    for turn in [person, CallTurn::default()] {
+        let front = fake_front(Fake::answering(answers), 30.0);
+        front
+            .infer_tensor(model, pe_request(1, 5), Instant::now(), turn)
+            .await
+            .expect("answers");
+        let asked = *front.state.pipeline.turn.lock().expect("turn");
+        assert_eq!(asked, Some(turn), "what the model's queue is asked");
+    }
+}
+
+#[tokio::test]
 async fn an_answer_that_is_not_what_the_table_says_is_the_engines_fault() {
     let wrong = [
         embeddings("FP16", &[1, 1024], 2048),
@@ -515,4 +538,22 @@ async fn a_pipeline_that_serves_no_tensor_models_answers_unavailable() {
         .await
         .expect_err("not served");
     assert_eq!(status.code(), Code::Unavailable);
+}
+
+#[tokio::test]
+async fn the_turn_is_the_doors_caller_and_never_what_the_metadata_says() {
+    let answers = || Ok(vec![embeddings("FP32", &[1, 1024], 4096)]);
+    let front = fake_front(Fake::answering(answers), 30.0);
+    // the metadata the handler can still see says `live`; the door let the call in as `bulk`
+    let mut request = let_in(pe_request(1, 5));
+    let lie = "live".parse().expect("ascii");
+    request.metadata_mut().insert("op-queue-class", lie);
+    front.model_infer(request).await.expect("answers");
+    let turn = front.state.pipeline.turn.lock().expect("turn").take();
+    let turn = turn.expect("asked");
+    assert_eq!(turn.class, TurnClass::Bulk);
+    assert!(turn.owner.is_some(), "the client's fair share");
+    let nobody = front.model_infer(Request::new(pe_request(1, 5))).await;
+    let status = nobody.expect_err("no door stands before the front");
+    assert_eq!(status.code(), Code::Internal, "{status}");
 }

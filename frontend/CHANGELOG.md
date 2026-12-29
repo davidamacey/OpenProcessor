@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On a narrow screen the arrows of the video page stand in its bottom corners; they lay on the names of the people under
+  the video.
+- The region gallery shows its count once the first page is read; it said "0 / 0 listed" while it was loading.
 - The bar that shows while a page loads is announced by screen readers; it lay outside every landmark and live region.
 - Pictures on cluster cards, photo tiles, region tiles, the table and near-duplicate groups that a busy server refused are asked for again by themselves (after about 2 and 5 seconds) instead of staying blank.
 - Review: the details panel no longer repeats the rejection reason the review pane beside it shows.

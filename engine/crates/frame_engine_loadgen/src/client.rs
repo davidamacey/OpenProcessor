@@ -8,7 +8,8 @@
 //! with a 10 s timeout, also idle; 1 MiB stream and 2 MiB connection receive windows; no adaptive
 //! window; 512 MiB messages both ways
 //! (<https://docs.rs/tonic/0.14.9/tonic/transport/channel/struct.Endpoint.html>). No retry: a
-//! refusal is a result, not something to hide behind a second try.
+//! refusal is a result, not something to hide behind a second try. To an engine with a door every
+//! call carries the sign-in of `op_engine_client::sign_in`.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,7 +17,9 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use op_engine_client::codec::{pack_bytes, unpack_bytes};
+use op_engine_client::{Credentials, SignIn};
 use serde_json::Value;
+use tonic::service::interceptor::InterceptedService;
 use tonic::transport::{Channel, Endpoint};
 
 use crate::answers::Digests;
@@ -27,7 +30,7 @@ use crate::proto::model_infer_request::InferInputTensor;
 use crate::proto::{ModelInferRequest, ModelInferResponse, ModelReadyRequest, ServerReadyRequest};
 
 /// A gRPC client of one HTTP/2 connection to the engine or the model server; cloning it shares the connection.
-pub type Client = GrpcInferenceServiceClient<Channel>;
+pub type Client = GrpcInferenceServiceClient<InterceptedService<Channel, SignIn>>;
 
 /// The model name and version of protocol version 1.
 pub const MODEL: &str = "frame_engine";
@@ -44,12 +47,18 @@ pub fn endpoint_uri(url: &str) -> String {
     }
 }
 
-/// Open `channels` connections to `url`, each its own HTTP/2 connection.
+/// Open `channels` connections to `url`, each its own HTTP/2 connection, signing every call in as
+/// `credentials`; `None` sends no sign-in entry.
 ///
 /// # Errors
 ///
 /// Returns `Err` when `channels` is 0, the URL is not a valid URI, or a connection is not made within `timeout`.
-pub async fn connect(url: &str, channels: usize, timeout: Duration) -> Result<Vec<Client>, String> {
+pub async fn connect(
+    url: &str,
+    channels: usize,
+    timeout: Duration,
+    credentials: Option<&Credentials>,
+) -> Result<Vec<Client>, String> {
     if channels == 0 {
         return Err("at least one channel is needed".into());
     }
@@ -63,6 +72,7 @@ pub async fn connect(url: &str, channels: usize, timeout: Duration) -> Result<Ve
         .initial_connection_window_size(u32::try_from(2 * MIB).ok())
         .http2_adaptive_window(false)
         .connect_timeout(timeout);
+    let sign_in = SignIn::from(credentials.cloned());
     let mut clients = Vec::with_capacity(channels);
     for _ in 0..channels {
         let channel = endpoint
@@ -70,7 +80,7 @@ pub async fn connect(url: &str, channels: usize, timeout: Duration) -> Result<Ve
             .await
             .map_err(|e| format!("cannot connect to {url}: {e}"))?;
         clients.push(
-            Client::new(channel)
+            GrpcInferenceServiceClient::with_interceptor(channel, sign_in.clone())
                 .max_decoding_message_size(MAX_MESSAGE_BYTES)
                 .max_encoding_message_size(MAX_MESSAGE_BYTES),
         );

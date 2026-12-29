@@ -1,7 +1,8 @@
 {{- if .Values.networkPolicy.enabled }}
 # Everything in the release may talk to everything in the release; from outside only Cropwright
 # is reachable (from the ingress controller's namespace). The API, the frame engine, Postgres and Valkey ports
-# are never published (SECURITY.md).
+# are never published (SECURITY.md). The segmenter has no sign-in: policies only add, so it is left out of this
+# one and gets its own below.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -13,6 +14,8 @@ spec:
     matchLabels:
       app.kubernetes.io/name: {{ .Chart.Name }}
       app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - {key: app.kubernetes.io/component, operator: NotIn, values: [segmenter]}
   policyTypes:
     - Ingress
   ingress:
@@ -27,4 +30,35 @@ spec:
               {{- toYaml .Values.networkPolicy.ingressNamespaceSelector | nindent 14 }}
       ports:
         - {port: 8080, protocol: TCP}
+{{- if .Values.segmenter.enabled }}
+---
+# Only the frame engine (gRPC) and the API and curation workers that call it (HTTP) reach the segmenter.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "op.fullname" . }}-segmenter
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "op.selectorLabels" (dict "root" . "component" "segmenter") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "op.selectorLabels" (dict "root" . "component" "frame-engine") | nindent 14 }}
+      ports:
+        - {port: 8001, protocol: TCP}
+    - from:
+        {{- range $component := splitList "," (include "op.segmenterCallers" .) }}
+        - podSelector:
+            matchLabels:
+              {{- include "op.selectorLabels" (dict "root" $ "component" $component) | nindent 14 }}
+        {{- end }}
+      ports:
+        - {port: 8000, protocol: TCP}
+{{- end }}
 {{- end }}

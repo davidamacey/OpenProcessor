@@ -9,8 +9,10 @@ scope      unit     what it regenerates
 =========  =======  ==========================================================
 detect     image    the detectors' objects (``reprocess_detect``): earlier detections go,
                     new ones are attached, a person's claims find their subject again
-pose       image    the people of the pose model, with their key points (``reprocess_pose``):
+pose       image    the people of the pose model, with their key points (``reprocess_box_models``):
                     only the photos whose ``pose`` ledger row waits
+obb        image    the boxes of the rotated-box model, with their corners (``reprocess_box_models``):
+                    the photos whose ``obb`` ledger row waits, or that have none
 open_vocab image    objects from the active open-vocabulary prompt set run on
                     the whole image (``reprocess_open_vocab``)
 region     item     machine region boxes (``reprocess_region``): the result goes back to pending
@@ -31,9 +33,9 @@ A run never overrides a person: claims decide what is kept, and the locked predi
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from src.config.project_context import current_project_id
 from src.db.repos.item_records import load_item_records
@@ -83,7 +85,7 @@ from src.services.curation.reprocess_targets import (
     validate_targets,
 )
 from src.services.curation.reprocess_vlm import apply_vlm, keys_where, plan_vlm
-from src.services.curation.stage_model import stage_model_installed
+from src.services.curation.stage_model import ModelStage, stage_model_installed
 from src.services.curation.wire import serialize_records
 from src.services.jobs import status as job_status
 
@@ -99,7 +101,7 @@ if TYPE_CHECKING:
 # Execution order: detection first, derived vectors last, so an embed pass
 # sees the items a detect pass just wrote.
 _ORDER: tuple[ReprocessScope, ...] = (
-    'detect', 'pose', 'classify', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'expressions', 'ocr',
+    'detect', 'pose', 'obb', 'classify', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'expressions', 'ocr',
     'signals', 'focus',
 )  # fmt: skip
 
@@ -262,6 +264,24 @@ async def items_as_written(item_keys: list[int]) -> list[dict[str, Any]]:
         )
 
 
+_STAGE_MODELS: Final[tuple[tuple[ModelStage, str], ...]] = (
+    ('pose', 'pose'),
+    ('obb', 'rotated-box'),
+    ('classify', 'classification'),
+)
+
+
+async def refuse_missing_models(scopes: Sequence[str]) -> None:
+    """Refuse the scopes of a stage whose model loads on first use and is not installed.
+
+    Raises:
+        ReprocessTargetsError: naming the first such model.
+    """
+    for stage, words in _STAGE_MODELS:
+        if stage in scopes and not await stage_model_installed(stage):
+            raise ReprocessTargetsError(f'the {words} model is not installed')
+
+
 async def plan_reprocess(request: ReprocessRequest) -> ReprocessPlan:
     """Read-only: resolve the targets and count, per scope, what is
     selected and what the lock rule skips. Raises
@@ -298,10 +318,7 @@ async def plan_reprocess(request: ReprocessRequest) -> ReprocessPlan:
     plan = ReprocessPlan(kind=kind, results=[])
     await require_library_for(scopes)
     await refuse_off_scopes(scopes)
-    if 'pose' in scopes and not await stage_model_installed('pose'):
-        raise ReprocessTargetsError('the pose model is not installed')
-    if 'classify' in scopes and not await stage_model_installed('classify'):
-        raise ReprocessTargetsError('the classification model is not installed')
+    await refuse_missing_models(scopes)
     if any(s in IMAGE_SCOPES for s in scopes):
         plan.photos, plan.not_found_crops, crop_ids = await resolve_images(
             request, kind, with_items='embed' in scopes

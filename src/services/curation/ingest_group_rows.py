@@ -8,6 +8,7 @@ function here reads the group and writes nothing but ``held_items``, one read.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos.analysers import LedgerEntry
@@ -15,14 +16,14 @@ from src.db.repos.photo_refresh import PhotoFace, held_item_counts
 from src.db.repos.results import ResultWrite
 from src.domain.photo_refresh import Geometry
 from src.domain.staged_analysis import STAGE_OFF_REASON
+from src.services.curation.ingest_box_models import BOX_MODEL_STAGES
 from src.services.curation.ingest_classify_items import LEDGER_KIND as CLASSIFY_KIND
 from src.services.curation.ingest_library import LibraryPhoto
 from src.services.curation.ingest_objects import (
     Detectors,
+    box_model_unrun_analyser,
     classify_unrun_analyser,
-    pose_unrun_analyser,
 )
-from src.services.curation.ingest_pose_items import LEDGER_KIND as POSE_KIND
 from src.services.curation.ingest_refresh import FaceRefresh, Refresh, plan_faces
 from src.services.curation.ingest_rerun import Replaces
 from src.services.source_backfill.capture import capture_row
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.services.curation.ingest_index import ImageContext, PreparedImage, _Group
+    from src.services.curation.ingest_recipe import IngestRecipe
     from src.services.curation.item_doc import DetectedItem
     from src.services.record.attach import AttachOutcome
 
@@ -67,21 +69,30 @@ def photo_rows(
     return results, captures, ledger
 
 
-async def pose_ledger(
-    session: AsyncSession, group: _Group, detectors: Detectors, *, pose_on: bool
+async def box_model_ledgers(
+    session: AsyncSession, group: _Group, detectors: Detectors, recipe: IngestRecipe
 ) -> list[LedgerEntry]:
-    """The ``pose`` ledger row of each photo of the group: ``done`` for a photo the pose model ran on in this call
-    (a new one, or a stored one a ``pose`` reprocess went over, which also replaces its waiting row); for a photo
-    stored now without a pose run, ``skipped`` for ``stage_off`` while the project's choice runs no ``pose``, and
-    ``pending`` while it does (a dataset import hands over boxes of its own), so the pose reprocess finds either."""
-    ran = {
-        i: detectors[pose.pair]
-        for i in group.photo_keys
-        if (pose := group.prepared[i].pose) is not None
-    }
-    return await _stage_ledger(
-        group, POSE_KIND, ran, lambda: pose_unrun_analyser(session), stage_on=pose_on
-    )
+    """The ledger rows of the models of a branch of their own (``pose``, ``obb``), one per stage and photo of the
+    group: ``done`` for a photo the model ran on in this call (a new one, or a stored one a reprocess of the stage
+    went over, which also replaces its waiting row); for a photo stored now without a run of it, ``skipped`` for
+    ``stage_off`` while the project's choice runs no such stage, and ``pending`` while it does (a dataset import
+    hands over boxes of its own), so the reprocess of the stage finds either."""
+    ledger: list[LedgerEntry] = []
+    for stage in BOX_MODEL_STAGES:
+        ran = {
+            i: detectors[origin.pair]
+            for i in group.photo_keys
+            for origin in group.prepared[i].box_models
+            if origin.stage == stage
+        }
+        ledger += await _stage_ledger(
+            group,
+            stage,
+            ran,
+            partial(box_model_unrun_analyser, session, stage),
+            stage_on=recipe.runs(stage),
+        )
+    return ledger
 
 
 async def classify_ledger(
@@ -93,7 +104,7 @@ async def classify_ledger(
     lost: set[int],
     classify_on: bool,
 ) -> list[LedgerEntry]:
-    """The ``classifier`` ledger row of each photo of the group, as :func:`pose_ledger` writes the pose one.
+    """The ``classifier`` ledger row of each photo of the group, as :func:`box_model_ledgers` writes theirs.
     ``classified`` is the classifier's analyser of the photos it answered. A stored photo that gained items
     without a classify run (``grown``: an import, a re-detect) waits again, or says the stage was off, and so does
     a photo holding an item whose answer was deleted and not replaced (``lost``), even one the classifier ran on."""
@@ -165,14 +176,15 @@ def kept_items(
 
 def replaced_photos(group: _Group) -> dict[Replaces, list[int]]:
     """The stored photos of the group by what a re-run replaces on them (a new photo has none). A refreshed photo
-    whose geometry is kept (a colour or exposure edit) loses the boxes of the detectors that run again; one whose
-    geometry changed had every unclaimed machine box deleted by the refresh."""
+    whose geometry is kept (a colour or exposure edit) loses the boxes of the detectors and the box models that run
+    again; one whose geometry changed had every unclaimed machine box deleted by the refresh."""
     by_replaces: dict[Replaces, list[int]] = {}
     for i, key in group.photo_keys.items():
         replaces = group.prepared[i].replaces
         refreshed = group.refreshed.get(i)
         if refreshed is not None and not refreshed.geometry_changed:
-            replaces = Replaces(detectors=True)
+            ran = tuple(origin.model for origin in group.prepared[i].box_models)
+            replaces = Replaces(detectors=True, box_models=ran)
         elif i in group.inserted:
             replaces = None
         if replaces is not None:

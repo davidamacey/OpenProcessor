@@ -42,6 +42,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from src.config.engine_client import engine_headers
 from src.config.frame_engine import frame_engine_url
 
 
@@ -221,14 +222,17 @@ def _engine_ready(model: str) -> bool:
     import tritonclient.grpc as grpcclient
     from tritonclient.utils import InferenceServerException
 
+    from src.utils.retry import note_refused_sign_in
+
     url = frame_engine_url()
     try:
         return bool(
             grpcclient.InferenceServerClient(url=url).is_model_ready(
-                model, client_timeout=READY_TIMEOUT_S
+                model, client_timeout=READY_TIMEOUT_S, headers=engine_headers()
             )
         )
     except (InferenceServerException, OSError) as exc:
+        note_refused_sign_in(exc)
         log.warning('compare: frame engine readiness probe of %s failed: %s', model, exc)
         return False
 
@@ -322,7 +326,9 @@ class _EngineIncumbent:
         self._grpc = grpcclient
         self._client = grpcclient.InferenceServerClient(url=frame_engine_url())
         try:
-            metadata = self._client.get_model_metadata(model, client_timeout=READY_TIMEOUT_S)
+            metadata = self._client.get_model_metadata(
+                model, client_timeout=READY_TIMEOUT_S, headers=engine_headers()
+            )
         except InferenceServerException as exc:
             raise IncumbentInferenceError(
                 f'cannot read the input metadata of {model}: {exc}'
@@ -343,6 +349,7 @@ class _EngineIncumbent:
                 [tensor],
                 outputs=[self._grpc.InferRequestedOutput('output0')],
                 client_timeout=INFER_TIMEOUT_S,
+                headers=engine_headers(),
             )
         except InferenceServerException as exc:
             raise IncumbentInferenceError(f'{self.model} infer failed: {exc}') from exc

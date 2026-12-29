@@ -11,8 +11,9 @@
 //!
 //! The decode is five launches in the order the host runner computes them (argmax of the class
 //! probabilities of every anchor, the first top-k, the gather of the candidates' scores, the second
-//! top-k, the rows); [`DecodeOp`] names the span of each input and output, and the two top-k
-//! scratch spans are cut from the decode's scratch buffer, `batch * k` `u64` keys each.
+//! top-k, the rows), four for a head of one class, which needs no argmax; [`DecodeOp`] names the
+//! span of each input and output, and the two top-k scratch spans are cut from the decode's
+//! scratch buffer, `batch * k` `u64` keys each.
 
 use super::anchor::{AnchorOp, anchor_decode};
 use super::clip_ops::{EotOp, GatherOp, ScaleOp, eot, gather, scale};
@@ -365,6 +366,18 @@ pub struct DecodeOp {
     pub rows: usize,
     /// Axis-aligned rows from side distances or oriented rows from decoded boxes.
     pub form: RowForm,
+}
+
+impl DecodeOp {
+    /// Whether the first top-k reads the class probabilities themselves and no argmax is launched: with
+    /// one class each anchor's best probability is its only one, and nothing in the decode reads the
+    /// argmax's index ([`Self::best`] and [`Self::best_index`] are then not written). The argmax would
+    /// turn a NaN probability into `-inf`, which the top-k can select, and a top-k never selects a NaN:
+    /// the rows are the same bytes all the same, because a probability is a sigmoid's output and never
+    /// `-inf`, and either form's rank of a NaN anchor ends as a zero row.
+    pub(super) const fn one_class(&self) -> bool {
+        self.dims.nc == 1
+    }
 }
 
 /// One step of a program as the launches it makes.

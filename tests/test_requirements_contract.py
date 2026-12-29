@@ -234,13 +234,14 @@ def _runtime_manifests() -> dict[str, dict[str, str]]:
 
 
 def _pinned_manifests() -> dict[str, dict[str, str]]:
-    """Every manifest whose exact pins must agree: the runtime ones, the ML set and the export set."""
+    """Every manifest whose exact pins must agree: the runtime ones, the ML set, the export set and the e2e suite's."""
     return {
         **_runtime_manifests(),
         'requirements-ml.txt': _file_specs('requirements/requirements-ml.txt'),
         'pyproject.toml[ml]': _pyproject_specs('ml'),
         'requirements-export.txt': _file_specs('requirements/requirements-export.txt'),
         'pyproject.toml[export]': _pyproject_specs('export'),
+        'frontend/e2e/requirements.txt': _file_specs('frontend/e2e/requirements.txt'),
     }
 
 

@@ -44,8 +44,16 @@ fn add(
     trex: Defaults,
     next: i64,
 ) -> Result<(Vec<Sample>, i64), VideoError> {
+    let bounds = Bounds {
+        file_len: 1_000_000,
+        reading: Reading::VIDEO,
+    };
     let mut out = Vec::new();
-    let end = add_fragment(&mut out, traf, moof_at, trex, next, 1_000_000)?;
+    let end = each_sample(traf, moof_at, (trex, next), |sample| {
+        bounds.hold(&sample, out.len())?;
+        out.push(sample);
+        Ok(())
+    })?;
     Ok((out, end))
 }
 

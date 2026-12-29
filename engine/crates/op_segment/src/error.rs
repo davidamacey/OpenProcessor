@@ -11,6 +11,9 @@ pub enum SegmentError {
     /// The bounded queue in front of the model thread is full.
     #[error("the segmentation queue is full")]
     QueueFull,
+    /// The load the job waited for was refused: the card has no room for the model now.
+    #[error("The segmenter is waiting for memory on the graphics card.")]
+    WaitingForMemory,
     /// The model thread has stopped.
     #[error("the segmenter has stopped")]
     Stopped,
@@ -20,6 +23,9 @@ pub enum SegmentError {
     /// One prompt of a request is not acceptable.
     #[error("{0}")]
     BadPrompt(String),
+    /// A mask's run lengths do not fit the answer: its own, or those of the masks before it.
+    #[error("the mask has too many runs for one answer")]
+    TooManyRuns,
     /// The model failed on this image or prompt.
     #[error("segmentation failed: {0}")]
     Model(String),

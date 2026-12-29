@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 from conftest import _auth_headers, api_get
+from fixtures.busy_reads import urlopen_waiting
 
 
 TIMEOUT_S = 30
@@ -25,7 +26,7 @@ HEAD_BYTES = 1024
 def _get(url: str, **headers: str) -> tuple[int, Any, bytes]:
     request = urllib.request.Request(url, headers={**_auth_headers(), **headers})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as answer:
+        with urlopen_waiting(request, timeout=TIMEOUT_S) as answer:
             return answer.status, answer.headers, answer.read()
     except urllib.error.HTTPError as refusal:
         return refusal.code, refusal.headers, refusal.read()

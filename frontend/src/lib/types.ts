@@ -230,6 +230,8 @@ export interface Crop extends ItemProvenanceFields {
   mask_polygon?: number[][] | null;
   /** The pose key points, `[x, y, visibility]` triples in image-normalised coordinates. */
   keypoints?: number[][] | null;
+  /** A rotated box's four corners, `[x, y]` pairs normalised to the photo (not clamped). */
+  obb_corners?: number[][] | null;
   region_gate_skip?: string | null;
   updated_at: string;
 }

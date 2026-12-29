@@ -10,6 +10,7 @@
 //! - [`sampling`]: which frames get a still, the geometry of a shown frame (codec crop, container
 //!   fit, rotation), the track book and the window builder: the rules of the C++ engine's `core/`,
 //!   ported with their tests;
+//! - [`clip`]: the run of a clip of the task layer, whose frames are picked before it starts;
 //! - [`stills`]: the still encoder seam and its size rule;
 //! - [`device`]: the files and decoders of the real service (the MP4 and Matroska demuxers, NVDEC);
 //! - [`service`]: the tonic service, the request checks, the refusal mapping and the per-video run;
@@ -38,6 +39,7 @@ pub mod analyser;
 pub mod analysers;
 pub mod canvases;
 pub mod card;
+pub mod clip;
 pub mod convert;
 pub mod device;
 pub mod encoders;

@@ -9,8 +9,11 @@
 )]
 
 use gpu_nn::reference::elementwise::{im2col, nchw_to_nhwc, nhwc_to_nchw};
-use gpu_nn::reference::select::{NONE, argmax, kth_ordered, ordered, topk, topk_radix};
-use gpu_nn::shape::Im2colShape;
+use gpu_nn::reference::select::{
+    NONE, argmax, argmax_small, kth_ordered, ordered, topk, topk_radix,
+};
+use gpu_nn::reference::yolo::{Ranked, decode_rows, gather_scores};
+use gpu_nn::shape::{Im2colShape, Levels};
 
 /// Deterministic values (xorshift32), small integers so a convolution sums exactly in f64.
 fn integers(len: usize, seed: u32) -> Vec<f64> {
@@ -238,6 +241,79 @@ fn tied_row(d: usize, seed: u32) -> Vec<f32> {
 /// The bits of a selection, so `-0.0` against `+0.0` and NaN count.
 fn bits(selection: &[(u32, f32)]) -> Vec<(u32, u32)> {
     selection.iter().map(|(i, v)| (*i, v.to_bits())).collect()
+}
+
+#[test]
+fn the_narrow_arg_max_is_the_oracle_bit_for_bit() {
+    for (d, seed) in [(1usize, 21u32), (2, 23), (7, 29), (80, 31), (256, 37)] {
+        let mut rows: Vec<f32> = (0..300)
+            .flat_map(|row| tied_row(d, seed * 1000 + row))
+            .collect();
+        for value in [f32::NAN, f32::NEG_INFINITY, -0.0, 0.0] {
+            rows.extend(std::iter::repeat_n(value, d));
+        }
+        assert_eq!(
+            bits(&argmax_small(&rows, d)),
+            bits(&argmax(&rows, d)),
+            "d {d}"
+        );
+    }
+}
+
+/// The rows of the end-to-end decode of one class whose first top-k reads `scores`
+/// (`[images][anchors]`), the rest of the decode reading the probabilities `cls`.
+fn one_class_rows(scores: &[f32], cls: &[f32], boxes: &[f32], k: usize) -> Vec<u32> {
+    let anchors = 84;
+    let levels = Levels {
+        widths: [8, 4, 2],
+        offsets: [0, 64, 80],
+        strides: [8.0, 16.0, 32.0],
+    };
+    let first: Vec<Ranked> = scores
+        .chunks(anchors)
+        .map(|image| topk(image, anchors, k))
+        .collect();
+    let ids: Vec<Vec<u32>> = first
+        .iter()
+        .map(|ranked| ranked.iter().map(|(id, _)| *id).collect())
+        .collect();
+    let second: Vec<Ranked> = gather_scores(cls, anchors, 1, &ids)
+        .chunks(k)
+        .map(|image| topk(image, k, k))
+        .collect();
+    decode_rows(boxes, anchors, 1, &levels, (&first, &second))
+        .iter()
+        .map(|value| value.to_bits())
+        .collect()
+}
+
+#[test]
+fn a_one_class_decode_gives_the_same_rows_without_the_arg_max() {
+    // Image 0 has ties, zeros and NaN; in image 1 only three anchors score, so most ranks have
+    // nothing to select. The arg-max makes a NaN `-inf`, which the first top-k selects and the
+    // second finds NaN again; without it the top-k skips the anchor. Both end in zero rows.
+    let mut cls: Vec<f32> = (0..84)
+        .map(|i| {
+            if i % 5 == 0 {
+                f32::NAN
+            } else {
+                (i % 4) as f32 * 0.25
+            }
+        })
+        .collect();
+    cls.extend((0..84).map(|i| {
+        if [3, 40, 83].contains(&i) {
+            0.5
+        } else {
+            f32::NAN
+        }
+    }));
+    let boxes: Vec<f32> = (0..2 * 84 * 4).map(|i| (i % 7) as f32 * 0.5).collect();
+    let best: Vec<f32> = argmax(&cls, 1).iter().map(|(_, score)| *score).collect();
+    for k in [10, 84] {
+        let want = one_class_rows(&best, &cls, &boxes, k);
+        assert_eq!(one_class_rows(&cls, &cls, &boxes, k), want, "k {k}");
+    }
 }
 
 #[test]

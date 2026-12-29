@@ -50,6 +50,40 @@ fn status(roots: &KeyedRoots, file: &FileRef) -> &'static str {
 }
 
 #[test]
+fn a_claim_of_the_size_alone_reads_any_file_of_that_size() {
+    let d = disk();
+    fs::write(d.base.join("landing/7/a.0"), photo(5000)).unwrap();
+    let file = FileRef::of_size("landing/7/a.0", 5000).expect("a local key");
+    assert_eq!(d.roots.read(&file).expect("read").len(), 5000);
+    let other = FileRef::of_size("landing/7/a.0", 4999).expect("a local key");
+    assert_eq!(status(&d.roots, &other), "changed");
+    assert!(file.claim().check(&photo(5000)).is_err(), "no real hash");
+    // a file that changes its size between the look at it and the read is caught by the bytes
+    assert!(file.check(&photo(5000)).is_ok() && file.check(&photo(4999)).is_err());
+}
+
+#[test]
+fn the_detail_of_a_refused_read_does_not_hold_the_key() {
+    let d = disk();
+    fs::create_dir(d.base.join("landing/7/private-name")).unwrap();
+    symlink(d.base.join("outside"), d.base.join("source/private-name")).unwrap();
+    for key in [
+        "landing/7/private-name.jpg",
+        "landing/7/private-name",
+        "source/private-name",
+    ] {
+        let refusal = d.roots.read(&named(key, b"x")).expect_err("refused");
+        assert!(!refusal.detail.contains("private"), "{}", refusal.detail);
+    }
+    let missing = StorageError::NotFound {
+        key: "projects/12/originals/ab/private-name".to_owned(),
+    };
+    let refusal = stored_refusal(&missing, "projects/12/originals/ab/private-name");
+    assert_eq!(refusal.status, "missing");
+    assert!(!refusal.detail.contains("private"), "{}", refusal.detail);
+}
+
+#[test]
 fn a_file_under_each_root_is_read_whole_and_equal_to_what_was_claimed() {
     let d = disk();
     let bytes = photo(300_000);

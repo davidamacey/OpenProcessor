@@ -57,6 +57,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/pytorch_models:/app/pytorch_models
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
@@ -68,6 +69,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
 
   phone-ingest-worker:
@@ -77,6 +79,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
 
   interactive-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
@@ -84,6 +87,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
 
   periodic-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
@@ -91,6 +95,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/smtp:/run/secrets/op_smtp:ro
 
@@ -121,6 +126,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
 
   cluster-worker:
@@ -137,6 +143,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
 
@@ -172,6 +179,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
 
   library-render:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
@@ -179,6 +187,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
 
   arbiter-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
@@ -196,6 +205,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
 
   open-vocab-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
@@ -204,6 +214,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
 
   autolabel-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
@@ -212,6 +223,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
 
   export-worker:
@@ -223,6 +235,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/pytorch_models:/app/pytorch_models
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
 
   probe-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
@@ -231,6 +244,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
 
   eval-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
@@ -239,6 +253,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
 
   detection-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
@@ -246,6 +261,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/service_keys/detection-worker:/run/secrets/op_service_key:ro
 

@@ -311,7 +311,7 @@ impl<D: DeviceBackend> ModelRegistry<D> {
                 .loading
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            let before = self.0.gov.device_used();
+            let before = (self.0.gov.device_used(), self.0.gov.beside_shown());
             let started = self.start(id, builder, &cfg, core);
             // Ready or failed, the load's allocations are made (or handed back): the device's free
             // memory shows them from here, so the governor stops counting its workspace leases
@@ -352,17 +352,24 @@ impl<D: DeviceBackend> ModelRegistry<D> {
 
     /// Put on the books what the load of `id` holds on the card beyond its leases: the device's
     /// growth since `before` (loads take turns, so it is this load's, plus whatever else the card did
-    /// meanwhile, which errs on the side of refusing) less the model's leases. Without it the
+    /// meanwhile, which errs on the side of refusing) less the model's leases, and less what another
+    /// process's booked memory may have added to that growth, which is on the ledger already. Without it the
     /// execution contexts and graphs a load makes stay off the books, and the budget admits a load
     /// the card cannot hold (RR12). A device that cannot be read leaves the books as they are; the
     /// next lease's device check still reads the card.
-    fn true_up(&self, id: &ModelId, mut live: Live, before: Result<u64, VramError>) -> Live {
+    fn true_up(
+        &self,
+        id: &ModelId,
+        mut live: Live,
+        (before, beside_shown): (Result<u64, VramError>, u64),
+    ) -> Live {
         let gov = &self.0.gov;
         match (before, gov.device_used()) {
             (Ok(before), Ok(after)) => {
                 let unnamed = after
                     .saturating_sub(before)
-                    .saturating_sub(gov.leased_to(id));
+                    .saturating_sub(gov.leased_to(id))
+                    .saturating_sub(gov.beside_granted().saturating_sub(beside_shown));
                 if unnamed > 0 {
                     tracing::info!(
                         model = %id, bytes = unnamed,

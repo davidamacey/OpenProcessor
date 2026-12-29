@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageOps
 
+from src.config.engine_client import engine_headers
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
 
@@ -53,7 +54,7 @@ def engine() -> Any:
         pytest.fail('GPU tier needs the frame engine gRPC address in OP_TEST_FRAME_ENGINE_GRPC')
     e = InferenceServerClient(url=url)
     try:
-        ready = e.is_model_ready(wire.MODEL_NAME)
+        ready = e.is_model_ready(wire.MODEL_NAME, headers=engine_headers())
     except Exception as exc:
         pytest.fail(f'GPU tier needs a frame engine at {url}: {exc}')
     assert ready, f'the frame engine at {url} is not ready'
@@ -76,7 +77,7 @@ def _ask(engine: Any, data: bytes) -> tuple[str, dict[str, Any], list[bytes]]:
         inp = InferInput(name, [1], 'BYTES')
         inp.set_data_from_numpy(np.array([value], dtype=np.object_))
         inputs.append(inp)
-    r = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120)
+    r = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120, headers=engine_headers())
     status = bytes(r.as_numpy('status')[0]).decode()
     branches = json.loads(r.as_numpy('branch_status')[0])
     jpegs = r.as_numpy(engine_out.DERIVATIVE_JPEGS)

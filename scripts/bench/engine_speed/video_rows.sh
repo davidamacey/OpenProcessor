@@ -9,6 +9,9 @@
 #
 # The engine is the one of engine_up.sh (BENCH_NAME, BENCH_PORT_BASE). Run from any folder. PYTHON names
 # the interpreter (the checkout's .venv). A row already in the row file is skipped.
+#
+# A row whose client fails writes no row. The other rows still run; the script then says "rows failed: ..."
+# and exits 1.
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -46,7 +49,9 @@ out=$results/video/video_$tag.jsonl
 metrics=$results/video/video_$tag.metrics
 mkdir -p "$metrics" "$results/logs"
 cd "$REPO_ROOT"
+export_python_sign_in
 
+failed=()
 row() { # SET SLOTS, then extra client options
     local set=$1 slots=$2
     shift 2
@@ -66,9 +71,10 @@ row() { # SET SLOTS, then extra client options
         "$python" -c 'import json, sys
 row = json.loads(open(sys.argv[1]).read().strip().splitlines()[-1])
 row.update(label=sys.argv[2], load1_start=float(sys.argv[3]), load1_end=float(open("/proc/loadavg").read().split()[0]))
-print(json.dumps(row))' "$log.out" "$label" "$load0" >> "$out"
+print(json.dumps(row))' "$log.out" "$label" "$load0" >> "$out" || failed+=("$label")
     else
         echo "  FAILED $label: $(tail -c 400 "$log.err")"
+        failed+=("$label")
     fi
     snapshot "$metrics/$key.after"
 }
@@ -81,4 +87,8 @@ row h264_1080p60_10 4
 row h264_1080p30_phone16 4 --want-faces
 for set in h264_720p24_film h264_1080p24_film h264_4k24_film h264_4k60_film; do row "$set" 1; done
 row h264_720p24_film_x4 4
+if ((${#failed[@]})); then
+    printf -v names '%s, ' "${failed[@]}"
+    die "rows failed: ${names%, }"
+fi
 echo "$(date -u +%T) video rows done"

@@ -7,6 +7,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ CONFIG = UP.parent / 'config.env'
 
 
 def _run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    full = {**os.environ, **(env or {})}
+    full = {**os.environ, 'PY': sys.executable, **(env or {})}
     return subprocess.run(
         ['bash', str(UP), *args], capture_output=True, text=True, timeout=60, env=full, check=False
     )
@@ -276,6 +277,13 @@ def test_stack_c_converts_the_pinned_onnx_with_its_own_converters_not_a_models_i
         'weights.arcface',
     ]
     assert out.index('convert') < out.index(' place ') < out.index(' record ')
+
+
+def test_stack_c_stops_when_its_conversions_cannot_be_read() -> None:
+    done = _run('--dry-run', 'models', 'c', env={'PY': '/nonexistent/python'})
+    assert done.returncode == 2
+    assert 'could not read the conversions' in done.stderr
+    assert ' record ' not in done.stdout
 
 
 def test_stack_c_conversions_get_the_long_timeout() -> None:

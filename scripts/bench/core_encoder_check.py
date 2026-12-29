@@ -20,8 +20,8 @@ The truth is the COCO categories of each photo; no model of ours makes it.
   with the new value of ``OP_CORE_ENCODER`` and expects it to refuse (``core`` holds photos of the
   other encoder; ``api-py`` itself never exits on that, it serves ``/ready`` 503), erases those
   photos through ``DELETE /query/image/{image_id}``, runs ``db-migrate`` again (now it aligns the
-  empty core), recreates ``api-py``, ``jobs-worker`` and ``periodic-worker`` with
-  ``up --wait --wait-timeout`` (the services that read the setting), ingests the 20 photos and
+  empty core), recreates ``frame-engine``, ``api-py`` and the workers with
+  ``up --wait --wait-timeout`` (the services that read the setting, ``ENCODER_SERVICES``), ingests the 20 photos and
   checks ``GET /`` names the new encoder. Every wait has a deadline (``--step-timeout``, default
   600 s). When a step fails or times out the script prints one ``STATE`` line per service (container
   state and the encoder it runs with), leaves the stack as it is and exits 1.
@@ -73,6 +73,7 @@ GRACE_S = 60.0
 STATE_TIMEOUT_S = 60.0
 MIGRATE_SERVICE = 'db-migrate'
 ENCODER_SERVICES = (
+    'frame-engine',
     'api-py',
     'jobs-worker',
     'periodic-worker',

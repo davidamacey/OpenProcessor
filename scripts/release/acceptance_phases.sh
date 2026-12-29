@@ -383,8 +383,7 @@ ph_confirm_labels() {
     # photo is confirmed and small photos leave enough photos for train, val and test.
     local listed='[]' cursor="" page total photos
     for ((page = 0; page < 1000; page++)); do
-        api GET "${PROJECT_API}/crops?limit=500${cursor:+&cursor=${cursor}}"
-        expect 200
+        api_known "${PROJECT_API}/crops?limit=500${cursor:+&cursor=${cursor}}"
         listed="$(jq -c -s '.[0] + [.[1].crops[]?]' <(printf '%s' "$listed") "$BODY")"
         total="$(jqb '.total // 0')"
         cursor="$(jqb '.next_cursor // empty | @uri')"
@@ -401,8 +400,7 @@ ph_confirm_labels() {
         n=$((n + 1))
     done
     st_set confirm_class "$class_id"
-    api GET "${PROJECT_API}/crops?label_source=human&label_validated=true&limit=1"
-    expect 200
+    api_known "${PROJECT_API}/crops?label_source=human&label_validated=true&limit=1"
     [[ "$(jqb '.total // 0')" -ge "$n" ]] || fail "only $(jqb '.total // 0') human-validated crops, wanted >= ${n}"
     ev "human-confirmed ${n} crops as class ${class_id}; API reports $(jqb '.total') validated"
     ev "labelled ${photos} whole photos (every crop of each, smallest first): the train phase's mAP50 is read on whole-photo labels (val and test)"
@@ -667,6 +665,32 @@ check_gpu_route() {
     ev "Frame engine metrics carry op_frame_engine_stage_seconds_total and _observations_total"
 }
 
+# A level of WARNING or above, as each log of the stack writes it (grep -E, one pattern a line): never a word of the
+# message or the name of a task.
+LOG_LOUD_RE=(
+    '"level": ?"(warn|WARN|warning|WARNING|error|ERROR|critical|CRITICAL|fatal|FATAL)"' # structlog and Rust tracing JSON
+    '\[(warn|warning|WARNING|error|ERROR|crit|critical|CRITICAL|alert|emerg|fatal) *\]' # structlog console, nginx, gunicorn
+    '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z +(WARN|ERROR) '                              # Rust tracing text
+    '^\[[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:,]+: (WARNING|ERROR|CRITICAL)/'                 # Celery
+    '^(WARNING|ERROR|CRITICAL):'                                                        # uvicorn, logging's default
+    '\.py:[0-9]+: [A-Za-z]*Warning:'                                                    # Python warnings
+    ' (WARNING|ERROR|FATAL|PANIC):  '                                                   # PostgreSQL
+    '^[0-9]+:[A-Z] [0-9]{1,2} [A-Z][a-z]{2} [0-9]{4} [0-9:.]+ # '                       # Valkey
+    '^(\([^)]*\) )?(WARNING|ERROR|CRITICAL) [0-9]{2}-[0-9]{2} '                         # vLLM
+    '^[WEF][0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}\.'                                       # glog and abseil: the C++ services
+    '(^| )level=(warn|warning|error|fatal|crit)( |$)'                                   # logfmt: monitoring
+    '^\[[WE] [0-9]{6} '                                                                 # tornado: MLflow, Flower
+)
+
+# log_warning_lines FILE: the lines of a `compose logs` file at WARNING or above, without the service prefix and the
+# colour codes.
+log_warning_lines() {
+    local -a args=()
+    local re
+    for re in "${LOG_LOUD_RE[@]}"; do args+=(-e "$re"); done
+    sed -E $'s/\x1b\\[[0-9;]*m//g; s/^[^|]*\\| ?//' "$1" | grep -E "${args[@]}"
+}
+
 ph_log_noise() {
     [[ -n "$PROJECT_NAME" ]] || skip "needs --project-name"
     command -v docker > /dev/null || skip "docker not available"
@@ -675,13 +699,13 @@ ph_log_noise() {
         || fail "docker compose -p ${PROJECT_NAME} logs failed: $(head -c 200 "$logs")"
     local tb
     tb="$(grep -c 'Traceback (most recent call last)' "$logs" || true)"
-    # normalise digits/uuids/timestamps, then count the loudest repeated line
-    top="$(sed -E 's/^[^|]*\| *//; s/[0-9a-f]{8}-[0-9a-f-]{27}/<id>/g; s/[0-9]+/N/g' "$logs" \
-        | grep -Ei 'warn|error|repair' | sort | uniq -c | sort -rn | head -1 || true)"
+    # normalise ids, digits and timestamps, then count the loudest repeated line at WARNING or above
+    top="$(log_warning_lines "$logs" | sed -E 's/[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{32}/<id>/g; s/[0-9]+/N/g' \
+        | sort | uniq -c | sort -rn | head -1 || true)"
     ev "log lines=$(wc -l < "$logs") tracebacks=${tb} loudest: ${top:-none}"
-    local cnt="${top%% *}"
-    cnt="${cnt// /}"
-    [[ -z "$cnt" || ! "$cnt" =~ ^[0-9]+$ ]] && cnt=0
+    local cnt
+    read -r cnt _ <<< "$top" # `uniq -c` pads the count with spaces
+    [[ "$cnt" =~ ^[0-9]+$ ]] || cnt=0
     ((cnt <= LOG_REPEAT_MAX)) || fail "a warning/error line repeated ${cnt}x (> ${LOG_REPEAT_MAX}): ${top}"
     ((tb == 0)) || fail "${tb} Python traceback(s) in the stack logs (see ${logs})"
 }
@@ -713,9 +737,20 @@ stack_ids() {
     docker ps -q --filter "label=com.docker.compose.project=${PROJECT_NAME}" | sort | tr '\n' ' '
 }
 
+ready_ok() {
+    api GET /ready
+    [[ "$HTTP_CODE" == 200 ]]
+}
+
 ph_installer_rerun() {
     need_install_dir
     local before after
+    # Every app service loads .env and .install/managed.env (env_file), so Compose recreates it at the next `up`
+    # after either changes (an upgrade's converted detectors, `vlm use`), whoever runs that `up`. Settle the
+    # install first: the re-run is judged by what it changes itself.
+    op_cli start >> "$WORKDIR/installer.log" 2>&1 \
+        || fail "start before the re-run failed: $(tail -c 300 "$WORKDIR/installer.log")"
+    poll "$PHASE_TIMEOUT" ready_ok || fail "the settled install was not ready within ${PHASE_TIMEOUT}s: $(snippet)"
     before="$(stack_ids)"
     op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" "${LAYOUT_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 \
         || fail "re-run failed: $(tail -c 300 "$WORKDIR/installer.log")"

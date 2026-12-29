@@ -25,6 +25,11 @@ PEOPLE_TABLES = (
 )  # fmt: skip
 
 
+# Every face of a project: both indexes begin with the project and read the same rows, and the planner takes
+# either at the same cost. A statement that orders by ``face_key`` names ``ix_faces_project_key`` alone.
+PROJECT_FACES = 'ix_faces_project_key|uq_faces_face_id'
+
+
 def people_handle(people: PeopleSeed, **extra: Any) -> dict[str, Any]:
     return {**asdict(people), 'project': str(people.project), **extra}
 

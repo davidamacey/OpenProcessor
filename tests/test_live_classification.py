@@ -266,3 +266,49 @@ def test_the_backup_command_line_test_runs_in_the_install_tier_and_in_no_live_ti
     other = [t for t in tiers if t.name != 'py-install-cli']
     orphans, _ = matrix.assign_ids(REPO_ROOT, other, marks)
     assert orphans == ['tests/install/test_backup_cli.py::t']
+
+
+def test_the_real_engine_modules_run_in_the_gpu_tier_alone(pytestconfig: pytest.Config) -> None:
+    """The stub engine answers boxes of its own making: the shared service's parity and large-page rows are
+    deselected unless the expression names ``live_engine``, and the one tier that does is py-gpu."""
+    from tests.live import conftest
+
+    conftest.pytest_configure(pytestconfig)
+    assert live_modules() >= classes.NEEDS_REAL_ENGINE
+
+    class Item:
+        def __init__(self, stem: str) -> None:
+            self.path = LIVE_DIR / f'{stem}.py'
+            self.marks: list[str] = ['live']
+
+        def add_marker(self, marker: pytest.MarkDecorator) -> None:
+            self.marks.append(marker.name)
+
+        def get_closest_marker(self, name: str) -> str | None:
+            return name if name in self.marks else None
+
+    matrix = _matrix()
+    tiers = matrix.tier_list.load()
+    for stem in sorted(classes.NEEDS_REAL_ENGINE):
+        item = Item(stem)
+        conftest.pytest_collection_modifyitems(fake_as(list, [item]))
+        marks = {f'tests/live/{stem}.py::t': item.marks}
+        assert matrix.assign_ids(REPO_ROOT, tiers, marks) == ([], {})
+        without = [t for t in tiers if t.name != 'py-gpu']
+        assert matrix.assign_ids(REPO_ROOT, without, marks) == ([f'tests/live/{stem}.py::t'], {})
+
+        for expression, kept in (('live and not live_serial', 0), ('gpu or live_engine', 1)):
+            dropped: list[Item] = []
+            config = SimpleNamespace(
+                getoption=lambda _name, value=expression: value,
+                hook=SimpleNamespace(
+                    pytest_deselected=lambda items, into=dropped: into.extend(items)
+                ),
+            )
+            items = [Item(stem), Item('test_live_ingest')]
+            conftest.pytest_collection_modifyitems(fake_as(list, items))
+            conftest.pytest_deselect_real_engine_tests(
+                fake_as(pytest.Config, config), fake_as(list, items)
+            )
+            assert [i.path.stem for i in items].count(stem) == kept, expression
+            assert len(dropped) == 1 - kept, expression

@@ -264,3 +264,109 @@ def test_the_answers_are_refused_when_they_cannot_be_compared(
     assert 'no answers verdict' in line
     assert why in line
     assert 'same answers' not in line
+
+
+def test_a_legs_that_spread_over_3_per_cent_give_no_verdict() -> None:
+    assert report.verdict([100.0, 104.0], [200.0, 201.0]) == 'no verdict'
+    assert report.verdict([100.0, 102.9], [200.0, 201.0]) == 'faster'
+
+
+def video_leg(tmp_path: Path, name: str, *rows: tuple[str, float, int, int]) -> Path:
+    """A video row file as video_rows.sh writes it: ``(label, value, frames, clips)`` a row over 10 s."""
+    path = tmp_path / f'{name}.jsonl'
+    lines = [
+        {
+            'value': value,
+            'unit': 'video hours per wall hour',
+            'raw': {'clips': clips, 'slots': 4, 'wall_s': 10.0, 'frames_decoded': frames},
+            'label': label,
+        }
+        for label, value, frames, clips in rows
+    ]
+    path.write_text(''.join(json.dumps(line) + '\n' for line in lines))
+    return path
+
+
+def video_lines(out: str) -> dict[tuple[str, str], str]:
+    """``(label, figure)`` to its line."""
+    return {(line.split()[0], line.split()[1]): line for line in out.splitlines() if '|' in line}
+
+
+def test_video_rows_are_judged_per_figure_by_the_spread_of_a(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = [
+        video_leg(tmp_path, f'a{i}', ('v|4|default', v, 1000, 16))
+        for i, v in ((1, 40.0), (2, 40.4))
+    ]
+    variant = [
+        video_leg(tmp_path, f'b{i}', ('v|4|default', v, 1005, 16))
+        for i, v in ((1, 50.0), (2, 50.4))
+    ]
+    out = compare(capsys, base, variant)
+    lines = video_lines(out)
+    assert lines['v|4|default', 'hours/h'].split()[2:5] == ['40.2', '50.2', '1.25']
+    assert lines['v|4|default', 'hours/h'].endswith('faster')
+    # 1000 and 1005 frames in 10 s, with two equal A legs
+    assert lines['v|4|default', 'frames/s'].split()[2:4] == ['100.0', '100.5']
+    assert lines['v|4|default', 'frames/s'].endswith('faster')
+    assert lines['v|4|default', 'streams'].endswith('same')
+    assert 'still latency: not recorded' in out
+
+
+@pytest.mark.parametrize(
+    ('a_values', 'clips_b', 'why'),
+    [
+        ((40.0, 42.0), 16, 'no verdict: the A legs spread over 3 %'),
+        ((40.0, 40.4), 15, 'no verdict: the streams served differ'),
+    ],
+)
+def test_video_rows_that_cannot_be_judged_say_why(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    a_values: tuple[float, float],
+    clips_b: int,
+    why: str,
+) -> None:
+    base = [
+        video_leg(tmp_path, f'a{i}', ('v|4|default', v, 1000, 16)) for i, v in enumerate(a_values)
+    ]
+    variant = [video_leg(tmp_path, f'b{i}', ('v|4|default', 90.0, 2000, clips_b)) for i in (1, 2)]
+    line = video_lines(compare(capsys, base, variant))['v|4|default', 'hours/h']
+    assert line.endswith(why)
+
+
+def test_one_video_run_a_side_shows_the_figures_and_no_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = video_leg(tmp_path, 'a', ('v|4|default', 40.0, 1000, 16))
+    second = video_leg(tmp_path, 'b', ('v|4|default', 80.0, 1000, 16))
+    assert report.main(['compare', str(first), str(second)]) == 0
+    out = capsys.readouterr().out
+    assert video_lines(out)['v|4|default', 'hours/h'].endswith('no verdict')
+    assert 'one run a side: no verdict' in out
+    assert 'faster' not in out
+
+
+def test_a_video_row_missing_from_a_leg_is_named_and_exits_not_zero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # a failed video run writes no row: it must not vanish from the comparison
+    good = ('v|4|default', 40.0, 1000, 16)
+    other = ('w|1|default', 10.0, 100, 1)
+    base = [video_leg(tmp_path, f'a{i}', good, other) for i in (1, 2)]
+    variant = [video_leg(tmp_path, 'b1', good, other), video_leg(tmp_path, 'b2', good)]
+    args = ['compare', '-a', *map(str, base), '-b', *map(str, variant)]
+    assert report.main(args) == 1
+    seen = capsys.readouterr()
+    assert 'video rows missing from a leg: w|1|default (B)' in seen.err
+    assert video_lines(seen.out)['w|1|default', 'hours/h'].endswith('no verdict: a leg has no row')
+    assert video_lines(seen.out)['v|4|default', 'hours/h'].endswith('within spread')
+
+
+def test_photo_rows_are_not_compared_with_video_rows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    video = video_leg(tmp_path, 'v', ('v|4|default', 40.0, 1000, 16))
+    assert report.main(['compare', str(leg(tmp_path, 'p', 1.0)), str(video)]) == 1
+    assert 'photo rows and video rows' in capsys.readouterr().err

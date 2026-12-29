@@ -151,6 +151,11 @@ pub fn settle(
     ))
 }
 
+/// `v` over `size`, clamped to 0 to 1: a coordinate of a normalised box in the answer.
+pub(super) fn unit(v: f64, size: u32) -> f32 {
+    (v / f64::from(size.max(1))).clamp(0.0, 1.0) as f32
+}
+
 /// The detections of `rows` (`box`, score, class), each box mapped to a frame rectangle.
 pub(super) fn detections_of(
     lb: &Letterbox,

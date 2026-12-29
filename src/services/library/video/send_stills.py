@@ -69,7 +69,7 @@ from src.services.curation.ingest_library_settings import project_recipe
 from src.services.curation.ingest_objects import VideoStillOrigin
 from src.services.curation.ingest_rerun import Replaces
 from src.services.curation.item_doc import DetectedItem
-from src.services.curation.reprocess_pose import REPROCESS_SOURCE
+from src.services.curation.reprocess_box_models import REPROCESS_SOURCE
 from src.services.curation.uploaded_ingest import ingest_uploaded
 from src.services.erasure.runner import erase_copies_of, withdraw_photos
 from src.services.projects.combine import runs, source_hold
@@ -95,9 +95,10 @@ STAGE: Final = 'video_stills'
 """The progress stage of the still phase."""
 INGEST_CLIENT: Final = 'ingest'
 """The job's ingest client (``src/tasks/library_send.py`` registers it): the service the worker ingests with."""
-STILL_PHOTO_STAGES: Final = StageOverride(detect=False, pose=False, open_vocab=False)
+STILL_PHOTO_STAGES: Final = StageOverride(detect=False, pose=False, obb=False, open_vocab=False)
 """What the ingest of a still's photo skips: its boxes are its items, the target's detector would add a second one
-per object, and the pose and prompt passes would run again on a picture whose people are already boxes."""
+per object, and the pose, rotated-box and prompt passes would run again on a picture whose objects are already
+boxes."""
 POSE_DET_SOURCE: Final = 1
 """``DetectedItem.det_source`` of a pose item: a second source beside the objects' (it names its own box detector)."""
 

@@ -211,12 +211,15 @@ async def test_a_quiet_stream_checks_at_each_heartbeat_and_ends_when_the_credent
     sub = _subscription([])
     stream = event_stream(sub, None, guard=guard)
     task = asyncio.ensure_future(stream.__anext__())
-    await asyncio.sleep(0.3)
+    for _ in range(1000):  # ends at the second check; bounded at ten seconds
+        if state['asked'] >= 2:
+            break
+        await asyncio.sleep(0.01)
     assert not task.done()  # still standing: the stream waits on, it does not end
     assert state['asked'] >= 2
     state['stands'] = False
     with pytest.raises(StopAsyncIteration):
-        await asyncio.wait_for(task, 2)
+        await asyncio.wait_for(task, 10)
 
 
 class Record(SimpleNamespace):

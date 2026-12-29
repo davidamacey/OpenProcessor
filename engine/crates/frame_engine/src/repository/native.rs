@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, SystemTime};
 
 use gpu_runtime::{DeviceBackend, LoadError, ModelId, ModelRegistry, RegistryError, WeightError};
@@ -51,6 +51,14 @@ pub enum FamilyError {
     Registry(RegistryError),
 }
 
+/// What holds card memory beside the repository's models and can give it back, asked when the ledger
+/// refuses a load.
+pub trait GiveBack: Send + Sync {
+    /// Asks for the memory and says whether some came back. Blocks, for a bounded time: it is called on
+    /// a blocking thread.
+    fn give_back(&self) -> bool;
+}
+
 /// The families of the native runtime: given a request, build the family's model and load it into
 /// `registry` (`registry.load(&ModelId::new(request.name), builder, request.batcher)`).
 pub trait Families<D: DeviceBackend>: Send + Sync + 'static {
@@ -79,6 +87,7 @@ struct Inner<D: DeviceBackend> {
     /// The tensor table of each loaded model, from the config it was loaded with, so a tensor call
     /// reads no file and a rewritten `config.pbtxt` changes nothing until the model is loaded again.
     tables: RwLock<BTreeMap<String, Arc<TensorModel>>>,
+    beside: OnceLock<Arc<dyn GiveBack>>,
 }
 
 impl<D: DeviceBackend> NativeRepository<D> {
@@ -98,7 +107,15 @@ impl<D: DeviceBackend> NativeRepository<D> {
             metrics,
             unload_grace,
             tables: RwLock::new(BTreeMap::new()),
+            beside: OnceLock::new(),
         }))
+    }
+
+    /// From now on a load the ledger refuses asks `holder` for its memory, once, and where some came
+    /// back is tried once more. The first holder stays.
+    pub fn beside(&self, holder: Arc<dyn GiveBack>) {
+        // one card has one holder: a second is not expected and not taken
+        let _ = self.0.beside.set(holder);
     }
 }
 
@@ -213,13 +230,23 @@ impl<D: DeviceBackend> Inner<D> {
                 "{name} is loaded; unload it first, then load it again"
             )));
         }
-        let request = LoadRequest {
-            name,
-            version_dir: &version_dir,
-            config: &parsed,
-            batcher,
+        let load = || {
+            let request = LoadRequest {
+                name,
+                version_dir: &version_dir,
+                config: &parsed,
+                batcher: batcher.clone(),
+            };
+            self.families.load(&self.registry, request)
         };
-        match self.families.load(&self.registry, request) {
+        let mut loaded = load();
+        // no lock is held here: whatever the holder waits for, every served call goes on
+        if matches!(&loaded, Err(FamilyError::Registry(RegistryError::Load { source, .. })) if over_budget(source))
+            && self.beside.get().is_some_and(|holder| holder.give_back())
+        {
+            loaded = load();
+        }
+        match loaded {
             Ok(()) => {
                 // a model just loaded is not an idle one
                 self.metrics.used(name, SystemTime::now());

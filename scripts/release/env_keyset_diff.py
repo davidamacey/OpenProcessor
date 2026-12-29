@@ -10,8 +10,11 @@ Two jobs:
   section must equal this output (``tests/installer/test_env_upgrade_universe.py``).
 * ``--upgraded DIR --fresh DIR --allow FILE`` compares the setting **names** of two installs: ``.env`` and
   ``.install/managed.env`` of each, as one set per install (where a name sits is the installer's business).
-  A value is never printed or kept. Each difference must be explained by a row ``NAME<TAB>SIDE<TAB>REASON`` of
-  the allow file, where ``SIDE`` (``upgraded`` or ``fresh``) is the install that has the name.
+  A value is never printed or kept. A name the installer writes for one install's footprint and layout (as
+  ``.install/state.json`` records them) and not for the other's is expected of that install: the names come from
+  the installer's own ``scripts/lib/footprint.sh`` and ``host_sizing.sh``. Every other difference must be explained
+  by a row ``NAME<TAB>SIDE<TAB>REASON`` of the allow file, where ``SIDE`` (``upgraded`` or ``fresh``) is the
+  install that has the name.
 
 Exit codes: 0 ok, 1 a difference no row explains, 2 misuse or a file that cannot be read.
 Standard library only.
@@ -21,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import re
 import subprocess
 import sys
@@ -30,6 +34,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 V070_KEYS = REPO_ROOT / 'tests' / 'installer' / 'fixtures' / 'v070_env_keys.txt'
 RETIRED_SH = REPO_ROOT / 'scripts' / 'lib' / 'retired_env.sh'
+HOST_SIZING_SH = REPO_ROOT / 'scripts' / 'lib' / 'host_sizing.sh'
+_ROOMY_CARD_MIB = 999_999
+"""Free memory of a card no footprint writes a shorter start list on (only the names are read)."""
 _LISTS = (
     'RETIRED_RENAMED_ENV',
     'RETIRED_STRIPPED_ENV',
@@ -170,6 +177,36 @@ def install_keys(root: Path) -> set[str]:
     return keys
 
 
+def shape_names(root: Path) -> set[str] | None:
+    """The names the installer writes for the footprint and layout the install records; ``None`` when it records
+    none. Read by running the installer's own tables, so a name added there needs nothing here."""
+    state = root / '.install' / 'state.json'
+    if not state.is_file():
+        return None
+    try:
+        recorded = json.loads(state.read_text(encoding='utf-8'))
+        footprint, layout = recorded.get('footprint'), recorded.get('layout')
+    except (OSError, ValueError, AttributeError) as exc:
+        raise InputError(f'cannot read {state}: {exc}') from exc
+    if not footprint or not layout:
+        return None
+    # `standard` takes its PostgreSQL memory from the host (host_sizing.sh), the smaller footprints from the table
+    body = (
+        'source "$1" && footprint_env_lines "$2" "$3" "$4" || exit 1; '
+        'if [[ "$2" == standard ]]; then postgres_memory_for_host; fi'
+    )
+    done = subprocess.run(  # nosec B603 B607  fixed argv: sources the repo's own host_sizing.sh
+        ['bash', '-c', body, 'x', str(HOST_SIZING_SH), footprint, str(_ROOMY_CARD_MIB), layout],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    if done.returncode != 0:
+        raise InputError(f'{state}: no settings for footprint {footprint!r} on layout {layout!r}')
+    return {m.group(1) for line in done.stdout.splitlines() if (m := _KEY_RE.match(line))}
+
+
 def allowed(path: Path) -> set[tuple[str, str]]:
     """The ``(name, side)`` rows of the allow file; a row needs a reason."""
     try:
@@ -188,9 +225,13 @@ def allowed(path: Path) -> set[tuple[str, str]]:
 
 
 def differences(upgraded: Path, fresh: Path, allow: Path) -> list[tuple[str, str]]:
-    """The ``(name, side that has it)`` pairs no allow row explains, sorted."""
+    """The ``(name, side that has it)`` pairs neither the installs' shapes nor an allow row explains, sorted."""
     old, new = install_keys(upgraded), install_keys(fresh)
     found = {(n, 'upgraded') for n in old - new} | {(n, 'fresh') for n in new - old}
+    shapes = shape_names(upgraded), shape_names(fresh)
+    if shapes[0] is not None and shapes[1] is not None:
+        found -= {(n, 'upgraded') for n in shapes[0] - shapes[1]}
+        found -= {(n, 'fresh') for n in shapes[1] - shapes[0]}
     return sorted(found - allowed(allow))
 
 

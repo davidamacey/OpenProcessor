@@ -97,19 +97,21 @@ model_setup_engines_enabled() {
 
 # model_setup_groups_for_tiers "core curation ..." -> ordered group names
 # (the faces group is left out when OP_FACES_ENABLED is false). The library's image encoder is the
-# core encoder (OP_CORE_ENCODER, the one that serves): the pe group runs when the curation tier is
+# core encoder (OP_CORE_ENCODER, the one that serves). The engine tier (the image engine alone) takes the core
+# groups but the two plate models, which only the product turns on. The pe group runs when the curation tier is
 # on (workspaces are PE) or the core tier has encoder pe, the mobileclip group when the core tier
 # has encoder mobileclip (Apple's research licence, ATTRIBUTION.md). MODEL_SETUP_BOTH_ENCODERS=1
 # (the installer's --encoder both, recorded in .install/state.json) builds both sets whichever serves.
 model_setup_groups_for_tiers() {
     local tiers=" $1 " g faces_rc=0 encoder pe=0 mobileclip=0 core=0 curation=0 video=0
-    local engines_rc=0
+    local engines_rc=0 engine=0
     model_setup_faces_enabled || faces_rc=$?
     ((faces_rc == 2)) && return 2
     model_setup_engines_enabled || engines_rc=$?
     ((engines_rc == 2)) && return 2
     encoder="$(model_setup_core_encoder)" || return 2
     [[ "$tiers" == *" core "* ]] && core=1
+    [[ "$tiers" == *" engine "* ]] && core=1 engine=1
     [[ "$tiers" == *" curation "* ]] && curation=1
     [[ "$tiers" == *" video "* ]] && video=1
     [[ "$encoder" == pe || "${MODEL_SETUP_BOTH_ENCODERS:-0}" == 1 ]] && pe=1
@@ -121,6 +123,7 @@ model_setup_groups_for_tiers() {
             pe) ((curation || (core && pe))) && echo "$g" ;;
             mobileclip) ((core && mobileclip)) && echo "$g" ;;
             video) ((core && video)) && echo "$g" ;;
+            plate_detector | plate_reader) ((core && ! engine)) && echo "$g" ;;
             *) ((core)) && echo "$g" ;;
         esac
     done

@@ -39,6 +39,9 @@ pub enum DecodeError {
     /// A logit is not finite.
     #[error("a logit is not finite")]
     NotFinite,
+    /// A value given as a probability is outside `0..=1`.
+    #[error("a value is not a probability: the graph's answer is not a softmax's")]
+    NotProbabilities,
 }
 
 /// The best class of each slot of `logits` (`[slots][classes]`) and its probability.
@@ -48,18 +51,50 @@ pub enum DecodeError {
 /// [`DecodeError::Shape`] for logits that are not whole slots; [`DecodeError::NotFinite`] for a NaN
 /// or infinite logit.
 pub fn read(logits: &[f32], classes: usize) -> Result<Read, DecodeError> {
-    if classes == 0 || logits.is_empty() || !logits.len().is_multiple_of(classes) {
+    best_of_slots(logits, classes, |slot, top| {
+        1.0 / slot.iter().map(|v| (v - top).exp()).sum::<f32>()
+    })
+}
+
+/// How far above 1 a half precision softmax may round.
+const PROBABILITY_SLACK: f32 = 0.01;
+
+/// The best class of each slot of `probabilities` (`[slots][classes]`), of a graph that ends in the
+/// softmax itself (the TensorRT engine of the reader), and its probability. A second softmax would
+/// leave every score near `e / (e + classes - 1)`, below any floor.
+///
+/// # Errors
+///
+/// As [`read`]; [`DecodeError::NotProbabilities`] for a value outside `0..=1`: logits.
+pub fn read_probabilities(probabilities: &[f32], classes: usize) -> Result<Read, DecodeError> {
+    let range = 0.0..=1.0 + PROBABILITY_SLACK;
+    if probabilities
+        .iter()
+        .any(|v| v.is_finite() && !range.contains(v))
+    {
+        return Err(DecodeError::NotProbabilities);
+    }
+    best_of_slots(probabilities, classes, |_, top| top.min(1.0))
+}
+
+/// The first maximum of each slot of `values`, scored by `score` of the slot and its maximum.
+fn best_of_slots(
+    values: &[f32],
+    classes: usize,
+    score: impl Fn(&[f32], f32) -> f32,
+) -> Result<Read, DecodeError> {
+    if classes == 0 || values.is_empty() || !values.len().is_multiple_of(classes) {
         return Err(DecodeError::Shape {
-            len: logits.len(),
+            len: values.len(),
             classes,
         });
     }
-    if logits.iter().any(|v| !v.is_finite()) {
+    if values.iter().any(|v| !v.is_finite()) {
         return Err(DecodeError::NotFinite);
     }
-    let mut indices = Vec::with_capacity(logits.len() / classes);
+    let mut indices = Vec::with_capacity(values.len() / classes);
     let mut scores = Vec::with_capacity(indices.capacity());
-    for slot in logits.chunks(classes) {
+    for slot in values.chunks(classes) {
         // The first maximum: a later equal value does not replace it.
         let (best, top) = slot
             .iter()
@@ -70,9 +105,8 @@ pub fn read(logits: &[f32], classes: usize) -> Result<Read, DecodeError> {
                     if *v > bv { (i, *v) } else { (bi, bv) }
                 },
             );
-        let total: f32 = slot.iter().map(|v| (v - top).exp()).sum();
         indices.push(i32::try_from(best).unwrap_or(i32::MAX));
-        scores.push(1.0 / total);
+        scores.push(score(slot, top));
     }
     Ok(Read { indices, scores })
 }
@@ -98,5 +132,35 @@ impl Read {
             }
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DecodeError, read, read_probabilities};
+
+    #[test]
+    fn a_softmaxs_answer_keeps_its_own_probabilities_and_first_maximum() {
+        let got = read_probabilities(&[0.01, 0.97, 0.02, 0.4, 0.4, 0.2], 3).expect("a read");
+        assert_eq!(got.indices, [1, 0]);
+        assert_eq!(got.scores, [0.97, 0.4]);
+        // half precision may round a certain class just above 1
+        let sure = read_probabilities(&[1.0005, 0.0], 2).expect("a read");
+        assert_eq!(sure.scores, [1.0]);
+    }
+
+    #[test]
+    fn logits_are_refused_as_probabilities_and_both_readers_refuse_the_same_shapes() {
+        assert_eq!(
+            read_probabilities(&[9.0, -3.0], 2),
+            Err(DecodeError::NotProbabilities)
+        );
+        for reader in [read, read_probabilities] {
+            assert_eq!(
+                reader(&[0.5; 5], 2),
+                Err(DecodeError::Shape { len: 5, classes: 2 })
+            );
+            assert_eq!(reader(&[f32::NAN, 0.5], 2), Err(DecodeError::NotFinite));
+        }
     }
 }

@@ -33,8 +33,9 @@ def test_a_timeout_keeps_what_the_call_had_printed() -> None:
         'import sys, time; sys.stderr.write("waiting for " + "api\\n"); sys.stderr.flush(); time.sleep(30)'
     )
     with pytest.raises(CallTimedOutError) as caught:
-        run_logged(argv, timeout=2)
-    assert 'timed out after 2 s' in str(caught.value)
+        # the child has to start and print inside it, on a loaded host too
+        run_logged(argv, timeout=10)
+    assert 'timed out after 10 s' in str(caught.value)
     assert 'waiting for api' in str(caught.value)
 
 

@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use bytes::{BufMut, Bytes, BytesMut};
 use frame_engine::admission::RequestClock;
-use frame_engine::front::{Front, FrontConfig, ServeConfig, serve};
+use frame_engine::front::door::Door;
+use frame_engine::front::door::metrics::DoorMetrics;
+use frame_engine::front::{Front, FrontConfig, Keepalive, Ports, ServeConfig, serve};
 use frame_engine::metrics::Metrics;
 use frame_engine::pipeline::{ImageInput, Photo, Pipeline, RequestState, Tensor};
 use frame_engine::proto::{ModelInferRequest, model_infer_request::InferInputTensor};
@@ -55,11 +57,20 @@ async fn infer_status(mode_file: &Path) -> (String, String) {
     let serve_config = ServeConfig {
         max_message_mib: 64,
         drain: Duration::from_secs(2),
+        keepalive: Keepalive::default(),
     };
+    let door = Door::open(None, &DoorMetrics::default()).expect("no file to read");
     let server = tokio::spawn(async move {
-        serve(listener, front, handle, serve_config, async {
-            let _ = stopped.await;
-        })
+        serve(
+            Ports::inner(listener),
+            &door,
+            front,
+            handle,
+            serve_config,
+            async {
+                let _ = stopped.await;
+            },
+        )
         .await
         .expect("served");
     });

@@ -252,7 +252,7 @@ fn slots_decode_to_the_kept_characters_their_mean_and_their_lowest() {
 fn a_line_of_pad_slots_is_no_reading_and_no_line() {
     let answer = slot_answer(&[(PAD, 0.9); 10]);
     assert_eq!(slots::decode(&answer, &reader()), Ok(None));
-    let settled = slots::settle_line(&answer, &reader(), 200, 100).expect("settled");
+    let settled = slots::settle_line(&answer, &reader(), [0, 0, 200, 100]).expect("settled");
     assert_eq!(settled, Settled::default());
 }
 
@@ -272,7 +272,7 @@ fn a_reader_answer_that_does_not_fit_its_alphabet_or_shape_is_refused() {
 
 #[test]
 fn the_reader_input_is_the_whole_frame_stretched_into_rgb_planes() {
-    let (input, r) = slots::read_canvas(&reader(), 1000, 750).expect("canvas");
+    let (input, r) = slots::read_canvas(&reader(), [0, 0, 1000, 750]).expect("canvas");
     assert_eq!((input.name, input.shape), ("x", [1, 3, 64, 128]));
     assert_eq!(r.roi, [0, 0, 1000, 750]);
     assert_eq!((r.size, r.window), ([128, 64], [0, 0, 128, 64]));
@@ -288,7 +288,7 @@ fn the_reader_input_is_the_whole_frame_stretched_into_rgb_planes() {
 #[test]
 fn a_line_reading_is_answered_as_one_row_in_the_text_tensors() {
     let answer = slot_answer(&[(10, 0.99), (11, 0.5), (PAD, 0.1)]);
-    let settled = slots::settle_line(&answer, &reader(), 200, 100).expect("settled");
+    let settled = slots::settle_line(&answer, &reader(), [0, 0, 200, 100]).expect("settled");
     assert_eq!(settled.boxes.len(), 1);
     assert_eq!(
         settled.boxes[0].quad,

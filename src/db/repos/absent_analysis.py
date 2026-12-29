@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 #: What a photo needs before the analysis can run on it, per ledger kind: ``{a}`` is the photo table's alias.
 BASIS: Final[dict[str, str]] = {
     'classifier': 'TRUE',
+    'obb': 'TRUE',
     'face_expressions': (
         'EXISTS (SELECT 1 FROM analysis_ledger b WHERE b.photo_key = {a}.photo_key '
         "AND b.kind = 'face_detector' AND b.state = 'done')"

@@ -183,6 +183,7 @@ FIXERS = (
     'ruff-check',
     'ruff-format',
     'clang-format',
+    'buf-format',
     'taplo-format',
     'shfmt',
 )

@@ -45,14 +45,14 @@ _models_first() {
 }
 
 _models_load() {
-    local model="$1"
+    local model="$1" who="${2:-models_work}"
     api POST "/models/${model}/load"
-    [[ "$HTTP_CODE" == 200 ]] || fail "models_work: ${model}: load answered HTTP ${HTTP_CODE}: $(snippet)"
+    [[ "$HTTP_CODE" == 200 ]] || fail "${who}: ${model}: load answered HTTP ${HTTP_CODE}: $(snippet)"
     _model_ready() {
         api GET "/models/${model}/status"
         [[ "$HTTP_CODE" == 200 && "$(jqb '.frame_engine_status')" == READY ]]
     }
-    poll "$PHASE_TIMEOUT" _model_ready || fail "models_work: ${model}: not READY within ${PHASE_TIMEOUT}s: $(snippet)"
+    poll "$PHASE_TIMEOUT" _model_ready || fail "${who}: ${model}: not READY within ${PHASE_TIMEOUT}s: $(snippet)"
 }
 
 _models_evictions() {

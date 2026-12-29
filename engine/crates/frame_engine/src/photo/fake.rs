@@ -3,7 +3,7 @@
 //! region's bounded waits are the real ones), frames that count themselves, model calls that
 //! answer from a script and log what they were sent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -12,8 +12,10 @@ use std::time::Duration;
 use bytes::Bytes;
 use gpu_frame::input_arena::free_list::Slab;
 use gpu_frame::{
-    CallError, CancelToken, JobError, JobHandle, OutputTensor, Refused, SliceError, WorkerPool,
+    CallError, CallTurn, CancelToken, JobError, JobHandle, OutputTensor, Refused, SliceError,
+    WorkerPool,
 };
+use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
 use super::device::{
@@ -31,7 +33,11 @@ use crate::branches::faces::scrfd::{CELL_FLOATS, FPN_STRIDES, OUTPUT_NAMES};
 use crate::branches::faces::warp::FaceWarps;
 use crate::branches::signals::{self, Signals};
 use crate::fault::GpuFault;
-use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER, SIGNALS};
+use crate::kernels::{orient_host, oriented_dims};
+use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER, SIGNALS, SQUARE};
+use crate::pipeline::RequestState;
+
+mod pixels;
 
 /// What the fake does, set by each test.
 #[derive(Default)]
@@ -44,6 +50,9 @@ pub struct Script {
     /// A classifier's rows by model, in the order its crops are sent: a call of `n` crops is
     /// answered with the next `n` as `output0`, `[n, classes]`.
     pub class_rows: HashMap<String, Vec<Vec<f32>>>,
+    /// What a line reader reads, in the order its calls are sent: a character class per slot. Past the
+    /// list it reads what a recogniser of one line does.
+    pub readings: VecDeque<Vec<i32>>,
     /// Calls to these models fail so.
     pub fail: HashMap<String, CallError>,
     /// The decode refuses with this status, or fails with this fault.
@@ -59,8 +68,19 @@ pub struct Script {
     pub panic_in_decode: bool,
     /// Model calls answer after this long.
     pub call_hold: Option<Duration>,
-    /// The decode job blocks until this is set.
+    /// Model calls answer only once this holds `true`.
+    pub call_gate: Option<watch::Receiver<bool>>,
+    /// The decode job blocks until this is set, and fails after [`DECODE_GATE_LIMIT`].
     pub decode_gate: Option<Arc<AtomicBool>>,
+    /// The stored pixels (rows of RGB) a decode of the GPU route gives, before the orientation. The host
+    /// route decodes its file.
+    pub stored: Option<Vec<u8>>,
+    /// A read-back fails with this fault.
+    pub read_fault: Option<GpuFault>,
+    /// A read-back says when it runs, then blocks until it is let go.
+    pub read_gate: Option<Arc<ReadGate>>,
+    /// The caller of this request leaves as a read-back is asked for.
+    pub leaves_at_read: Option<Arc<RequestState>>,
     /// Face detector anchors that fire in the first input of every detector call: stride-8
     /// anchor, score, distances (in strides) and landmark offsets (in strides).
     pub face_fires: Vec<(usize, f32, [f32; 4], [f32; 10])>,
@@ -70,6 +90,15 @@ pub struct Script {
     pub text_bars: Vec<(usize, usize, usize, usize, f32)>,
     /// The landmarker's presence for each face it is sent, in call order; 0.9 past the list.
     pub presence: Vec<f32>,
+}
+
+/// Holds a read-back on its pool thread.
+#[derive(Default)]
+pub struct ReadGate {
+    /// Told once when the job runs.
+    pub begun: Notify,
+    /// The job goes on when this is set, and fails after [`DECODE_GATE_LIMIT`].
+    pub open: AtomicBool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -91,6 +120,8 @@ pub enum Event {
     ColourTable(usize),
     /// Host bytes written into a slice (their count).
     Upload(usize),
+    /// Bytes of a slice read back to the host.
+    ReadBack(usize),
     Gather,
     Call {
         model: String,
@@ -123,6 +154,22 @@ impl gpu_frame::DeviceRange for HostTable {
 
     fn byte_len(&self) -> usize {
         self.0
+    }
+}
+
+/// The longest a test keeps its decodes blocked.
+const DECODE_GATE_LIMIT: Duration = Duration::from_secs(20);
+
+/// Blocks a lane until the test opens `gate`. Bounded: the pool joins its lanes when it is dropped, so
+/// a test that failed with its gate closed would hang there and never say why.
+fn wait_open(gate: &AtomicBool) {
+    let since = std::time::Instant::now();
+    while !gate.load(Ordering::SeqCst) {
+        assert!(
+            since.elapsed() < DECODE_GATE_LIMIT,
+            "the test left its decode gate closed for {DECODE_GATE_LIMIT:?}"
+        );
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -166,14 +213,18 @@ pub struct Fake {
     pub pictures: Mutex<Vec<((u32, u32), bool)>>,
     /// The output names each model call asked for, in order.
     pub requested: Mutex<Vec<(String, Vec<&'static str>)>>,
+    /// How each model call asked to be queued, in order.
+    pub turns: Mutex<Vec<(String, CallTurn)>>,
     /// The face warps of every launch, in order.
     pub face_warps: Mutex<Vec<FaceWarps>>,
     /// The bytes of every upload, in order.
     pub uploads: Mutex<Vec<Vec<u8>>>,
+    /// Read-backs that ran: one cancelled before its thread took it does not.
+    pub reads: Arc<AtomicUsize>,
     /// The landmarker faces answered so far (the index into `Script::presence`).
     meshed: AtomicUsize,
-    /// What each slot of the region holds after an upload, by its offset.
-    uploaded: Mutex<HashMap<usize, Vec<u8>>>,
+    /// What each slot of the region holds after an upload or the write of a square, by its offset.
+    uploaded: Arc<Mutex<HashMap<usize, Vec<u8>>>>,
     pub frames: Arc<AtomicUsize>,
     pub lost: AtomicBool,
     pub wakes: AtomicUsize,
@@ -195,10 +246,12 @@ impl Fake {
             cuts: Mutex::new(Vec::new()),
             pictures: Mutex::new(Vec::new()),
             requested: Mutex::new(Vec::new()),
+            turns: Mutex::new(Vec::new()),
             face_warps: Mutex::new(Vec::new()),
             uploads: Mutex::new(Vec::new()),
+            reads: Arc::default(),
             meshed: AtomicUsize::new(0),
-            uploaded: Mutex::new(HashMap::new()),
+            uploaded: Arc::default(),
             frames: Arc::new(AtomicUsize::new(0)),
             lost: AtomicBool::new(false),
             wakes: AtomicUsize::new(0),
@@ -302,8 +355,12 @@ pub fn text_map(h: usize, w: usize, bars: &[(usize, usize, usize, usize, f32)]) 
 
 /// The recogniser's answer for `n` lines: line `k` reads the dictionary's class `k % 5 + 1`.
 fn rec_answer(n: usize) -> Vec<OutputTensor> {
-    let steps = 3;
-    let indices: Vec<i32> = (0..n).flat_map(|k| [(k % 5 + 1) as i32, 0, 0]).collect();
+    slots_answer(n, (0..n).flat_map(|k| [(k % 5 + 1) as i32, 0, 0]).collect())
+}
+
+/// `n` lines of these classes, each slot with the probability 0.875.
+fn slots_answer(n: usize, indices: Vec<i32>) -> Vec<OutputTensor> {
+    let steps = indices.len() / n.max(1);
     let scores = vec![0.875f32; n * steps];
     vec![
         OutputTensor {
@@ -447,7 +504,8 @@ impl Device for Fake {
         cancel: &CancelToken,
     ) -> JobResult<Decoded<Frame, Slice>> {
         let script = self.script.lock().expect("script");
-        let (refuse, fault, panic, gate) = (
+        let (stored, refuse, fault, panic, gate) = (
+            script.stored.clone(),
             script.refuse,
             script.decode_fault.clone(),
             script.panic_in_decode,
@@ -462,11 +520,10 @@ impl Device for Fake {
             fills: job.writes.iter().map(|w| w.fill).collect(),
         });
         let alive = Arc::clone(&self.frames);
+        let region = Arc::clone(&self.uploaded);
         self.submit(cancel, move || {
             if let Some(gate) = gate {
-                while !gate.load(Ordering::SeqCst) {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
+                wait_open(&gate);
             }
             assert!(!panic, "a decode blew up");
             if let Some(f) = fault {
@@ -480,12 +537,27 @@ impl Device for Fake {
             // the host route's decode is CPU work: run it, as the lane does, and give the host
             // bytes back once the frame is made
             let host_hold = job.host_hold;
-            if let Origin::Host { scale } = job.origin
-                && let Err(status) = crate::host::decode_checked(&job.image, job.size, scale)
-            {
-                return Ok(Decoded::Refused { status, stages });
-            }
+            let frame = match job.origin {
+                Origin::Host { scale } => {
+                    match crate::host::decode_checked(&job.image, job.size, scale) {
+                        Ok(frame) => Some(frame.rgb),
+                        Err(status) => return Ok(Decoded::Refused { status, stages }),
+                    }
+                }
+                Origin::Gpu { orientation } => stored.map(|rgb| {
+                    let (w, h) = oriented_dims(job.size.0, job.size.1, orientation);
+                    orient_host(&rgb, w, h, orientation).0
+                }),
+            };
             drop(host_hold);
+            // the scripted models read no pixels: the square alone is written as the card would
+            if let Some(rgb) = &frame {
+                for write in job.writes.iter().filter(|w| w.stage == SQUARE) {
+                    let planes = pixels::written(rgb, job.size, write.input.len, &write.resamples);
+                    let mut region = region.lock().expect("region");
+                    region.insert(write.input.off, planes);
+                }
+            }
             // where the lane has waited for its stream
             let mut hold = job.hold;
             if let Some(bytes) = job.keep {
@@ -685,6 +757,45 @@ impl Device for Fake {
         })
     }
 
+    fn read_back(
+        &self,
+        slice: Slice,
+        bytes: usize,
+        cancel: &CancelToken,
+    ) -> JobResult<(Vec<u8>, Slice)> {
+        self.note(Event::ReadBack(bytes));
+        let (fault, gate, leaves) = {
+            let script = self.script.lock().expect("script");
+            (
+                script.read_fault.clone(),
+                script.read_gate.clone(),
+                script.leaves_at_read.clone(),
+            )
+        };
+        if let Some(caller) = leaves {
+            caller.cancel();
+        }
+        let region = Arc::clone(&self.uploaded);
+        let reads = Arc::clone(&self.reads);
+        self.submit(cancel, move || {
+            reads.fetch_add(1, Ordering::SeqCst);
+            if let Some(gate) = gate {
+                gate.begun.notify_one();
+                wait_open(&gate.open);
+            }
+            if let Some(fault) = fault {
+                return Err(fault);
+            }
+            if bytes > slice.len {
+                return Err(GpuFault::Failed("bytes past the slice".into()));
+            }
+            let written = region.lock().expect("region").remove(&slice.off);
+            let mut read = written.unwrap_or_else(|| vec![0; bytes]);
+            read.truncate(bytes);
+            Ok((read, slice))
+        })
+    }
+
     fn infer(
         self: Arc<Self>,
         call: ModelCall<Slice>,
@@ -693,6 +804,11 @@ impl Device for Fake {
             .lock()
             .expect("requested")
             .push((call.model.clone(), call.outputs.clone()));
+        // what the card's call would carry, not only what the photo handed over
+        self.turns
+            .lock()
+            .expect("turns")
+            .push((call.model.clone(), call.as_infer(&[]).turn));
         let shape = match &call.input {
             CallInput::Pixels(s) => s.shape,
             CallInput::Values(v) => [v.shape[0], v.shape[1], 1, 1],
@@ -705,12 +821,18 @@ impl Device for Fake {
         });
         // taken when the call is sent, so the rows follow the order of the sends
         let classes = self.class_answer(&call.model, shape[0]);
+        let reading = if call.outputs == ["indices", "scores"] {
+            self.script.lock().expect("script").readings.pop_front()
+        } else {
+            None
+        };
         async move {
-            let (fail, hold, rows, fires, bars, own, floor) = {
+            let (fail, hold, gate, rows, fires, bars, own, floor) = {
                 let script = self.script.lock().expect("script");
                 (
                     script.fail.get(&call.model).cloned(),
                     script.call_hold,
+                    script.call_gate.clone(),
                     script.detections.clone(),
                     script.face_fires.clone(),
                     script.text_bars.clone(),
@@ -720,6 +842,11 @@ impl Device for Fake {
             };
             if let Some(hold) = hold {
                 tokio::time::sleep(hold).await;
+            }
+            if let Some(mut gate) = gate {
+                gate.wait_for(|open| *open)
+                    .await
+                    .expect("the test opens it");
             }
             if let Some(e) = fail {
                 return (Err(e), call.slice);
@@ -754,7 +881,8 @@ impl Device for Fake {
                 return (Ok(vec![text_map(ih, iw, &bars)]), call.slice);
             }
             if call.outputs == ["indices", "scores"] {
-                return (Ok(rec_answer(n)), call.slice);
+                let read = reading.map_or_else(|| rec_answer(n), |r| slots_answer(1, r));
+                return (Ok(read), call.slice);
             }
             if call.outputs == ["output"] {
                 let values: Vec<f32> = (0..n * self.dim).map(|v| (v + 1) as f32).collect();

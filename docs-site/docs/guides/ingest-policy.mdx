@@ -37,13 +37,20 @@ curl -s -H "$AUTH" -X PUT $B -H 'content-type: application/json' \
   `estimated_vector_mb` (raw 1,024-float vectors only, no index overhead). It returns zeros on
   an empty project, so preview after a trial run.
 - `PUT` replaces the whole policy and needs the `expected_revision` you read (409
-  `revision_conflict` when stale). Class names matching no detector label or registry class
-  are saved and listed in `unknown_names`.
+  `revision_conflict` when stale). Class names matching no registry class and no label of the
+  detector, or of a pose or rotated-box model whose stage the project runs, are saved and listed
+  in `unknown_names`.
 
 ## Fields
 
 **`detect`** filters detector output; a filtered detection is not stored. Empty by default
 (keep everything); criteria combine with AND.
+
+It applies to every box a model finds at ingest: the detectors', the people of the pose model (stage `pose`) and the
+rotated boxes of a rotated-box model (stage `obb`). `class_resolution` applies to them in the same way, so under
+`by_name` a rotated-box model's label that no class of the project has becomes a new class. Exclude the labels you do
+not want. `max_per_image` counts all of a photo's boxes together at ingest; a [reprocess](./reprocess.mdx) of one
+model counts that model's boxes. Of two boxes a model gives the very same place, the better score is stored.
 
 | Field | Meaning |
 |---|---|

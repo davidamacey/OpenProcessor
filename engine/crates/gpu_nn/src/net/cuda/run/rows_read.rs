@@ -24,7 +24,7 @@
 use cudakit::cudarc::driver::{CudaSlice, CudaView};
 
 use super::readback::KeptLayout;
-use super::{Bound, CudaRunError, Readback, Runner};
+use super::{Bound, CudaRunError, Readback, Runner, wait_for_card};
 use crate::kernels::norm::RowsShape;
 
 /// What a compact read gathers: the key columns, the floor, the cap and the width of a row.
@@ -199,8 +199,7 @@ impl Bound {
         flags: Option<&CudaSlice<u32>>,
     ) -> Result<CompactRead, CudaRunError> {
         let layout = self.queue_compact(runner, readback, rows, flags)?;
-        readback.sink().stream_wait();
-        runner.stream.synchronize()?;
+        wait_for_card(readback.sink().as_ref(), runner.stream().as_ref())?;
         let kept = self.take_compact(readback, rows, &layout)?;
         self.fill_crowded(runner, readback, kept)
     }

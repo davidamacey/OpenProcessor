@@ -1,7 +1,7 @@
 // Adapted from transcribe-app `engine/crates/ot-engine-core/src/queue.rs`, branch release/v0.8.0 at
 // 748d2d78e (AGPL-3.0-or-later, same owner).
-// Changes: three classes; the cost and the served window are gone, and the backfill minimum share
-// became a count of consecutive higher-class pops (`turn_after`) that applies to both lower classes;
+// Changes: the class names; the cost and the served window are gone, and the backfill minimum share
+// became a count of consecutive higher-class pops (`turn_after`) that applies to every lower class;
 // the async `pop` and its `Notify` are gone (the batcher polls); the push takes the time from the
 // caller, so a fake clock drives every test.
 
@@ -13,18 +13,19 @@
 //! 1. **A turn for a starved class.** A lower class that had work ready through
 //!    [`ClassQueue::turn_after`] consecutive pops of higher classes is owed a turn, and is served
 //!    next once `turn_after` pops have passed since the last turn; of several owed classes the
-//!    one served longest ago goes. Without it strict priority lets a constant stream of ingest
-//!    calls hold `Background` back for ever. The source engine's queue gave its backfill class a minimum share
+//!    one served longest ago goes. Without it strict priority lets a constant stream of `Interactive`
+//!    calls hold `Bulk` back for ever. The source engine's queue gave its backfill class a minimum share
 //!    of the audio-seconds served over a window of 200 pops (default 5 %); this is the same
 //!    guarantee counted in pops, which are batches here and all cost the same to count, so it needs no
-//!    window, no cost and no float: a lower class gets at least one pop in every `turn_after + 1`
-//!    (default [`DEFAULT_TURN_AFTER`], about 6 %).
-//! 2. Otherwise strict class priority: `Interactive > Ingest > Background`.
+//!    window, no cost and no float: the starved classes together get at least one pop in every
+//!    `turn_after + 1` (default [`DEFAULT_TURN_AFTER`], about 6 %), and take those turns in rotation.
+//! 2. Otherwise strict class priority: `Live > Interactive > Bulk > Backfill`.
 //! 3. Inside a class, round-robin over [`FairnessKey`]s; FIFO inside a key.
 //!
-//! The turn does not widen `Interactive`'s wait beyond one batch: two turns are always at least
-//! `turn_after` pops apart, and between them the next pop is the highest class with work. A running batch is never interrupted (the queue only orders; the runner
-//! executes), so an `Interactive` call waits for at most the one lower-class batch in flight.
+//! The turn does not widen the highest waiting class's wait beyond one batch: two turns are always at
+//! least `turn_after` pops apart, and between them the next pop is the highest class with work. A running
+//! batch is never interrupted (the queue only orders; the runner executes), so an `Interactive` call with
+//! no `Live` work ahead of it waits for at most the one lower-class batch in flight.
 //!
 //! Each class holds at most `max_queue_size` items: a push beyond that returns the item in
 //! [`QueueFull`] (`ModelQueuePolicy.max_queue_size`, which rejects immediately). The state
@@ -42,8 +43,9 @@ use crate::sync::lock;
 
 /// Consecutive higher-class pops after which a lower class that had work ready is served: 16, so
 /// a starved class gets at least 1 pop in 17 (5.9 %; the source engine's backfill default was
-/// 5 % of the served audio-seconds). At six videos a batch of the detector takes about 10 ms, so the
-/// wait of `Background` under constant ingest is bounded by about 170 ms of the model's time.
+/// 5 % of the served audio-seconds), or 1 in 17 for each class starved with it. At six videos a batch of
+/// the detector takes about 10 ms, so the wait of `Backfill` under constant `Bulk` work alone is bounded by
+/// about 170 ms of the model's time.
 pub const DEFAULT_TURN_AFTER: NonZeroU32 = NonZeroU32::MIN.saturating_add(15);
 
 /// An item with the facts its ordering was decided on.
@@ -157,16 +159,19 @@ impl<T> Lane<T> {
     }
 }
 
+/// One place per class in every per-class array.
+const CLASSES: usize = Class::ALL.len();
+
 /// The lanes and what the turn rule counts.
 struct State<T> {
-    lanes: [Lane<T>; 3],
+    lanes: [Lane<T>; CLASSES],
     /// Per class, the higher-class pops it has seen with work ready since it was last served.
-    streak: [u32; 3],
+    streak: [u32; CLASSES],
     /// Pops since the last turn.
     since_turn: u32,
     /// Pops so far, and per class the number of the pop that last served it.
     pops: u64,
-    served_at: [u64; 3],
+    served_at: [u64; CLASSES],
 }
 
 impl<T> State<T> {
@@ -242,11 +247,11 @@ impl<T> ClassQueue<T> {
             max_queue_size,
             turn_after,
             state: Mutex::new(State {
-                lanes: [Lane::new(), Lane::new(), Lane::new()],
-                streak: [0; 3],
+                lanes: std::array::from_fn(|_| Lane::new()),
+                streak: [0; CLASSES],
                 since_turn: u32::MAX,
                 pops: 0,
-                served_at: [0; 3],
+                served_at: [0; CLASSES],
             }),
         }
     }

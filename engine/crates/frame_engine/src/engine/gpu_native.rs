@@ -7,37 +7,35 @@ use std::time::Duration;
 
 use gpu_nn::kernels::{Options, open_runtime};
 use gpu_nn::net::tune::{TableCard, TuneTable};
-use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, GpuIdentity, MemoryProbe};
+use gpu_runtime::{CudaDevice, DeviceSelection, GpuIdentity};
 
 use super::native::{Native, NativeConfig, Probes, default_ocr_shapes};
+use super::sidecar_lease::SideCar;
 use crate::metrics::Metrics;
 use crate::models::device::CudaSessions;
 use crate::models::executor::ExecutorSessions;
+use crate::models::ledger::PoolHeld;
 use crate::models::trt::TrtSide;
 use crate::models::trt::device::TrtSessions;
 use crate::settings::Settings;
 
 const MIB: u64 = 1 << 20;
 
-/// What the frame pool holds is not read back from the card yet: the NVML per-process check of
-/// the ledger is the GPU tier's (card P5.1), so the declared lease is the figure.
-struct Declared;
-
-impl MemoryProbe for Declared {
-    fn bytes(&self) -> Result<u64, GpuError> {
-        Ok(0)
-    }
-}
-
 /// Start the in-process runtime on device 0: every family on the executor its settings choose
 /// (plan 09 section 3.1), the frame pool of `s.pool_mib` leased from the card's ledger.
-/// `libnvinfer.so.11` is opened only when some family may run on TensorRT.
+/// `libnvinfer.so.11` is opened only when some family may run on TensorRT. `beside` holds card memory
+/// next to the engine ([`Native::start_beside`]). The [`PoolHeld`] returned is what the ledger reads
+/// of the frame pool: the caller attaches it once the pool is made.
 ///
 /// # Errors
 ///
 /// The text naming what could not start: the card, the kernel runtime, a family set to `tensorrt`
 /// with no TensorRT library, a pool that does not fit the ledger, the repository.
-pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, String> {
+pub fn open(
+    s: &Settings,
+    metrics: &Metrics,
+    beside: Option<Arc<dyn SideCar>>,
+) -> Result<(Native<CudaDevice>, Arc<PoolHeld>), String> {
     let model_dir = s
         .native
         .model_dir
@@ -104,9 +102,13 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
         preload: s.native.preload.clone(),
         rect_shapes: s.video.inputs.rect_shapes(),
     };
+    let held = Arc::new(PoolHeld::default());
     let probes = Probes {
         vram: dev.clone(),
-        pool: Arc::new(Declared),
+        pool: held.clone(),
     };
-    Native::start(dev, probes, &cfg, sessions, &metrics.models).map_err(|e| e.to_string())
+    let beside = beside.map(|holder| (holder, selected.card().uuid.as_str()));
+    let native = Native::start_beside(dev, probes, &cfg, sessions, &metrics.models, beside)
+        .map_err(|e| e.to_string())?;
+    Ok((native, held))
 }

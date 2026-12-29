@@ -276,12 +276,13 @@ _key_fresh() {
 }
 
 # The key names of the fresh install as it was installed, for the 0.7.0 track's key-set check: the later tiers
-# reconfigure this install. Names only (`NAME=`), never a value; an empty list of names is a failure.
+# reconfigure this install. Names only (`NAME=`), never a value; an empty list of names is a failure. With them,
+# the footprint and layout it was installed in, which name the settings only that shape writes.
 _fresh_keyset() {
     local from to names
     from=$(printf '%q' "$(INST_DIR fresh)") to=$(printf '%q' "$OUT/keyset/fresh")
     names=$(printf '%q' 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2=/p')
-    step_sh keyset 120 "mkdir -p $to/.install && for f in .env .install/managed.env; do [[ ! -f $from/\$f ]] || sed -nE $names $from/\$f > $to/\$f || exit 1; done && [[ -s $to/.env ]]"
+    step_sh keyset 120 "mkdir -p $to/.install && for f in .env .install/managed.env; do [[ ! -f $from/\$f ]] || sed -nE $names $from/\$f > $to/\$f || exit 1; done && { [[ ! -f $from/.install/state.json ]] || jq '{footprint, layout}' $from/.install/state.json > $to/.install/state.json; } && [[ -s $to/.env ]]"
 }
 
 _key_small() {
@@ -375,7 +376,7 @@ tier_acceptance_upgrade() {
     local -a flags=()
     local fresh="$OUT/keyset/fresh"
     mapfile -t flags < <(_acceptance_flags)
-    step_sh acceptance 14400 "$(with_owner op-r3-v070 env -u OP_SECRETS_DIR "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
+    step_sh acceptance 21600 "$(with_owner op-r3-v070 env -u OP_SECRETS_DIR "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
         --base-url "$(v070_url)" --project-name op-r3-v070 --install-dir "$(INST_DIR v070)" --models-dir "$(INST_DIR v070)/models" \
         --project acc-r3-up --images-dir data/samples/coco_va --upgrade-version v0.7.0 --layout scale --train-gpu "$V070_GPU" "${flags[@]}" \
         --installer-args "$(_installer_args "$V070_GPU")" --report "$OUT/acceptance-upgrade.json")"
@@ -447,7 +448,8 @@ tier_card_cell() {
         op-r3-v070)
             dir=$(INST_DIR v070) url=$(v070_url) base=$V070_BASE
             drop=(env -u OP_SECRETS_DIR)
-            args=(--gpu-plan "engine=$gpu,vlm=$gpu,trainer=$gpu")
+            # no local VLM fits a 12 GB card next to the engine: the VLM and the trainer stay on the 0.7.0 card
+            args=(--gpu-plan "engine=$gpu,vlm=$V070_GPU,trainer=$V070_GPU")
             ;;
         *) die "tier_card_cell: no install $name" 3 ;;
     esac
@@ -652,11 +654,12 @@ _seed_fresh() {
 # the tier NOT RUN and the installs up (.keep-installs) until the apply stage has run; a run of the apply stage (--only
 # fe-ui-acceptance --ui-stage apply, then --phase 4 for the verdict of the whole round) finds the installs up and takes
 # them down at its end.
+# 9000 s: training may take 3600 s, a promote 2400 s and its forced repeat 2400 s more (ui_acceptance_api.py).
 _ui_stage() {
     local stage=$1 run=$2 report=$3
     local -a ca=()
     mapfile -t ca < <(inst_ca_env)
-    step_sh "$stage" 7200 "$(with_owner op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" "OP_UI_ACCEPTANCE_STAGE=$stage" \
+    step_sh "$stage" 9000 "$(with_owner op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" "OP_UI_ACCEPTANCE_STAGE=$stage" \
         OP_UI_ACCEPTANCE_RUN=round3 "OP_UI_ACCEPTANCE_DIR=$run" "OP_UI_ACCEPTANCE_DATA_ROOT=$(input_value OP_UI_ACCEPTANCE_DATA_ROOT)" \
         e2e/.venv/bin/pytest -c e2e/pytest.ini "e2e/live/test_ui_label_train.py::test_$stage" -m ui_acceptance -p no:cacheprovider -rs \
         --junitxml="$report")"
@@ -738,6 +741,11 @@ track_inst_fresh() {
     tier_run fresh-card-24
     tier_run install-trt
     tier_run py-install-cli
+    # the real apps against this install (round_mac.sh)
+    tier_run ios-gate
+    tier_run android-gate
+    # last: it adds the video tier and connects the install to OpenTranscribe (round_transcript.sh)
+    tier_run transcript-real
 }
 
 # The prepared graphs and engines of the round's model caches go into the 0.7.0 install's ./cache before the upgrade,

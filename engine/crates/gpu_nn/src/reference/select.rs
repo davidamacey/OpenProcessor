@@ -66,6 +66,35 @@ pub fn ordered(score: f32) -> u32 {
     }
 }
 
+/// The best `(index, score)` of each row of `d` scores as `norm_argmax_small_f32` computes it: one scan
+/// in index order keeping the largest key (the ordered score, then the complement of the index; a NaN
+/// has none), and the score read again from the row, so it is the input's own bits.
+///
+/// # Panics
+///
+/// When `d` is zero or `x` is not whole rows.
+#[must_use]
+#[cfg(any(test, feature = "test-support"))]
+pub fn argmax_small(x: &[f32], d: usize) -> Vec<(u32, f32)> {
+    assert!(d > 0 && x.len().is_multiple_of(d), "select shape");
+    x.chunks(d)
+        .map(|row| {
+            let mut best = 0u64;
+            for (i, score) in row.iter().enumerate() {
+                if !score.is_nan() {
+                    best = best.max((u64::from(ordered(*score)) << 32) | u64::from(!(i as u32)));
+                }
+            }
+            if best == 0 {
+                NONE
+            } else {
+                let id = !(best as u32);
+                (id, row[id as usize])
+            }
+        })
+        .collect()
+}
+
 /// The `rank`-th largest of `values` (1 is the largest) by the kernel's radix select, and how many of
 /// the values equal to it the rank needs: four passes of a 256-bin histogram over the values whose
 /// higher digits equal the prefix found so far, the digit taken where the counts from the top bin

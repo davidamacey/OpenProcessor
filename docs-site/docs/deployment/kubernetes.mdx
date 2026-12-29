@@ -42,6 +42,19 @@ A running task is invisible to the queue length, so scale-down is slow and soft:
 
 The chart runs our PostgreSQL image (with the vector extension) as a StatefulSet, or uses a database you run (`postgresql.mode=external`). No managed database service is offered: none lists the extension. CloudNativePG on our image is the intended route and is not confirmed yet.
 
+## Who may call the frame engine
+
+The engine asks every call for a client and its secret ([the frame engine](../operations/frame-engine.mdx#who-may-call-it)).
+The chart makes a Secret, `<full name>-engine-clients`, with the clients file (`clients.toml`) and the product's
+own secret (`openprocessor`), and keeps it across upgrades. To add an app, add a key with its secret and a
+`[[client]]` table to that Secret.
+
+**For GitOps** (`helm template`, Argo CD), create that Secret yourself and name it in
+`secrets.engineClientsSecret`, also when you use `secrets.existingSecret`. Without it, each render makes a new
+secret, because there is no cluster to read the old one from: every sync replaces the product's secret, drops
+clients you added to the file, and calls are refused while the engine and its callers hold different values. The
+two keys and an example file are in `deploy/helm/README.md`.
+
 ## Not covered yet
 
-The backup queue, model export and training workers, the segmenter, the VLM, the video engine and the monitoring stack are not in the chart. See `deploy/helm/README.md` for the list and for the checks the first cluster run still owes.
+The segmenter (SAM 3) is in the chart and off by default (`segmenter.enabled=true`; you supply its weights): it serves the engine's `SegmentPrompt`, the API pods and the `jobs` and `open-vocab` workers. The backup queue, model export and training workers, the VLM, the video engine and the monitoring stack are not in the chart. See `deploy/helm/README.md` for the list and for the checks the first cluster run still owes.

@@ -60,6 +60,7 @@ from src.services.library.video.analyse_choice import ChoiceInputs, RunChoice, c
 from src.services.library.video.analyse_job import CopyState, Ports
 from src.services.library.video.register import ANALYSER_KIND, video_analyser
 from src.services.models import residency
+from src.services.models.model_wait import naming_refused_sign_in
 from src.services.periodic.runner import start_job_or_busy
 from src.utils.class_names import normalize_class_name
 
@@ -466,9 +467,11 @@ async def prepare_models(models: Sequence[str], keep: Sequence[str] = ()) -> Non
 
     Raises:
         VideoEngineUnavailableError: the engine refused or could not load one now; the job waits and tries again.
+        EngineCredentialsRefusedError: it refused this server's sign-in.
     """
     try:
-        await residency.prepare(models, keep=keep)
+        with naming_refused_sign_in():
+            await residency.prepare(models, keep=keep)
     except EngineControlError as exc:
         raise engine_client.VideoEngineUnavailableError(str(exc)) from exc
 

@@ -144,6 +144,7 @@ mod tests {
             PipelineError::Overload(Overload {
                 cause: "model".into(),
                 detail: "det: model overloaded: queue full (retry after 50 ms)".into(),
+                retry_after: std::time::Duration::from_millis(50),
             }),
             &metrics,
         );

@@ -147,7 +147,7 @@ fn the_attention_program_answers_in_fp16_as_in_fp32() {
 fn the_squeeze_excite_block_answers_in_fp16_as_in_fp32() {
     let card = card();
     assert!(
-        !(gpu_nn::net::cuda::Runner::check_ocr16_built().is_err()),
+        gpu_nn::net::cuda::Runner::check_ocr16_built().is_ok(),
         "missing input: the ocr16 area is not built into this binary"
     );
     compare(&card, &seq_programs::block(), "block", 1.5e-3);

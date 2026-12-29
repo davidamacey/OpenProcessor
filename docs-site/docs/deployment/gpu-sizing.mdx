@@ -260,7 +260,7 @@ doesn't need faces can unload those models entirely.
 
 The `small` profile is the installer's choice for a frame engine card with 11 to 16 GiB free, so a 12 GB card that
 also drives a display gets it. It runs
-every model with one instance each and writes the engine's smaller sizes. A segmenter (about 2 GB) or the local VLM
+every model with one instance each and writes the engine's smaller sizes. A segmenter (about 3 GB) or the local VLM
 does not fit next to the frame engine on a 12 GB card; the installer's plan leaves them out or warns.
 
 Measured on an RTX 3080 Ti (2026-12-22, a 0.8.0 build, `small` profile, no photo in flight): the card had 12,203 MiB free
@@ -302,10 +302,15 @@ An unloaded model gives its share back to the engine at once, but the process ca
 
 ## Segmenter
 
-The optional `segmenter` (`--profile segmenter`) is the Rust `op-segmenter`: one SAM 3 model,
-about 2 GB, so it fits a 12 GB card next to the frame engine only when little else is loaded.
-`SEGMENTER_PRECISION` (`bf16`, `tf32` or `fp32`) sets its precision. Measure with `nvidia-smi` once the service's
-`/health` reports `"loaded":true`.
+The optional `segmenter` (`--profile segmenter`) is the Rust `op-segmenter`: one SAM 3 model.
+At the default precision its process took 2,514 MiB of an RTX A6000 once loaded, and 3,096 MiB at its peak (32 words
+in one request). That is 215 MiB more than the library ingest set leaves of a 12 GB card, so there it uses part of
+the 1,536 MiB margin above. With `--tiers engine,segmenter` and on the tiny and small footprints it loads the model
+only when somebody asks (`SEGMENTER_LOAD=on_demand`) and gives the memory back after 5 minutes without work; its
+process then keeps 270 MiB.
+`SEGMENTER_PRECISION` (`bf16`, `tf32` or `fp32`) sets its precision. For another card or precision, measure
+with `nvidia-smi` once the service's `/health` reports `"loaded":true`, after a first mask call where it loads on
+demand.
 
 ## GPU ids
 

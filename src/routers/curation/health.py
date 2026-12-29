@@ -21,15 +21,18 @@ from typing import Any, Literal
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import get_curation_config
+from src.config.engine_client import REFUSED_MESSAGE, engine_headers
 from src.core.dependencies import AsyncFrameEngineDep
 from src.core.logging import get_logger
 from src.db.schema_check import ProbeFailedError, database_probe
+from src.routers.curation._api_error import api_error
 from src.routers.curation._common import get_class_registry, router
 from src.routers.curation._health_models import HealthResponse
 from src.services.classes.registry import ClassRegistryError
 from src.services.labeling.run_labeler import get_vlm_labeler
 from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError
 from src.services.resource_links import service_url
+from src.utils.retry import note_refused_sign_in
 
 
 logger = get_logger(__name__)
@@ -68,13 +71,18 @@ async def frame_engine_status(frame_engine: Any) -> dict[str, Any]:
         # AsyncFrameEngineDep is a single AsyncInferenceServerClient, not the pool.
         # Both have is_server_live; fall back to is_server_ready.
         if hasattr(frame_engine, 'is_server_live'):
-            ok = await frame_engine.is_server_live()
+            ok = await frame_engine.is_server_live(headers=engine_headers())
         elif hasattr(frame_engine, 'health_check'):
             ok = await frame_engine.health_check()
         else:
             ok = False
         status['reachable'] = bool(ok)
+        if ok and hasattr(frame_engine, 'is_server_ready'):
+            # ``ServerLive`` needs no sign-in, so a wrong secret only shows on a signed call.
+            await frame_engine.is_server_ready(headers=engine_headers())
     except Exception as exc:  # health boundary: an unreachable server is the answer, not a 500
+        if note_refused_sign_in(exc):
+            raise api_error(503, 'engine_credentials_refused', REFUSED_MESSAGE) from exc
         logger.warning('frame_engine_status_probe_failed', exc_info=True)
         status['detail'] = str(exc)
     return status

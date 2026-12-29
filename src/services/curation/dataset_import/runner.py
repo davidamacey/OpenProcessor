@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from src.core.logging import get_logger
 from src.domain.embedding_spaces import EmbeddingSpaceError
+from src.domain.job_failure import EngineCredentialsRefusedError
 from src.services.curation.dataset_import import limits
 from src.services.curation.dataset_import.chunk import import_chunk
 from src.services.curation.dataset_import.paths import source_store_key
@@ -282,9 +283,13 @@ async def run_import_job(
         except ModelWaitCancelledError:
             outcome.cancelled = True
             return outcome
-        except (ModelsNotLoadableError, ModelsStillLoadingError) as refusal:
-            # The models will not load, or did not within the wait: every chunk would end the
-            # same way. The chunk's images stay pending, so a run again continues here.
+        except (
+            EngineCredentialsRefusedError,
+            ModelsNotLoadableError,
+            ModelsStillLoadingError,
+        ) as refusal:
+            # The engine refuses this server, or the models will not load, or did not within the
+            # wait: every chunk would end the same way. The chunk's images stay pending, so a run again continues here.
             logger.error('dataset_import_models_unavailable', chunk=number, error=str(refusal))
             outcome.issues.append({'code': refusal.code, 'chunk': number, 'error': str(refusal)})
             await ledger.save_report(report, issues=outcome.issues)

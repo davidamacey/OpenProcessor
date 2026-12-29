@@ -130,6 +130,9 @@ def test_the_health_check_wants_every_key_and_a_loaded_model() -> None:
     ok = dict.fromkeys(gate.HEALTH_KEYS, 'x') | {'loaded': True}
     assert gate.check_health(ok) == []
     assert any('loaded' in p for p in gate.check_health({**ok, 'loaded': False}))
+    # one that loads on demand holds no model until a call asks, and is healthy
+    for word in ('idle', 'waiting_for_memory'):
+        assert gate.check_health({**ok, 'loaded': False, 'status': word}) == []
     assert any(
         "'reason'" in p for p in gate.check_health({k: v for k, v in ok.items() if k != 'reason'})
     )

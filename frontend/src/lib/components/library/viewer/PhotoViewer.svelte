@@ -166,6 +166,11 @@
   );
   // A video is shown by its pane; what the zoom, the faces and the text act on is a flat picture.
   const video = $derived(viewer.status === 'ready' && !!detail && isVideoDetail(detail));
+  // Beside the picture. A video has its text below it over the whole width, so where no margin is left for
+  // the arrows they stand in the bottom corners, which the video pane keeps free.
+  const arrowsAt = $derived(
+    `top-1/2 -translate-y-1/2 ${video ? '@max-5xl:top-auto @max-5xl:bottom-3 @max-5xl:translate-y-0' : ''}`,
+  );
   const flat = $derived(!sphere && !video);
   // The word for the opened item; "photo" until the detail says what it is.
   const noun = $derived(detail ? mediaNoun(detail) : 'photo');
@@ -490,108 +495,110 @@
   {/each}
 
   <div class="flex min-h-0 flex-1">
-    <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      <div class="relative min-h-0 flex-1 overflow-auto" data-testid="viewer-stage">
-        {#if viewer.status === 'failed'}
-          <div
-            class="flex size-full min-h-full items-center justify-center p-6 max-md:px-14"
-            data-testid="viewer-failed"
-          >
-            <div class="w-full max-w-lg">
-              <ErrorState
-                title="This photo did not load"
-                error={viewer.error}
-                {onretry}
-              />
-            </div>
-          </div>
-        {:else if viewer.status === 'loading' || !detail}
-          <div
-            class="flex size-full items-center justify-center p-4"
-            data-testid="viewer-loading"
-          >
-            <Skeleton block class="aspect-[3/2] w-full max-w-3xl" />
-          </div>
-        {:else if video}
-          {#key detail.image_id}
-            <VideoPane imageId={detail.image_id} q={searchWords} at={startAt} />
-          {/key}
-        {:else if detail.panorama && !panoramaFailed}
-          {#key detail.image_id}
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div class="@container relative min-h-0 flex-1">
+        <div class="absolute inset-0 overflow-auto" data-testid="viewer-stage">
+          {#if viewer.status === 'failed'}
             <div
-              class="absolute inset-0 bg-surface-2"
-              data-testid="viewer-panorama-stage"
+              class="flex size-full min-h-full items-center justify-center p-6 max-md:px-14"
+              data-testid="viewer-failed"
             >
-              <PanoramaView url={pictureUrl} onerror={() => (panoramaFailed = true)} />
+              <div class="w-full max-w-lg">
+                <ErrorState
+                  title="This photo did not load"
+                  error={viewer.error}
+                  {onretry}
+                />
+              </div>
             </div>
-          {/key}
-        {:else}
-          <div class="absolute inset-0">
+          {:else if viewer.status === 'loading' || !detail}
+            <div
+              class="flex size-full items-center justify-center p-4"
+              data-testid="viewer-loading"
+            >
+              <Skeleton block class="aspect-[3/2] w-full max-w-3xl" />
+            </div>
+          {:else if video}
             {#key detail.image_id}
-              <ViewerPicture
-                bind:this={picture}
-                {detail}
-                {name}
-                picture={pictureLoad}
-                {showOriginal}
-                {showFaces}
-                {showText}
-                focusMap={focusOverlay.shown ? focusOverlay.map : null}
-                plates={plateBoxes}
-                drawingFace={drawing}
-                drawingPlate={plateReadings.drawing}
-                {plateSubject}
-                onloaded={() => (loaded = true)}
-                ontoggleoriginal={() => (showOriginal = !showOriginal)}
-                onviewport={onzoomed}
-                ongesture={() => (focusShown = false)}
-                onfaceconfirm={(box) => (drawn = box)}
-                onfacecancel={() => void stopDrawing()}
-                onplateconfirm={(box) => (drawnPlate = box)}
-                onplatecancel={() => (plateReadings.drawing = false)}
-              />
+              <VideoPane imageId={detail.image_id} q={searchWords} at={startAt} />
             {/key}
-            {#if focusOverlay.shown && focusOverlay.map}
-              <FocusReadout map={focusOverlay.map} />
-            {/if}
-            {#if focusShown && targets[focusAt]}
-              <p
-                class="absolute bottom-3 left-3 rounded-chip bg-surface-3 px-2 py-1 text-meta text-fg-1"
-                role="status"
-                data-testid="viewer-focus-label"
+          {:else if detail.panorama && !panoramaFailed}
+            {#key detail.image_id}
+              <div
+                class="absolute inset-0 bg-surface-2"
+                data-testid="viewer-panorama-stage"
               >
-                {targets[focusAt]!.label}
-              </p>
-            {/if}
-          </div>
-        {/if}
+                <PanoramaView url={pictureUrl} onerror={() => (panoramaFailed = true)} />
+              </div>
+            {/key}
+          {:else}
+            <div class="absolute inset-0">
+              {#key detail.image_id}
+                <ViewerPicture
+                  bind:this={picture}
+                  {detail}
+                  {name}
+                  picture={pictureLoad}
+                  {showOriginal}
+                  {showFaces}
+                  {showText}
+                  focusMap={focusOverlay.shown ? focusOverlay.map : null}
+                  plates={plateBoxes}
+                  drawingFace={drawing}
+                  drawingPlate={plateReadings.drawing}
+                  {plateSubject}
+                  onloaded={() => (loaded = true)}
+                  ontoggleoriginal={() => (showOriginal = !showOriginal)}
+                  onviewport={onzoomed}
+                  ongesture={() => (focusShown = false)}
+                  onfaceconfirm={(box) => (drawn = box)}
+                  onfacecancel={() => void stopDrawing()}
+                  onplateconfirm={(box) => (drawnPlate = box)}
+                  onplatecancel={() => (plateReadings.drawing = false)}
+                />
+              {/key}
+              {#if focusOverlay.shown && focusOverlay.map}
+                <FocusReadout map={focusOverlay.map} />
+              {/if}
+              {#if focusShown && targets[focusAt]}
+                <p
+                  class="absolute bottom-3 left-3 rounded-chip bg-surface-3 px-2 py-1 text-meta text-fg-1"
+                  role="status"
+                  data-testid="viewer-focus-label"
+                >
+                  {targets[focusAt]!.label}
+                </p>
+              {/if}
+            </div>
+          {/if}
+        </div>
+        <Button
+          variant="secondary"
+          icon="chevron-left"
+          aria-label="Previous photo"
+          title="Previous photo ({glyph('library.move_left')} or {glyph(
+            'library.viewer_previous',
+          )})"
+          class="absolute left-2 {arrowsAt} touch:min-h-11 touch:min-w-11"
+          disabled={!viewer.previousId}
+          disabledReason="This is the first photo."
+          data-testid="viewer-previous"
+          onclick={() => viewer.previousId && onstep(viewer.previousId)}
+        />
+        <Button
+          variant="secondary"
+          icon="chevron-right"
+          aria-label="Next photo"
+          title="Next photo ({glyph('library.move_right')} or {glyph(
+            'library.viewer_next',
+          )})"
+          class="absolute right-2 {arrowsAt} touch:min-h-11 touch:min-w-11"
+          disabled={!viewer.nextId}
+          disabledReason="This is the last photo."
+          data-testid="viewer-next"
+          onclick={() => viewer.nextId && onstep(viewer.nextId)}
+        />
       </div>
-      <Button
-        variant="secondary"
-        icon="chevron-left"
-        aria-label="Previous photo"
-        title="Previous photo ({glyph('library.move_left')} or {glyph(
-          'library.viewer_previous',
-        )})"
-        class="absolute top-1/2 left-2 -translate-y-1/2 touch:min-h-11 touch:min-w-11"
-        disabled={!viewer.previousId}
-        disabledReason="This is the first photo."
-        data-testid="viewer-previous"
-        onclick={() => viewer.previousId && onstep(viewer.previousId)}
-      />
-      <Button
-        variant="secondary"
-        icon="chevron-right"
-        aria-label="Next photo"
-        title="Next photo ({glyph('library.move_right')} or {glyph(
-          'library.viewer_next',
-        )})"
-        class="absolute top-1/2 right-2 -translate-y-1/2 touch:min-h-11 touch:min-w-11"
-        disabled={!viewer.nextId}
-        disabledReason="This is the last photo."
-        data-testid="viewer-next"
-        onclick={() => viewer.nextId && onstep(viewer.nextId)}
-      />
       {#if viewer.contextFailed}
         <p
           class="border-t border-line bg-warn-soft px-3 py-1.5 text-meta text-warn-text"

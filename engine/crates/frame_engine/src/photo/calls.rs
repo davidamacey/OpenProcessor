@@ -24,18 +24,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpu_frame::input_arena::free_list::aligned;
-use gpu_frame::{CallError, CallSuppression, OutputTensor, SlabState, SliceError};
+use gpu_frame::{CallError, CallSuppression, CallTurn, OutputTensor, SlabState, SliceError};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use super::Stop;
 use super::clock::StageClock;
 use super::device::{CallInput, Device, ModelCall, ValuesSpec};
+use super::plates;
 use crate::admission::Overload;
 use crate::branches::InputSpec;
 use crate::branches::detect;
 use crate::metrics::{ByModelCall, Metrics};
-use crate::pipeline::PipelineError;
+use crate::pipeline::{PipelineError, call_failure};
 use crate::wire::EnginePlan;
 use crate::wire::plan::SuppressionSpec;
 
@@ -89,6 +90,8 @@ pub struct PhotoCalls<D: Device> {
     slots: Vec<Slot<D::Input>>,
     /// What the plan asks each detector's suppression to use, by the owner of its calls.
     suppression: Vec<(&'static str, CallSuppression)>,
+    /// Whose photo it is and how urgent; every call carries it.
+    turn: CallTurn,
 }
 
 /// `bytes` as the region counts them in use: rounded up to its alignment (a slice it gave never
@@ -129,6 +132,7 @@ impl<D: Device> PhotoCalls<D> {
             open: VecDeque::new(),
             slots: Vec::new(),
             suppression: Vec::new(),
+            turn: CallTurn::default(),
         }
     }
 
@@ -137,6 +141,13 @@ impl<D: Device> PhotoCalls<D> {
     #[must_use]
     pub fn asking(mut self, suppression: Vec<(&'static str, CallSuppression)>) -> Self {
         self.suppression = suppression;
+        self
+    }
+
+    /// These calls queued as `turn` says: the photo's owner and class.
+    #[must_use]
+    pub fn turned(mut self, turn: CallTurn) -> Self {
+        self.turn = turn;
         self
     }
 
@@ -250,10 +261,10 @@ impl<D: Device> PhotoCalls<D> {
                     Err(refused) => refused,
                 };
                 self.log_refusal("slab overload", bytes, stage, &refused.state);
-                Err(Stop::Fail(PipelineError::Overload(Overload {
-                    cause: "slab".into(),
-                    detail: overload.to_string(),
-                })))
+                Err(Stop::Fail(PipelineError::Overload(Overload::of_limit(
+                    "slab",
+                    overload.to_string(),
+                ))))
             }
         }
     }
@@ -281,6 +292,12 @@ impl<D: Device> PhotoCalls<D> {
     fn release(&mut self, bytes: usize) {
         self.held = self.held.saturating_sub(bytes);
         self.held_region = self.held_region.saturating_sub(region_bytes(bytes));
+    }
+
+    /// Gives back a slice of `bytes` that [`Self::stage`] took and no call reads.
+    pub fn give_back(&mut self, slice: D::Input, bytes: usize) {
+        drop(slice);
+        self.release(bytes);
     }
 
     /// Send one call reading `slice` (written, its stream waited for) without waiting for it.
@@ -333,6 +350,7 @@ impl<D: Device> PhotoCalls<D> {
             outputs,
             deadline: self.deadline,
             suppression,
+            turn: self.turn,
         };
         let running = Running(tokio::spawn(Arc::clone(&self.device).infer(call)));
         self.slots.push(Slot::Open {
@@ -426,12 +444,7 @@ impl<D: Device> PhotoCalls<D> {
                     }
                     // a busy model is retryable and the server is alive: `RESOURCE_EXHAUSTED`,
                     // as every other overload of the engine
-                    CallError::Overload { .. } => {
-                        Err(Stop::Fail(PipelineError::Overload(Overload {
-                            cause: "model".into(),
-                            detail: format!("{model}: {e}"),
-                        })))
-                    }
+                    CallError::Overload { .. } => Err(Stop::Fail(call_failure(&model, e))),
                     _ => Err(Stop::Fail(PipelineError::ModelServerUnavailable(format!(
                         "{model}: {e}"
                     )))),
@@ -478,8 +491,8 @@ fn asked(spec: &SuppressionSpec) -> CallSuppression {
 }
 
 /// What `plan` asks each detector's suppression to use, by the owner of the detector's calls: the
-/// main detector (`detect`), each later one ([`detect::later_owner`]), the region detector and the
-/// pose model (`pose`).
+/// main detector (`detect`), each later one ([`detect::later_owner`]), the region detector, the
+/// pose model (`pose`), the oriented-box model (`obb`) and the plate detector (`plates`).
 /// A detector the plan asks nothing of is not listed.
 pub fn asked_by(plan: &EnginePlan) -> Vec<(&'static str, CallSuppression)> {
     let mut out = Vec::new();
@@ -501,13 +514,25 @@ pub fn asked_by(plan: &EnginePlan) -> Vec<(&'static str, CallSuppression)> {
     if let Some(s) = plan.pose.as_ref().and_then(|p| p.suppression.as_ref()) {
         out.push(("pose", asked(s)));
     }
+    if let Some(s) = plan.obb.as_ref().and_then(|p| p.suppression.as_ref()) {
+        out.push(("obb", asked(s)));
+    }
+    if let Some(s) = plan
+        .plates
+        .as_ref()
+        .and_then(|p| p.detector.suppression.as_ref())
+    {
+        out.push((plates::SEARCH, asked(s)));
+    }
     out
 }
 
 #[cfg(test)]
 mod tests {
     use super::{asked_by, status_code};
+    use crate::branches::plates::tests::spec as plates_spec;
     use crate::wire::parse_plan;
+    use crate::wire::plan::{PlateSearch, SuppressionSpec};
     use gpu_frame::CallSuppression;
 
     const MAIN_AND_LATER: &str = r#"{"version": 1, "branches": ["detect", "embed_frame", "embed_crops"],
@@ -519,6 +544,30 @@ mod tests {
                             "suppression": {"conf": 0.5, "max_det": 7}}],
         "embed": {"model": "pe", "size": 336},
         "crop_embed": {"model": "pe_crop", "size": 224, "batch": 32}}"#;
+
+    #[test]
+    fn the_plate_detector_is_asked_of_its_own_suppression() {
+        let mut plan = parse_plan(MAIN_AND_LATER.as_bytes(), false, false).expect("plan");
+        let before = asked_by(&plan);
+        let mut plates = plates_spec(PlateSearch::WholeFrame, None);
+        plan.plates = Some(plates.clone());
+        assert_eq!(asked_by(&plan), before);
+        plates.detector.suppression = Some(SuppressionSpec {
+            conf: Some(0.5),
+            max_det: Some(3),
+            ..SuppressionSpec::default()
+        });
+        plan.plates = Some(plates);
+        let asked = asked_by(&plan);
+        assert_eq!(asked[..before.len()], before);
+        let [(owner, asked)] = &asked[before.len()..] else {
+            panic!("one more detector: {asked:?}");
+        };
+        assert_eq!(
+            (*owner, asked.conf, asked.max_det),
+            ("plates", Some(0.5), Some(3))
+        );
+    }
 
     #[test]
     fn a_plans_suppression_is_asked_of_the_calls_of_its_detector_alone() {

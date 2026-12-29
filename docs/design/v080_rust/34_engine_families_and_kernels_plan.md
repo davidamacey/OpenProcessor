@@ -1950,6 +1950,8 @@ Unchanged: the review found it right as written.
   - The engine answers polygons, not bit grids: `seg_boxes` FP32 `[-1, 4]`, `seg_scores` FP32 `[-1]`,
     `seg_classes` INT32 `[-1]`, `seg_polygons` FP32 `[-1, 512]` (x, y pairs normalized to the displayed photo,
     zero padded: the 256 points of the function fit), `seg_polygon_points` INT32 `[-1]`.
+  - **Card `msk-crate` of [plan 39](39_ai_masks_plan.md) creates the crate `mask_outline` and moves the function.** If
+    it is merged, this card only adds the crate to the row of `frame_engine` and skips the move below.
   - The polygon function `mask_polygon` (`engine/crates/op_segment/src/polygon.rs`) moves unchanged into a new
     leaf crate, here called `mask_outline`. `check_layering.py --crates` gets one row for it (no dependencies)
     and its name in the rows of `op_segment` and `frame_engine`. `imageproc` is a new library for the engine:
@@ -2024,8 +2026,14 @@ Unchanged: the review found it right as written.
     that list, or every list page loads it.
   - Read and screen: `ItemDoc` gains `obb_corners`, null in list responses. The crop page draws it as a polygon
     shape, which exists.
-  - Items take the pose path. A name that is no project class stays an unlabelled proposal with its name shown
-    (`assign_classes_by_name`), so the aerial names need no new rule.
+  - Items take the pose path and follow the rules the detector's items follow in the project, with no rule of their
+    own: the ingest policy's `detect` filter, one item per box (the best score), and its `class_resolution`. Under
+    `by_name` (the default) a model name that no project class has becomes a new class (`resolve_classes` creates it
+    before `assign_classes_by_name`); under `proposal` it stays an unlabelled proposal with its name shown. One code
+    path (`filter_detections`) decides this for detect, pose and obb, so a project keeps the aerial names out with
+    `exclude_classes` or `classes`. (Decided at the code review of this card: one consistent rule.)
+  - The model's row in `src/domain/model_sets.py` comes with its export recipe: until then `stages_without` does not
+    know that the stage needs a model.
   - Model: `yolo26s-obb.pt` as `yolo26_small_obb`, input 1024, opt-in group `obb`. Its classes are aerial photo
     classes: it proves the route. The recipe goes into the cold batch.
   - Not in this card: training or exporting rotated labels, and the importers that reduce a rotated row.

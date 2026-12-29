@@ -232,6 +232,56 @@ lists the mail account when it is set. The provider that sends your mail signs i
 Photos that show other people are their personal data. Sharing inside your own household is
 outside the GDPR (Recital 18); sharing more widely is not. This is not legal advice.
 
+## Other apps that use the image engine
+
+The frame engine can be used by other apps (see
+[Use the engine from another app](docs-site/docs/guides/use-the-engine-from-another-app.mdx)). It is not for the
+open internet.
+
+**Who can reach it.**
+
+- Its gRPC port (8001) is never published. Containers on the compose networks `op_net` and `engine_net` reach it.
+  Another compose project that joins `<project>_engine_net` reaches the engine and no other service.
+- A published port (4620) is off by default. `./openprocessor engine-clients publish` binds it to `127.0.0.1`, or
+  to one private address of the computer, which then needs TLS. Public addresses are refused. A port published by
+  Docker is not filtered by `ufw` or `firewalld`, so never forward it from your router.
+- The metrics port (inside 8002, on this computer 4613) has no sign-in and shows client names and call counts. A
+  container on `engine_net` reaches it too.
+- The segmenter (SAM 3) has no sign-in on either port, so both must stay inside the compose network: its gRPC port
+  is published nowhere and `--tiers engine,segmenter` publishes neither, but a product install publishes its HTTP
+  port (4611) on `OP_BIND_ADDRESS`, this computer unless you change it, and every container of the product can
+  call it.
+
+**Sign-in.** Every call names a client and sends its secret. Only the liveness call needs none. The answer to
+every failed sign-in is the same. The secrets are files under `secrets/engine/`, mode 600 in folders of mode 700,
+and the engine refuses a clients file or a secret file that other users of the host can read. A change to a client
+is in force within 5 seconds.
+
+**What a stolen client secret opens.** Whoever holds it can send the engine pictures and get answers, up to the
+client's queue class and calls in flight, and so use your GPU. If the client has mounts, they can also name files
+under them by key and read what the engine finds in them: objects, faces, face vectors and text. No answer
+returns a picture. They cannot load or unload a model, run raw model calls or use the video service. Run
+`./openprocessor engine-clients rotate NAME` or `remove NAME`.
+
+**The product's own secret** (`secrets/engine/clients/openprocessor`) is an operator's: it can run models
+directly, load and unload them, and use the video service, which reads files of the product and returns pictures
+from them. Keep it as carefully as the database passwords.
+
+**Plain traffic.** Inside the compose networks the traffic has no TLS, so a container that can read the network's
+packets can read a secret. That is accepted for a home lab. Put only containers you trust on `engine_net`.
+
+**Shared decoders.** A picture another app sends is decoded in the same process, by the same decoders, as your own
+uploads. A defect in a decoder can stop the engine for every app until it restarts. Where the engine takes video
+clips (`OP_FRAME_ENGINE_CLIPS`: on in an install of the engine alone, off beside the product), a clip of another app
+reaches the video file readers and the card's video decoder in that process too.
+
+**Clips are not kept.** A clip is written to a scratch file only the engine's user can read, under a random name, and
+the file is deleted when the call ends, however it ends. What a killed engine left is deleted at its next start. All
+clips together hold at most 2 GiB of the disk, and the clips of one app at most half of that.
+
+**A made-up video file cannot hold the engine.** The readers of MP4, MOV, WebM and Matroska stop after a number of steps
+and samples that a real file of that size does not reach, and refuse the file. At most four are read at once.
+
 ## Privacy: face data
 
 Face embeddings, person ids and person names are biometric and personal data. They are
@@ -264,8 +314,10 @@ is also plain data in the person's own photos. A project reads it by default: a 
 `plate_text` set marks its regions as such text, and each project then has a mode: `raw` stores the
 reading as text, and `off` reads, stores, shows and searches no text. A project gets the lower of its
 own mode and the deployment ceiling `OP_PLATE_TEXT_MAX_MODE` (default `raw`; `off` forces `off`
-everywhere), and a project with no mode of its own gets `raw` (owner decision, 6 December 2026). The
-people the project already serves see and search the text; what leaves the owner's hands is a choice:
+everywhere), and a project with no mode of its own gets `raw` (owner decision, 6 December 2026).
+Under a ceiling of `off` the engine also refuses `Plates`, alone and in `Analyze`, to every other app that
+calls it; its `Text` method reads any text in a picture and stays on.
+The people the project already serves see and search the text; what leaves the owner's hands is a choice:
 a share, link, guest answer or share zip carries it only when that share's own "include plate
 text" switch (`include_plate_text`) is on, off for a new share, and an export carries it only with
 the explicit include option. There is no mode that

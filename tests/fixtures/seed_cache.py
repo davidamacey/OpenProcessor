@@ -272,6 +272,9 @@ class CacheSetup:
     strategy: str = COPY_STRATEGY
     max_age: timedelta = policy.SEED_MAX_AGE
     cap_gb: float = DEFAULT_CACHE_GB
+    make_room: bool = False
+    """Apply the cap before every build too, not only at the first use: for a server that holds one run's seeds in
+    the memory or on the disk of a small host."""
 
 
 @dataclass(frozen=True)
@@ -495,11 +498,13 @@ class SeedCache(CacheJanitor):
         parent_db = parent.db_name if parent else ''
         try:
             if parent is None:
+                self._make_room()
                 with self._locks.hold(f'base:{key[:16]}', shared=True):
                     self._create(build, base)
             else:
                 assert seed.on is not None  # a parent entry exists only for a layered seed
                 with self._locks.hold(seed_lock_name(seed.on.recipe_id, key), shared=True):
+                    self._make_room()  # never the parent: its key is held
                     if not self._registered(parent.db_name):
                         raise _ParentGoneError
                     self._create(build, parent.db_name)
@@ -515,6 +520,10 @@ class SeedCache(CacheJanitor):
             raise
         timing.build_s += time.perf_counter() - started
         return _Entry(final, handle, built_at)
+
+    def _make_room(self) -> None:
+        if self._s.make_room:
+            self.evict()
 
     def _registered(self, db_name: str) -> bool:
         with self._registry() as conn:

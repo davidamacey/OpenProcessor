@@ -450,6 +450,20 @@ def pytest_configure(config: pytest.Config) -> None:
         '(VIDEO_SET_V_ROOT); set by tests/live/conftest.py from _classes.NEEDS_MEDIA_GPU; run by tier py-live-burn '
         '(docker/test/compose.media-gpu.yml), deselected from py-live and py-live-serial',
     )
+    config.addinivalue_line(
+        'markers',
+        'live_engine: live tests of the shared service on the real frame engine (docker/test/compose.real-engine.yml); '
+        'set by tests/live/conftest.py from _classes.NEEDS_REAL_ENGINE; run by tier py-gpu, deselected elsewhere',
+    )
+
+
+@pytest.hookimpl(specname='pytest_collection_modifyitems')
+def pytest_deselect_real_engine_tests(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """A run that does not name ``live_engine`` runs on the stub engine: its real-engine tests are
+    deselected. A second hook of its own, after the one that sets the markers."""
+    from _tiers import deselect_unless_asked
+
+    deselect_unless_asked(config, items, 'live_engine')
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -466,6 +480,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         ISOLATED,
         NEEDS_DIRECT_UPLOAD,
         NEEDS_MEDIA_GPU,
+        NEEDS_REAL_ENGINE,
         NEEDS_S3_OVERLAY,
         ON_SCALE_OVERLAY,
     )
@@ -480,6 +495,8 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.live_direct)
         if item.path.stem in NEEDS_MEDIA_GPU:
             item.add_marker(pytest.mark.live_burn)
+        if item.path.stem in NEEDS_REAL_ENGINE:
+            item.add_marker(pytest.mark.live_engine)
 
     def on_the_overlay(item: pytest.Item) -> int:
         if item.path.parent != live_dir or item.path.stem not in ON_SCALE_OVERLAY:

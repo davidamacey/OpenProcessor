@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -248,7 +249,7 @@ def test_the_wrapper_builds_the_view_starts_the_engine_alone_and_takes_it_down(
     for tool in ('docker', 'nvidia-smi'):
         (fake / tool).chmod(0o755)
     calls = tmp_path / 'calls'
-    env = dict(os.environ, PATH=f'{fake}:{os.environ["PATH"]}', CALLS=str(calls))
+    env = dict(os.environ, PATH=f'{fake}:{os.environ["PATH"]}', CALLS=str(calls), PY=sys.executable)
     done = subprocess.run(
         [
             *('bash', str(ROOT / 'scripts/bench/model_vram_table.sh'), '--card', '1'),

@@ -46,11 +46,15 @@ class _SyncClient:
         self.loads: list[str] = []
         self.lock = threading.Lock()
 
-    def is_model_ready(self, name: str, client_timeout: float | None = None) -> bool:
+    def is_model_ready(
+        self, name: str, client_timeout: float | None = None, headers: Any = None
+    ) -> bool:
         assert client_timeout, 'every sync control call carries a deadline'
         return name in self.ready
 
-    def load_model(self, name: str, client_timeout: float | None = None) -> None:
+    def load_model(
+        self, name: str, client_timeout: float | None = None, headers: Any = None
+    ) -> None:
         assert client_timeout, 'every sync control call carries a deadline'
         with self.lock:
             self.loads.append(name)
@@ -58,18 +62,20 @@ class _SyncClient:
             raise RuntimeError(f'failed to load {name}')
         self.ready.add(name)
 
-    def get_model_repository_index(self, *, as_json: bool, client_timeout: float) -> Any:
+    def get_model_repository_index(
+        self, *, as_json: bool, client_timeout: float, headers: Any = None
+    ) -> Any:
         assert client_timeout, 'every sync control call carries a deadline'
         return {'models': [{'name': name, 'state': 'READY'} for name in self.ready]}
 
     # the calls only a make-room policy uses (tests/clients/test_model_residency_make_room.py)
 
     def get_inference_statistics(
-        self, model_name: str, *, as_json: bool, client_timeout: float
+        self, model_name: str, *, as_json: bool, client_timeout: float, headers: Any = None
     ) -> Any:
         raise AssertionError('no make_room was given')
 
-    def unload_model(self, model_name: str, *, client_timeout: float) -> None:
+    def unload_model(self, model_name: str, *, client_timeout: float, headers: Any = None) -> None:
         raise AssertionError('no make_room was given')
 
 
@@ -123,7 +129,9 @@ def test_a_load_that_raced_another_process_counts_when_the_model_became_ready() 
 ):  # smoke: a load that raced another process counts when the model became ready
 
     class Racing(_SyncClient):
-        def load_model(self, name: str, client_timeout: float | None = None) -> None:
+        def load_model(
+            self, name: str, client_timeout: float | None = None, headers: Any = None
+        ) -> None:
             self.ready.add(name)  # another API worker's load finished first
             raise RuntimeError('model is being loaded')
 
@@ -211,7 +219,9 @@ class _InferringClient(_SyncClient):
         super().__init__()
         self.calls: list[str] = []
 
-    def load_model(self, name: str, client_timeout: float | None = None) -> None:
+    def load_model(
+        self, name: str, client_timeout: float | None = None, headers: Any = None
+    ) -> None:
         self.calls.append(f'load {name}')
         super().load_model(name, client_timeout)
 
@@ -358,7 +368,9 @@ class _CountingClient(_SyncClient):
         super().__init__(ready={'mobileclip2_s2_image_encoder', 'pe_text_encoder'})
         self.asked = 0
 
-    def is_model_ready(self, name: str, client_timeout: float | None = None) -> bool:
+    def is_model_ready(
+        self, name: str, client_timeout: float | None = None, headers: Any = None
+    ) -> bool:
         self.asked += 1
         return super().is_model_ready(name, client_timeout)
 

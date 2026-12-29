@@ -35,8 +35,8 @@ async def get_ingest_service(
     :func:`~src.services.curation.ingest_library_settings.project_recipe`). Refuses with 422
     ``processing_invalid`` for a ``stages`` that turns on what the choice has off, and with 503
     until the app has started, and with 503 when a detector is needed (the choice runs ``detect``) and
-    none is configured, and with 409 ``processing_invalid`` (``model_missing``) when the recipe runs ``pose``
-    or ``classify`` while its model is not installed. A caller that runs neither (a re-run of one other stage)
+    none is configured, and with 409 ``processing_invalid`` (``model_missing``) when the recipe runs ``pose``,
+    ``obb`` or ``classify`` while its model is not installed. A caller that runs neither (a re-run of one other stage)
     passes ``stage_models_required=False``."""
     from src.app.resources import get_async_model_pool, get_frame_engine_pool
     from src.main import app
@@ -58,6 +58,8 @@ async def get_ingest_service(
     if stage_models_required:
         if recipe.runs('pose'):
             await require_stage_model('pose')
+        if recipe.runs('obb'):
+            await require_stage_model('obb')
         if recipe.runs('classify_crops'):
             await require_stage_model('classify')
     if recipe.runs('detect') and not profile.detector_model:

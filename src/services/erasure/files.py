@@ -67,7 +67,12 @@ from src.domain.sidecar_tags import (
 from src.domain.storage_keys import is_quarantinable, original_sha
 from src.domain.wire_ids import parse_dashed, to_wire
 from src.services.erasure.pending import clear_in
-from src.services.erasure.transcripts import TRANSCRIPT, remove_transcripts
+from src.services.erasure.transcripts import (
+    TRANSCRIPT,
+    Removal,
+    remove_transcripts,
+    transcript_entries_of,
+)
 from src.services.jobs.front_outage import through_front_outage
 from src.services.library import quarantine
 
@@ -466,17 +471,18 @@ async def _remove_uploads(
     return row
 
 
-async def _remove_transcripts(project: ProjectRow, row: JobRow) -> JobRow:
-    """The file step of the transcripts: only while OpenTranscribe is configured and the sweep found it connected
-    (the sweep retries the rest)."""
+async def remove_transcript_files(project: ProjectRow, row: JobRow) -> Removal:
+    """The last step of an erasure job, after every local file: ask OpenTranscribe to erase the row's transcript
+    files, only while it is configured and the sweep found it connected (the sweep retries the rest). Once per job:
+    a chunk loop must not wait for a server that is down once per chunk."""
     from src.services.library.video import transcript_link
 
-    if not await transcript_link.link_usable():
-        return row
+    if not transcript_entries_of(row.pending_files) or not await transcript_link.link_usable():
+        return Removal(row)
     try:
         client = await transcript_link.open_client()
     except TranscribeError:
-        return row
+        return Removal(row)
     try:
         return await remove_transcripts(project.id, row, client)
     finally:
@@ -520,12 +526,10 @@ async def remove_pending(
     row: JobRow,
     *,
     store: RootedStore | None = None,
-    with_transcripts: bool = False,
 ) -> JobRow:
     """Remove the files of the row's pending list, after the rows that named them were committed,
     and clear each kind when it is done; the row after. Repeating it is safe: a file already gone
-    counts as done. The OpenTranscribe files go last, after every local one, and only when ``with_transcripts``
-    (the end of a job: a chunk loop must not wait for a server that is down once per chunk)."""
+    counts as done. The OpenTranscribe files stay on the list: they are :func:`remove_transcript_files`'s."""
     if not row.pending_files:
         return row
     # an unknown entry refuses the whole list before anything goes
@@ -542,6 +546,4 @@ async def remove_pending(
     row = await step(row, 'links', partial(_send_links, project), counted=False)
     if originals := split_entries(row.pending_files, project.lock_key).originals:
         row = await _remove_originals(project, row, originals)
-    if with_transcripts and split_entries(row.pending_files, project.lock_key).transcripts:
-        row = await _remove_transcripts(project, row)
     return row

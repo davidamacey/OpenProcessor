@@ -5,14 +5,23 @@
 //!
 //! [`probe`] is the other side, for `op-frame-engine health` (the container's health check): it
 //! asks a running engine `ModelReady` for the model `frame_engine`, as the API does before every
-//! photo under the ingest load profile.
+//! photo under the ingest load profile. [`check`] gives it a client of the clients file to sign in as.
 
 use std::future::Future;
+use std::path::Path;
 use std::time::Duration;
 
+use op_vision_proto::metadata::{
+    AUTHORIZATION_KEY, BEARER_PREFIX, CLIENT_KEY, QUEUE_CLASS_KEY, QueueClass,
+};
+use op_vision_server::clients::Clients;
+use tonic::Request;
+use tonic::metadata::MetadataValue;
+use tonic::transport::{Channel, Endpoint};
+
 use crate::pipeline::Pipeline;
-use crate::proto::ModelReadyRequest;
 use crate::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
+use crate::proto::{ModelReadyRequest, ServerLiveRequest};
 use crate::wire::contract::contract;
 
 /// Why the tick ended.
@@ -44,26 +53,88 @@ pub async fn run<P: Pipeline>(
     }
 }
 
-/// Whether the engine listening on `127.0.0.1:port` answers `ModelReady` true, within `timeout`
-/// for the connection and again for the call.
+/// The container's health check: whether the engine on `port` says it is ready, asked as a client of
+/// `clients_file` in the class every client may ask for.
+///
+/// A file that cannot be used does not fail the check by itself. The engine goes on with the clients it
+/// had, and a check that failed would have a healthy engine killed for a typing mistake; the call that
+/// needs no secret then says whether the process lives, and the log says what is wrong.
 ///
 /// # Errors
 ///
-/// The engine cannot be reached on the port within `timeout`, or the `ModelReady` call fails.
-pub async fn probe(port: u16, timeout: Duration) -> Result<bool, String> {
-    let channel = tonic::transport::Endpoint::from_shared(format!("http://127.0.0.1:{port}"))
+/// As [`probe`].
+pub async fn check(
+    port: u16,
+    timeout: Duration,
+    clients_file: Option<&Path>,
+) -> Result<bool, String> {
+    match clients_file.map(Clients::from_file).transpose() {
+        Ok(clients) => {
+            let sign_in = clients.as_ref().and_then(Clients::health_secret);
+            probe(port, timeout, sign_in).await
+        }
+        Err(e) => {
+            tracing::error!("the health check cannot sign in, so it asks only for life: {e}");
+            let answer = connect(port, timeout)
+                .await?
+                .server_live(ServerLiveRequest {})
+                .await
+                .map_err(|e| format!("ServerLive: {e}"))?;
+            Ok(answer.into_inner().live)
+        }
+    }
+}
+
+async fn connect(
+    port: u16,
+    timeout: Duration,
+) -> Result<GrpcInferenceServiceClient<Channel>, String> {
+    Endpoint::from_shared(format!("http://127.0.0.1:{port}"))
         .map_err(|e| e.to_string())?
         .connect_timeout(timeout)
         .timeout(timeout)
         .connect()
         .await
-        .map_err(|e| format!("no engine on port {port}: {e}"))?;
+        .map(GrpcInferenceServiceClient::new)
+        .map_err(|e| format!("no engine on port {port}: {e}"))
+}
+
+/// Whether the engine listening on `127.0.0.1:port` answers `ModelReady` true, within `timeout`
+/// for the connection and again for the call. `sign_in` is a client's name and secret; an engine on
+/// loopback without a clients file needs none.
+///
+/// # Errors
+///
+/// The engine cannot be reached on the port within `timeout`, or the `ModelReady` call fails.
+pub async fn probe(
+    port: u16,
+    timeout: Duration,
+    sign_in: Option<(&str, &str)>,
+) -> Result<bool, String> {
     let model = &contract().model;
-    let answer = GrpcInferenceServiceClient::new(channel)
-        .model_ready(ModelReadyRequest {
-            name: model.name.clone(),
-            version: model.version.clone(),
-        })
+    let mut request = Request::new(ModelReadyRequest {
+        name: model.name.clone(),
+        version: model.version.clone(),
+    });
+    if let Some((name, secret)) = sign_in {
+        // the parse error is not shown: it would be the secret's
+        let ascii = |value: String| {
+            MetadataValue::try_from(value)
+                .map_err(|_| "the client of the health check cannot be sent as metadata".to_owned())
+        };
+        let mut bearer = ascii(format!("{BEARER_PREFIX}{secret}"))?;
+        bearer.set_sensitive(true);
+        let metadata = request.metadata_mut();
+        metadata.insert(AUTHORIZATION_KEY, bearer);
+        metadata.insert(CLIENT_KEY, ascii(name.to_owned())?);
+        metadata.insert(
+            QUEUE_CLASS_KEY,
+            MetadataValue::from_static(QueueClass::Backfill.as_str()),
+        );
+    }
+    let answer = connect(port, timeout)
+        .await?
+        .model_ready(request)
         .await
         .map_err(|e| format!("ModelReady: {e}"))?;
     Ok(answer.into_inner().ready)
@@ -73,7 +144,6 @@ pub async fn probe(port: u16, timeout: Duration) -> Result<bool, String> {
 mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-    use std::time::Instant;
 
     use tokio::sync::Notify;
 
@@ -105,7 +175,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    // the clock of the test, not the host's: a busy host counted two probes where a quiet one counts four
+    #[tokio::test(start_paused = true)]
     async fn it_probes_on_its_period_and_at_once_when_woken() {
         let p = Arc::new(Probed::default());
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -119,19 +190,16 @@ mod tests {
             }
         });
         tokio::time::sleep(Duration::from_millis(130)).await;
-        let periodic = p.checks.load(Ordering::SeqCst);
-        assert!(
-            (3..=5).contains(&periodic),
-            "{periodic} probes in 130 ms at a 40 ms period"
+        assert_eq!(
+            p.checks.load(Ordering::SeqCst),
+            4,
+            "at 0, 40, 80 and 120 ms"
         );
-        let t = Instant::now();
-        let before = p.checks.load(Ordering::SeqCst);
         p.wake.notify_one();
-        while p.checks.load(Ordering::SeqCst) == before && t.elapsed() < Duration::from_secs(1) {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-        assert!(
-            t.elapsed() < Duration::from_millis(30),
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(
+            p.checks.load(Ordering::SeqCst),
+            5,
             "a woken tick does not wait out its period"
         );
         stop.send(()).expect("stop");
@@ -152,7 +220,7 @@ mod tests {
         let free = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = free.local_addr().expect("addr").port();
         drop(free);
-        let answer = probe(port, Duration::from_millis(500)).await;
+        let answer = probe(port, Duration::from_millis(500), None).await;
         assert!(answer.expect_err("nothing there").contains("no engine"));
     }
 }

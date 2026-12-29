@@ -1,6 +1,7 @@
 """The model settings objects of the frame engine plan after the main detector: the later
 detectors of ``more_detectors``, the detector of the branch ``region``, the key-point model of
-the branch ``pose`` and the classifier of the branch ``classify_crops``
+the branch ``pose``, the rotated-box model of the branch ``obb`` and the classifier of the branch
+``classify_crops``
 (:mod:`src.domain.frame_engine_wire` parses them and checks the rules between them; the
 classifier's parser is here). Pure rules, standard library only.
 """
@@ -71,9 +72,9 @@ class RegionDetectorSpec:
 
 
 @dataclass(frozen=True)
-class PoseSpec:
-    """The key-point model of the branch ``pose``: its own letterbox of the whole photo, rows of a
-    box, a score, a class and the key points of that box."""
+class _WholeFrameSpec:
+    """A model of its own branch over its own letterbox of the whole photo. Two specs of different
+    branches are never equal (a dataclass compares its class)."""
 
     model: str
     input_size: int
@@ -89,6 +90,15 @@ class PoseSpec:
         if not self.suppression.is_empty:
             body['suppression'] = self.suppression.to_json()
         return body
+
+
+class PoseSpec(_WholeFrameSpec):
+    """The key-point model of the branch ``pose``: rows of a box, a score, a class and the key
+    points of that box."""
+
+
+class ObbSpec(_WholeFrameSpec):
+    """The rotated-box model of the branch ``obb``: rows of a rotated box, a score and a class."""
 
 
 @dataclass(frozen=True)

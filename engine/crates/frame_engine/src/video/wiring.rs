@@ -9,6 +9,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use gpu_nn::kernels::{Options, open_runtime};
 use gpu_track::dcf::device::DcfKernels;
@@ -24,7 +25,7 @@ use super::analysers::{Detectors, EngineAnalysers, OBJECT_FILL};
 use super::card::{Card, CardParts, GpuPixelsFactory};
 use super::device::{FileSources, NvdecDecoders};
 use super::encoders::{GroupEncoder, plan_crop_encoder, plan_profile};
-use super::metrics::VideoMetrics;
+use super::metrics::{RunSink, VideoMetrics};
 use super::models::{self, DetectorFacts, ModelFactsError};
 use super::proto::ModelStatus;
 use super::service::{Decoders, Deps, Facts, ServiceConfig, VideoService, serve};
@@ -32,8 +33,10 @@ use super::settings::{
     DRAIN, EVENT_QUEUE, FACE_THRESHOLD, FaceInput, IDLE, OBJECT_THRESHOLD, TrackerProfile,
     VideoSettings,
 };
+use super::slots::Admission;
 use super::stage::VideoCalls;
 use crate::engine::GpuPipeline;
+use crate::front::door::Door;
 use crate::pipeline::Pipeline;
 use crate::repository::ModelRepository;
 use crate::settings::Settings;
@@ -98,9 +101,6 @@ pub fn analyser_config(
             s.face_model, faces.input_size
         )));
     }
-    let profile = tracker_profile(&s.tracker_profile, shipped).map_err(ModelFactsError::Invalid)?;
-    let encoders = plan_profile(&profile, root)
-        .map_err(|e| ModelFactsError::Invalid(format!("OP_VIDEO_TRACKER_PROFILE: {e}")))?;
     Ok(AnalyserConfig {
         objects: Some(ObjectModel {
             name: s.object_model.clone(),
@@ -108,10 +108,28 @@ pub fn analyser_config(
             fill: OBJECT_FILL,
             threshold: OBJECT_THRESHOLD,
         }),
+        labels: objects.labels,
+        ..shared_config(s, root, shipped, faces.input_size)?
+    })
+}
+
+/// The settings every video shares, with no object detector: all a clip of the task layer starts from,
+/// which names its own detector and has its faces found on its stills.
+fn shared_config(
+    s: &VideoSettings,
+    root: &Path,
+    shipped: &Path,
+    face_size: u32,
+) -> Result<AnalyserConfig, ModelFactsError> {
+    let profile = tracker_profile(&s.tracker_profile, shipped).map_err(ModelFactsError::Invalid)?;
+    let encoders = plan_profile(&profile, root)
+        .map_err(|e| ModelFactsError::Invalid(format!("OP_VIDEO_TRACKER_PROFILE: {e}")))?;
+    Ok(AnalyserConfig {
+        objects: None,
         faces: FaceModel {
             spec: FaceSpec {
                 detector: s.face_model.clone(),
-                input_size: faces.input_size,
+                input_size: face_size,
                 recogniser: String::new(),
                 batch: 1,
                 score_min: f64::from(FACE_THRESHOLD),
@@ -123,7 +141,7 @@ pub fn analyser_config(
                 regions: Vec::new(),
             },
         },
-        labels: objects.labels,
+        labels: Vec::new(),
         interval: s.object_interval,
         faces_interval: s.object_interval,
         profile: Arc::new(profile),
@@ -269,13 +287,9 @@ fn facts(
     }
 }
 
-/// Loads the two models the service needs; a refusal is kept for `Status`.
-async fn load_models(
-    repository: &dyn ModelRepository,
-    s: &VideoSettings,
-    encoders: &[String],
-) -> Option<String> {
-    for name in [&s.object_model, &s.face_model].into_iter().chain(encoders) {
+/// Loads the models the service needs; a refusal is kept for `Status`.
+async fn load_models(repository: &dyn ModelRepository, names: &[String]) -> Option<String> {
+    for name in names {
         if repository.is_ready(name) {
             continue;
         }
@@ -312,21 +326,59 @@ pub struct Resources<C: VideoCalls> {
     pub precision: &'static str,
     /// Where each run's stage totals go ([`crate::video::metrics::VideoMetrics::sink`] in the engine).
     pub on_run_end: crate::video::metrics::RunSink,
+    /// The engine's door, which stands before this service too.
+    pub door: Door,
 }
 
-/// Starts the service on `listener` with `video`'s settings: it serves until the engine stops it
-/// ([`VideoTask::finished`]) or SIGTERM or SIGINT, then drains.
+/// How a service of this process takes its videos, beside what every one shares.
+#[derive(Debug, Clone)]
+pub struct Serving {
+    /// The folders its videos lie under.
+    pub media_roots: Vec<String>,
+    /// How long a run waits for a client that does not read.
+    pub idle: Duration,
+    /// The events a run may have in flight.
+    pub queue: usize,
+    /// Whether the default detectors are the service's own: read at start, loaded, and what it is
+    /// ready by. Without them it runs only what a request names, once that is loaded.
+    pub default_models: bool,
+    /// The slots of the other service of this card, which this one shares; `None` where it is the only
+    /// one.
+    pub slots: Option<Admission>,
+}
+
+impl Serving {
+    /// The product's: its media mounts, and an analysis job that may take its time over a window.
+    #[must_use]
+    pub fn product(video: &VideoSettings) -> Self {
+        Self {
+            media_roots: video.media_roots.clone(),
+            idle: IDLE,
+            queue: EVENT_QUEUE,
+            default_models: true,
+            slots: None,
+        }
+    }
+}
+
+/// Makes a service of `video`'s settings, with no port: it runs what [`VideoService::run`] is handed,
+/// or what [`serve_on`] takes from callers. Its models load beside it, and its status is "not ready"
+/// until they do.
 ///
 /// # Errors
 ///
 /// The text naming what could not start: the models' manifests, the card's kernels or NVDEC.
-pub fn start<C: VideoCalls>(
+pub fn build<C: VideoCalls>(
     video: VideoSettings,
-    listener: TcpListener,
+    serving: Serving,
     res: Resources<C>,
-) -> Result<VideoTask, String> {
-    let config =
-        analyser_config(&video, &res.model_dir, &res.profiles).map_err(|e| e.to_string())?;
+) -> Result<VideoService, String> {
+    let config = if serving.default_models {
+        analyser_config(&video, &res.model_dir, &res.profiles)
+    } else {
+        shared_config(&video, &res.model_dir, &res.profiles, RECT_FACE_SIDE)
+    };
+    let config = config.map_err(|e| e.to_string())?;
     let encoder_names: Vec<String> = config
         .encoders
         .models()
@@ -355,7 +407,14 @@ pub fn start<C: VideoCalls>(
             Arc::clone(&load_error),
             res.precision,
         );
-        Arc::new(move || facts(&detectors, &video, precision, &identity, &load_error))
+        Arc::new(move || {
+            let mut now = facts(&detectors, &video, precision, &identity, &load_error);
+            if !serving.default_models {
+                // a request is refused by the models it names, where it is checked
+                (now.ready, now.not_ready_reason) = (true, String::new());
+            }
+            now
+        })
     };
     let deps = Deps {
         sources: Arc::new(FileSources),
@@ -369,29 +428,48 @@ pub fn start<C: VideoCalls>(
             detectors,
         )),
     };
+    let slots = match serving.slots {
+        Some(shared) => Ok(shared),
+        None => Admission::new(video.slots, video.fresh_slots),
+    };
     let service = VideoService::new(
         ServiceConfig {
-            slots: video.slots,
-            fresh_slots: video.fresh_slots,
-            media_roots: video.media_roots.clone(),
-            idle: IDLE,
-            queue: EVENT_QUEUE,
+            admission: slots.map_err(|e| e.to_string())?,
+            media_roots: serving.media_roots,
+            idle: serving.idle,
+            queue: serving.queue,
             on_run_end: res.on_run_end,
         },
         deps,
         facts,
-    )
-    .map_err(|e| e.to_string())?;
-    let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
-    let mut int = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
+    );
     // the models load beside the serving: `Status` answers "not ready" until they do
     let repository = res.repository;
+    let defaults = [video.object_model, video.face_model];
+    let defaults = defaults.into_iter().filter(|_| serving.default_models);
+    let needed: Vec<String> = defaults.chain(encoder_names).collect();
     tokio::spawn(async move {
-        if let Some(why) = load_models(&*repository, &video, &encoder_names).await {
+        if let Some(why) = load_models(&*repository, &needed).await {
             tracing::error!("{why}");
             *load_error.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
         }
     });
+    Ok(service)
+}
+
+/// Gives `service` a port: it serves on `listener`, behind `door`, until the engine stops it
+/// ([`VideoTask::finished`]) or SIGTERM or SIGINT, then drains.
+///
+/// # Errors
+///
+/// The text of a signal that cannot be watched.
+pub fn serve_on(
+    service: VideoService,
+    listener: TcpListener,
+    door: Door,
+) -> Result<VideoTask, String> {
+    let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
+    let mut int = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
     let serving = service.clone();
     let handle = tokio::spawn(async move {
@@ -402,7 +480,7 @@ pub fn start<C: VideoCalls>(
                 _ = stop_rx => {}
             }
         };
-        if let Err(e) = serve(listener, serving, DRAIN, stop).await {
+        if let Err(e) = serve(listener, &door, serving, DRAIN, stop).await {
             tracing::error!("the video service stopped: {e}");
         }
     });
@@ -411,6 +489,82 @@ pub fn start<C: VideoCalls>(
         handle,
         service,
     })
+}
+
+/// Starts the service on `listener` with `video`'s settings.
+///
+/// # Errors
+///
+/// As [`build`] and [`serve_on`].
+pub fn start<C: VideoCalls>(
+    video: VideoSettings,
+    listener: TcpListener,
+    res: Resources<C>,
+) -> Result<VideoTask, String> {
+    let (serving, door) = (Serving::product(&video), res.door.clone());
+    serve_on(build(video, serving, res)?, listener, door)
+}
+
+/// What this engine process lends a service over its models.
+///
+/// # Errors
+///
+/// The text naming what is missing: the in-process models, the card's facts.
+fn resources(
+    settings: &Settings,
+    pipeline: &Arc<GpuPipeline>,
+    on_run_end: RunSink,
+    door: &Door,
+) -> Result<Resources<impl VideoCalls>, String> {
+    let (Some(model_dir), Some(repository)) = (&settings.native.model_dir, pipeline.repository())
+    else {
+        return Err("the videos need the in-process models: set OP_FRAME_ENGINE_MODEL_DIR".into());
+    };
+    let (major, minor) = pipeline
+        .gpu()
+        .context()
+        .compute_capability()
+        .map_err(|e| format!("the card's compute capability: {e}"))?;
+    let capability = (major.unsigned_abs(), minor.unsigned_abs());
+    Ok(Resources {
+        parts: pipeline.gpu().video_parts(),
+        repository,
+        model_dir: model_dir.clone(),
+        profiles: PathBuf::from(SHIPPED_PROFILES),
+        precision: settings
+            .native
+            .yolo_precision
+            .resolve(capability, "the video detectors")
+            .name(),
+        on_run_end,
+        door: door.clone(),
+    })
+}
+
+/// The service that runs the clips of the task layer in this process, as `serving` says: the models and
+/// the card of the product's, no port, and none of its metrics. It runs on the slots of `video`, the
+/// product's service, so clips add no video to the card; every slot is a clip's where there is none.
+///
+/// # Errors
+///
+/// As [`spawn`].
+pub fn for_clips(
+    settings: &Settings,
+    pipeline: &Arc<GpuPipeline>,
+    serving: Serving,
+    video: Option<&VideoTask>,
+    door: &Door,
+) -> Result<VideoService, String> {
+    let slots = match video {
+        Some(video) => video.service.slots().clips(),
+        None => Admission::of_clips(settings.video.slots).map_err(|e| e.to_string())?,
+    };
+    let serving = Serving {
+        slots: Some(slots),
+        ..serving
+    };
+    let res = resources(settings, pipeline, Arc::new(|_| {}), door)?;
+    build(settings.video.clone(), serving, res)
 }
 
 /// Starts the service of this engine process if `OP_VIDEO_ENGINE_PORT` is set.
@@ -422,39 +576,17 @@ pub async fn spawn(
     settings: &Settings,
     pipeline: &Arc<GpuPipeline>,
     metrics: &VideoMetrics,
+    door: &Door,
 ) -> Result<Option<VideoTask>, String> {
     let video = settings.video.clone();
     let Some(port) = video.port else {
         return Ok(None);
     };
-    let (Some(model_dir), Some(repository)) = (&settings.native.model_dir, pipeline.repository())
-    else {
-        return Err(
-            "OP_VIDEO_ENGINE_PORT needs the in-process models: set OP_FRAME_ENGINE_MODEL_DIR"
-                .into(),
-        );
-    };
-    let listener = TcpListener::bind(("0.0.0.0", port))
+    let listener = TcpListener::bind((door.address(), port))
         .await
         .map_err(|e| format!("the video service cannot listen on port {port}: {e}"))?;
-    let (major, minor) = pipeline
-        .gpu()
-        .context()
-        .compute_capability()
-        .map_err(|e| format!("the card's compute capability: {e}"))?;
-    let capability = (major.unsigned_abs(), minor.unsigned_abs());
-    let res = Resources {
-        parts: pipeline.gpu().video_parts(),
-        repository,
-        model_dir: model_dir.clone(),
-        profiles: PathBuf::from(SHIPPED_PROFILES),
-        precision: settings
-            .native
-            .yolo_precision
-            .resolve(capability, "the video detectors")
-            .name(),
-        on_run_end: metrics.sink(),
-    };
+    let res = resources(settings, pipeline, metrics.sink(), door)
+        .map_err(|why| format!("OP_VIDEO_ENGINE_PORT: {why}"))?;
     let slots = video.slots;
     let task = start(video, listener, res)?;
     let service = task.service.clone();
@@ -476,7 +608,10 @@ mod tests {
     use gpu_video::demux::StreamInfo;
     use gpu_video::session::Decoder;
 
-    use super::{MAX_FACES, RepositoryDetectors, facts, open_decoders, tracker_profile};
+    use super::{
+        MAX_FACES, RECT_FACE_SIDE, RepositoryDetectors, analyser_config, facts, open_decoders,
+        shared_config, tracker_profile,
+    };
     use crate::proto::{ModelConfig, ModelStatistics};
     use crate::repository::{IndexEntry, ModelRepository, RepositoryError};
     use crate::video::analysers::Detectors;
@@ -635,6 +770,17 @@ mod tests {
             ready(&detectors),
             "a loaded detector that goes away does not unready it"
         );
+    }
+
+    #[test]
+    fn a_clip_needs_neither_of_the_products_detectors() {
+        let empty = tempfile::tempdir().expect("a repository of no models");
+        let shipped = Path::new(crate::video::test_support::SHIPPED_PROFILES);
+        let video = settings(&[]);
+        assert!(analyser_config(&video, empty.path(), shipped).is_err());
+        let config = shared_config(&video, empty.path(), shipped, RECT_FACE_SIDE);
+        let config = config.expect("the tracker alone");
+        assert!(config.objects.is_none() && config.labels.is_empty());
     }
 
     fn settings(vars: &[(&str, &str)]) -> VideoSettings {

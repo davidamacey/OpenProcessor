@@ -35,6 +35,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench.letterbox import letterbox_to_square
 from scripts.datasets import bench_set
+from src.config.engine_client import engine_headers
 from src.domain.image_geometry import undo_letterbox
 
 
@@ -110,7 +111,7 @@ def gpu_decode_row(client: Any, model: str, data: bytes) -> list[list[float]]:
         inp = grpcclient.InferInput(name, [1], 'BYTES')
         inp.set_data_from_numpy(np.array([value], dtype=np.object_))
         inputs.append(inp)
-    result = client.infer(wire.MODEL_NAME, inputs, client_timeout=120)
+    result = client.infer(wire.MODEL_NAME, inputs, client_timeout=120, headers=engine_headers())
     status = result.as_numpy(engine_out.STATUS)[0]
     if status not in (b'ok', 'ok'):
         raise SystemExit(f'the frame engine declined an image: {status!r}')
@@ -162,7 +163,10 @@ def run(args: argparse.Namespace) -> int:
             inp = grpcclient.InferInput('images', list(data.shape), dtype.upper())
             inp.set_data_from_numpy(data)
             res = client.infer(
-                name, [inp], outputs=[grpcclient.InferRequestedOutput(o) for o in OUTPUTS]
+                name,
+                [inp],
+                outputs=[grpcclient.InferRequestedOutput(o) for o in OUTPUTS],
+                headers=engine_headers(),
             )
             fused = res.as_numpy('output0')
             for i, r in enumerate(chunk):

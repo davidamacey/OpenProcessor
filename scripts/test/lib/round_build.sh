@@ -65,7 +65,7 @@ scan_static_hash() {
     {
         git -C "$ROOT" ls-files -s -- "${extra[@]}"
         ((${#sources[@]} == 0)) || git -C "$ROOT/$context" ls-files -s -- "${sources[@]}" \
-            | rg '(requirements[^/]*\.txt|\.lock|package(-lock)?\.json|go\.(mod|sum)|\.pin|pins\.txt)$'
+            | grep -E '(requirements[^/]*\.txt|\.lock|package(-lock)?\.json|go\.(mod|sum)|\.pin|pins\.txt)$'
         [[ $dockerfile != Dockerfile ]] || printf 'FFMPEG_BASE_IMAGE=%s\n' "${FFMPEG_BASE_IMAGE:-}"
     } | sha256sum | cut -d' ' -f1
 }
@@ -217,7 +217,7 @@ _selects() {
 # The features every CPU-side Rust tier builds with, from the `features=` of their `select` in tiers.toml (the one
 # list; the GPU tier's own list is GPU_FEATURES below).
 cpu_features() {
-    _selects nextest | rg -o 'features=\S+' | cut -d= -f2 | tr ',' '\n' | sort -u | paste -sd, -
+    _selects nextest | grep -oE 'features=[^[:space:]]+' | cut -d= -f2 | tr ',' '\n' | sort -u | paste -sd, -
 }
 
 # One debug archive holds every CPU-side test binary with every CPU feature on, built once; each tier runs its own
@@ -248,7 +248,7 @@ build_archive_native_bin() {
 # the ignored ones. scripts/dev/gate_verdict.py --round reads `ids_universe-pytest.txt` and `ids_universe-nextest.txt`.
 partition_expression() {
     local markers
-    markers=$(_selects pytest | rg -o '[A-Za-z_][A-Za-z_0-9]*' | rg -vx 'and|or|not' | sort -u | paste -sd' ' - | sed 's/ / or /g')
+    markers=$(_selects pytest | grep -oE '[A-Za-z_][A-Za-z_0-9]*' | grep -vxE 'and|or|not' | sort -u | paste -sd' ' - | sed 's/ / or /g')
     printf 'not no_such_marker or %s' "$markers"
 }
 

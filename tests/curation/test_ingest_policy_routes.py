@@ -10,11 +10,17 @@ from typing import Any
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
+from _switch_sets import faces_switch
 from config_store.memory_settings import current
 from fastapi.testclient import TestClient
 
+from curation.ingest_fakes import project_has_no_stored_choice
 from curation.sqlite_record import passthrough_tx
+from src.config.settings import ServedModels
 from src.db.repos.policy_preview_reads import PreviewRow
+from src.domain.processing_choice import resolve_choice
+from src.services.curation import ingest_library_settings
+from src.services.curation.processing_store import StoredProcessing
 
 
 URL = '/curation/projects/default/ingest/policy'
@@ -62,6 +68,7 @@ def client(tmp_path: Any, monkeypatch: pytest.MonkeyPatch):
     registry = InMemoryRegistry()
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     monkeypatch.setattr('src.routers.curation.ingest_policy.get_class_registry', lambda: registry)
+    project_has_no_stored_choice(monkeypatch)
 
     from _curation_app import shared_curation_app
 
@@ -239,3 +246,45 @@ def test_a_listing_cut_at_the_cap_says_it_is_truncated(
     monkeypatch.setattr('src.services.curation.ingest_policy_preview.PREVIEW_MAX_ITEMS', 3)
     body = client.post(f'{URL}/preview', json={'embedding': {'mode': 'all'}}).json()
     assert (body['total_items'], body['scanned'], body['truncated']) == (4, 3, True)
+
+
+@pytest.mark.parametrize(
+    ('stages', 'unknown'),
+    [
+        ({'detect'}, ['large vehicle', 'person standing', 'unicorn']),
+        ({'detect', 'obb'}, ['person standing', 'unicorn']),
+        ({'detect', 'pose'}, ['large vehicle', 'unicorn']),
+        ({'detect', 'pose', 'obb'}, ['unicorn']),
+    ],
+)
+def test_the_names_of_a_box_model_are_known_while_the_choice_runs_its_stage(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+    stages: set[str],
+    unknown: list[str],
+) -> None:
+    for model, label in (
+        (ServedModels.POSE_MODEL, 'person standing'),
+        (ServedModels.OBB_MODEL, 'large vehicle'),
+    ):
+        (tmp_path / model).mkdir()
+        (tmp_path / model / 'labels.txt').write_text(f'{label}\n')
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
+
+    async def read(_session: Any, _project: Any, kind: Any) -> StoredProcessing:
+        choice = resolve_choice(kind, stages=stages, allowed=faces_switch(True))
+        return StoredProcessing(choice, 1, None)
+
+    monkeypatch.setattr(ingest_library_settings.processing_store, 'read', read)
+
+    answer = client.put(
+        URL,
+        json={
+            'expected_revision': 0,
+            'detect': {'exclude_classes': ['large vehicle', 'person standing', 'unicorn']},
+        },
+    )
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()['unknown_names'] == unknown

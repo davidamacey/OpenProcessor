@@ -34,7 +34,7 @@ def test_an_alias_bomb_is_a_clean_issue_not_a_hang(tmp_path: Path) -> None:
     issues = IssueCollector()
     started = time.monotonic()
     splits, names = yolo.discover_yolo(tmp_path, issues)
-    assert time.monotonic() - started < 1.0
+    assert time.monotonic() - started < 10  # a hang check, not a speed one
     assert (splits, names) == ({}, {})
     assert _codes(issues) == ['data_yaml_invalid']
 

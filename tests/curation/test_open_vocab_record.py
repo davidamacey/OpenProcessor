@@ -13,6 +13,7 @@ from collections import Counter
 from types import SimpleNamespace
 from typing import Any, cast
 
+import httpx
 import pytest
 from sqlalchemy.exc import OperationalError
 
@@ -23,8 +24,13 @@ from src.services.curation.ingest import CurationIngestService
 from src.services.curation.open_vocab_run import OpenVocabImageResult, SegmentImage
 from src.services.curation.reprocess_models import ReprocessScopeResult
 from src.services.curation.reprocess_targets import ReprocessTargetsError
+from src.services.detection import segmenter_state
 from src.services.detection.open_vocab_set import decode_open_vocab_set
-from src.services.detection.segmenter_http import SegmenterCallError
+from src.services.detection.segmenter_http import (
+    SegmenterCallError,
+    SegmentPrompt,
+    segment_image_prompts_http,
+)
 from tests._fake_args import fake_as
 
 
@@ -269,3 +275,55 @@ async def test_the_ingest_hook_never_raises_and_marks_nothing_when_the_config_st
     monkeypatch.setattr(ingest, 'current_active_set', broken)
     assert not await ingest.schedule_open_vocab_after_ingest(['a' * 32], stage_on=True)
     assert ledger.entries == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('retry_after', 'answered', 'failed', 'not_attempted'),
+    [('5', 5, 0, 0), (None, 0, 3, 2)],
+)
+async def test_a_pass_waits_for_a_loading_segmenter_and_stops_at_a_broken_one(
+    ledger: Ledger,
+    monkeypatch: pytest.MonkeyPatch,
+    retry_after: str | None,
+    answered: int,
+    failed: int,
+    not_attempted: int,
+) -> None:
+    """A pass that starts on an idle segmenter meets 503 with ``Retry-After`` for each photo until
+    the model is there, and answers every photo; without the header it is an outage."""
+    monkeypatch.setenv('OP_SEGMENTER_URL', 'http://segmenter:8000')
+
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(segmenter_state, '_sleep', no_sleep)
+    calls: list[int] = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if retry_after is None or len(calls) % 2:
+            headers = {} if retry_after is None else {'Retry-After': retry_after}
+            return httpx.Response(503, headers=headers)
+        return httpx.Response(200, json={'results': [{'prompt': 'cone', 'candidates': []}]})
+
+    class _Segmenter(httpx.AsyncClient):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            kwargs['transport'] = httpx.MockTransport(handler)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, 'AsyncClient', _Segmenter)
+
+    async def one_photo(
+        _service: Any, _photo: StoredPhoto, *_a: Any, segment: SegmentImage, **_k: Any
+    ) -> OpenVocabImageResult:
+        await segment(b'jpeg', [SegmentPrompt('cone', 4)], return_masks=False)
+        return OpenVocabImageResult(calls=1)
+
+    monkeypatch.setattr(svc, 'run_open_vocab_image', one_photo)
+    result = ReprocessScopeResult(scope='open_vocab')
+    run = svc.OpenVocabPass(SET, None, segment_image_prompts_http, result, svc.GateContext())
+    await run.run_images(fake_as(CurationIngestService, object()), [_photo(n) for n in range(1, 6)])
+
+    assert (result.queued, result.failed) == (answered, failed)
+    assert result.detail.get('not_attempted_segmenter_down', 0) == not_attempted

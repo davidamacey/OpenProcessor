@@ -14,6 +14,13 @@ CPU waiting share when the pass has those side files.
 ``compare`` also says, per row, whether the two sides gave the same answers, from the answers files
 of the load client: for the photos both sides saw, whether a ``discrete`` digest differs that does
 not also differ between the A legs.
+
+``compare`` reads the row files of ``video_rows.sh`` too, one figure a line: video hours per wall
+hour, frames decoded per second and the streams served. A video row that a leg does not have is a
+failed run: it is named and the exit code is 1.
+
+A figure is ``faster`` or ``slower`` only if the medians differ by more than twice the spread of the
+A legs; A legs that spread by more than 3 % give ``no verdict``.
 """
 
 from __future__ import annotations
@@ -37,6 +44,8 @@ from scripts.bench.engine_speed import thread_time
 
 Row = dict[str, Any]
 PREFIX = 'op_frame_engine_'
+#: A legs that differ among themselves by more than this give no verdict.
+SPREAD_LIMIT = 0.03
 
 
 def read_rows(path: Path) -> list[Row]:
@@ -318,7 +327,7 @@ def spread(values: list[float]) -> float | None:
 def verdict(base: list[float], variant: list[float]) -> str:
     """Whether the variant's median differs from the base's by more than twice the base spread."""
     noise = spread(base)
-    if noise is None or len(variant) < 2:
+    if noise is None or noise > SPREAD_LIMIT or len(variant) < 2:
         return 'no verdict'
     change = statistics.median(variant) / statistics.median(base) - 1
     if abs(change) <= 2 * noise:
@@ -399,6 +408,77 @@ def judged_table(first: list[list[Row]], second: list[list[Row]]) -> list[str]:
     if len(lines) == 1:
         msg = 'the two sides share no row label'
         raise ValueError(msg)
+    return lines
+
+
+class MissingRowsError(ValueError):
+    """A comparison with rows that a leg does not have; ``lines`` is the table of the others."""
+
+    def __init__(self, labels: list[str], lines: list[str]) -> None:
+        super().__init__(f'video rows missing from a leg: {", ".join(labels)}')
+        self.lines = lines
+
+
+def is_video(row: Row) -> bool:
+    """Whether the row is one of ``video_rows.sh``."""
+    return 'raw' in row and 'value' in row
+
+
+#: The video figures that are judged; a higher value is better.
+VIDEO_FIGURES = (
+    ('hours/h', lambda row: row['value']),
+    ('frames/s', lambda row: row['raw']['frames_decoded'] / row['raw']['wall_s']),
+)
+
+
+def video_refusal(sides: list[list[Row]], legs: list[int]) -> str | None:
+    """Why a video row's figures cannot be judged, or ``None``."""
+    if any(len(rows) < count for rows, count in zip(sides, legs, strict=True)):
+        return 'no verdict: a leg has no row'
+    if len({row['raw']['clips'] for rows in sides for row in rows}) > 1:
+        return 'no verdict: the streams served differ'
+    return None
+
+
+def video_line(label: str, figure: str, sides: list[list[float]], refusal: str | None) -> str:
+    rate_a, rate_b = (median_or_none(values) for values in sides)
+    noise = spread(sides[0])
+    ratio = f'{rate_b / rate_a:5.2f}' if rate_a and rate_b is not None else f'{"-":>5}'
+    if refusal is None and len(sides[1]) > 1 and noise is not None and noise > SPREAD_LIMIT:
+        refusal = f'no verdict: the A legs spread over {100 * SPREAD_LIMIT:.0f} %'
+    return (
+        f'{label:44} {figure:9} {cell(rate_a, 9)} {cell(rate_b, 9)} {ratio} '
+        f'{cell(None if noise is None else 100 * noise, 9)}  {refusal or verdict(*sides)}'
+    )
+
+
+def video_compare(first: list[list[Row]], second: list[list[Row]]) -> list[str]:
+    """Each video row of either side: its figures, medians over the legs, and their verdicts."""
+    mine, theirs = by_label(first), by_label(second)
+    legs = [len(first), len(second)]
+    lines = [f'{"row":44} {"figure":9} {"A":>9} {"B":>9} {"B/A":>5} {"A spread%":>9}  verdict']
+    missing = []
+    for label in dict.fromkeys([*mine, *theirs]):
+        sides = [mine.get(label, []), theirs.get(label, [])]
+        short = [
+            name for name, rows, count in zip('AB', sides, legs, strict=True) if len(rows) < count
+        ]
+        if short:
+            missing.append(f'{label} ({", ".join(short)})')
+        refusal = video_refusal(sides, legs)
+        lines += [
+            video_line(label, figure, [[value(row) for row in rows] for rows in sides], refusal)
+            for figure, value in VIDEO_FIGURES
+        ]
+        served = [sorted({row['raw']['clips'] for row in rows}) for rows in sides]
+        same = 'same' if served[0] == served[1] and len(served[0]) == 1 else 'differ'
+        a, b = ('/'.join(map(str, clips)) or '-' for clips in served)
+        lines.append(f'{label:44} {"streams":9} {a:>9} {b:>9} {"":5} {"":9}  {same}')
+    lines.append('still latency: not recorded by the video client, so not judged')
+    if legs == [1, 1]:
+        lines.append('one run a side: no verdict')
+    if missing:
+        raise MissingRowsError(missing, lines)
     return lines
 
 
@@ -499,11 +579,17 @@ def compare_report(first: list[Path], second: list[Path]) -> list[str]:
     if not first or not second:
         msg = 'compare needs row files for both sides'
         raise ValueError(msg)
+    legs = [[read_rows(p) for p in side] for side in (first, second)]
+    kinds = {is_video(row) for side in legs for rows in side for row in rows}
+    if len(kinds) > 1:
+        msg = 'photo rows and video rows cannot be compared with each other'
+        raise ValueError(msg)
+    if True in kinds:
+        return video_compare(*legs)
     if len(first) == 1 and len(second) == 1:
-        table = compare_table(read_rows(first[0]), read_rows(second[0]))
+        table = compare_table(legs[0][0], legs[1][0])
         return [*table, *answers_table(first, second), 'one run a side: no verdict']
-    table = judged_table([read_rows(p) for p in first], [read_rows(p) for p in second])
-    return [*table, *answers_table(first, second)]
+    return [*judged_table(*legs), *answers_table(first, second)]
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -556,6 +642,10 @@ def report(args: argparse.Namespace) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     try:
         lines = report(parse_args(argv))
+    except MissingRowsError as exc:
+        sys.stdout.write('\n'.join(exc.lines) + '\n')
+        sys.stderr.write(f'report: {exc}\n')
+        return 1
     except (OSError, ValueError) as exc:
         sys.stderr.write(f'report: {exc}\n')
         return 1

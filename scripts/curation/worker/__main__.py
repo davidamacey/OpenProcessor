@@ -93,9 +93,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from src.config.engine_client import require_engine_secret
     from src.config.retired_env import reject_retired_env
 
     reject_retired_env()
+    require_engine_secret()
     configure_logging_from_settings()
     args = parse_args(argv)
     # Compose starts the worker without --project and it reads the project registry first, which the

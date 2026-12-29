@@ -26,6 +26,8 @@ cross-read = [
 ios = ["phone/ios/", "phone/e2e/ios_gate.py"]
 android = ["phone/android/", "phone/e2e/android_gate.py", "phone/e2e/android_phone.py"]
 phone-e2e = ["phone/e2e/"]
+# the Python package for other apps: no view ignores it, so a change to it reruns every tier
+vision-client = ["clients/"]
 docs = [
     "docs/",
     "frontend/docs/",
@@ -259,6 +261,29 @@ ignores = [
     "tests-rest",
 ]
 
+# py-gpu also runs the live_engine modules of tests/live, which sign in through frontend/e2e/fixtures/live_auth.py.
+[views.gpu-stack]
+ignores = [
+    "ios",
+    "android",
+    "phone-e2e",
+    "docs",
+    "docs-site",
+    "web",
+    "web-image",
+    "repo-meta",
+    "round-lists",
+    "round-host",
+    "round-install",
+    "round-mac",
+    "round-end",
+    "tests-differential",
+    "tests-install",
+    "tests-native",
+    "tests-parity",
+    "tests-rest",
+]
+
 # The harness stacks. web-e2e stays: tests/live signs in through frontend/e2e/fixtures/live_auth.py. The stacks start no
 # cropwright container.
 [views.live]
@@ -440,6 +465,49 @@ ignores = [
     "tests-rest",
 ]
 
+# The phone gates: an install of the tree, its app and gate, the Mac's scripts and phone_gate.py. The other phone's app
+# is not built or driven.
+[views.ios-gate]
+ignores = [
+    "android",
+    "docs",
+    "docs-site",
+    "web",
+    "web-e2e",
+    "repo-meta",
+    "round-lists",
+    "round-host",
+    "round-stacks",
+    "round-end",
+    "tests-live",
+    "tests-gpu",
+    "tests-export",
+    "tests-differential",
+    "tests-native",
+    "tests-parity",
+    "tests-rest",
+]
+[views.android-gate]
+ignores = [
+    "ios",
+    "docs",
+    "docs-site",
+    "web",
+    "web-e2e",
+    "repo-meta",
+    "round-lists",
+    "round-host",
+    "round-stacks",
+    "round-end",
+    "tests-live",
+    "tests-gpu",
+    "tests-export",
+    "tests-differential",
+    "tests-native",
+    "tests-parity",
+    "tests-rest",
+]
+
 # -- the tiers ------------------------------------------------------------------------------------------------------
 [tiers]
 py-offline = { view = "everything" }
@@ -458,7 +526,7 @@ rust-gpu-device = { view = "gpu" }
 native-parity-real = { view = "gpu" }
 rust-stack = { view = "gpu" }
 vram-table = { view = "gpu" }
-py-gpu = { view = "gpu" }
+py-gpu = { view = "gpu-stack" }
 py-live-burn = { view = "everything" }
 py-export = { view = "gpu" }
 py-live = { view = "live" }
@@ -474,6 +542,9 @@ ios-screens = { view = "ios" }
 ios-device = { view = "ios", never = "the state of the cabled phone is in no key" }
 android-unit-core-device = { view = "android" }
 android-screens = { view = "android" }
+# they read an install (below) and the build host's Xcode and SDK, which no file of the tree names
+ios-gate = { view = "ios-gate", max_age_days = 7 }
+android-gate = { view = "android-gate", max_age_days = 7 }
 video-engine-ctest = { view = "everything", never = "built on a base image the round does not key" }
 # An install downloads model files at revisions pinned in the tree (tests/test_hub_downloads_pinned.py) and, for the
 # upgrade, the published 0.7.0 release; a week bounds what a registry could change under those names.
@@ -488,6 +559,7 @@ install-trt = { view = "install", max_age_days = 7 }
 installs-small = { view = "install", max_age_days = 7 }
 vram-budget-small = { view = "install", max_age_days = 7 }
 py-install-cli = { view = "install", max_age_days = 7 }
+transcript-real = { view = "install", never = "the person's OpenTranscribe server is in no key" }
 fe-live = { view = "install-web", max_age_days = 7 }
 fe-live-writes = { view = "install-web", max_age_days = 7 }
 fe-passkeys = { view = "install-web", max_age_days = 7 }

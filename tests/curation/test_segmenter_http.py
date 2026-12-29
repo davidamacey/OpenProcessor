@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 import pytest
 
+from src.services.detection import segmenter_state
 from src.services.detection.open_vocab_set import MAX_ENABLED_TARGETS_CEILING
 from src.services.detection.segmenter_http import (
     MAX_PROMPTS,
@@ -21,6 +22,7 @@ from src.services.detection.segmenter_http import (
     segment_image_prompts_http,
     segment_once,
     segment_prompts_once,
+    segmenter_instances,
 )
 
 
@@ -272,3 +274,94 @@ async def test_the_image_call_maps_each_prompts_candidates_and_needs_a_configure
     assert out[0][0].bbox_norm == (0.1, 0.1, 0.4, 0.4)
     assert out[0][0].rectangularity == 0.8
     assert out[0][0].mask_polygon == ((0.1, 0.1), (0.4, 0.4))
+
+
+class _Clock:
+    """The time of the busy wait; a sleep moves it."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.at = 0.0
+        self.slept: list[float] = []
+        monkeypatch.setattr(segmenter_state, '_now', lambda: self.at)
+        monkeypatch.setattr(segmenter_state, '_sleep', self.sleep)
+
+    async def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.at += seconds
+
+
+def _busy(retry_after: str | None) -> httpx.Response:
+    headers = {} if retry_after is None else {'Retry-After': retry_after}
+    return httpx.Response(503, json={'detail': 'busy'}, headers=headers)
+
+
+async def _one_call(handler: Any) -> list[Any]:
+    return await segment_once(
+        'http://seg:8000',
+        b'jpeg',
+        'a car',
+        max_candidates=1,
+        return_masks=False,
+        client=_client(handler),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_busy_segmenter_is_asked_again_until_it_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = _Clock(monkeypatch)
+    replies = [_busy('5'), _busy('1'), httpx.Response(200, json={'candidates': []})]
+
+    assert await _one_call(lambda _request: replies.pop(0)) == []
+    assert (clock.slept, replies) == ([5, 1], [])
+
+
+@pytest.mark.asyncio
+async def test_the_wait_for_a_busy_segmenter_ends_at_180_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = _Clock(monkeypatch)
+    asked: list[int] = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        asked.append(1)
+        assert len(asked) < 20, 'the wait has no end'
+        return _busy('30')
+
+    with pytest.raises(SegmenterCallError):
+        await _one_call(handler)
+    assert (sum(clock.slept), len(asked)) == (180, 7)
+
+
+@pytest.mark.asyncio
+async def test_a_503_without_retry_after_is_an_outage_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = _Clock(monkeypatch)
+    asked: list[int] = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        asked.append(1)
+        return _busy(None)
+
+    with pytest.raises(SegmenterCallError):
+        await _one_call(handler)
+    assert (clock.slept, len(asked)) == ([], 1)
+
+
+@pytest.mark.asyncio
+async def test_a_segmenter_that_is_not_loaded_still_counts_as_one_to_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body: dict[str, Any] = {'loaded': False, 'instances': 0, 'on_demand': True}
+
+    class _Health(httpx.AsyncClient):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            kwargs['transport'] = httpx.MockTransport(lambda _r: httpx.Response(200, json=body))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, 'AsyncClient', _Health)
+    for word, instances in [('idle', 1), ('waiting_for_memory', 1), ('not_ready', None)]:
+        body['status'] = word
+        assert await segmenter_instances('http://seg:8000') == instances, word

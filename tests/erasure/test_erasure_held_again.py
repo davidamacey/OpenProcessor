@@ -22,7 +22,7 @@ from tenacity import wait_none
 from src.clients.photo_path_errors import PhotoPathUnavailableError
 from src.db.repos import erased_originals, erasure_kept, erasure_redrive
 from src.db.repos.erasure import JobRow
-from src.services.erasure import files, runner
+from src.services.erasure import files, kept, runner
 from src.services.jobs import front_outage
 
 
@@ -111,7 +111,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(runner, 'finish', AsyncMock())
     monkeypatch.setattr(runner, 'sweep_renders', AsyncMock())
     monkeypatch.setattr(runner.share_zip, 'delete_files', AsyncMock())
-    monkeypatch.setattr(runner, 'result_of', AsyncMock(return_value=SimpleNamespace(n_videos=0)))
+    nothing = runner.ErasureResult(0, 0, 0, 0, kept.kept_answer({}))
+    monkeypatch.setattr(runner, 'result_of', AsyncMock(return_value=nothing))
     return w
 
 

@@ -91,6 +91,10 @@ With `--encoder both` both are built and `--serve pe|mobileclip` chooses which o
 serving encoder of an installed library is a re-embed.
 PE-Core is installed with the `curation` tier or as the library encoder; plate text needs the `curation` tier.
 
+For your other apps alone there is `--tiers engine`, the image engine with no library and no projects, and
+`--tiers engine,segmenter`, which adds AI masks
+([use the engine from another app](../guides/use-the-engine-from-another-app.mdx)).
+
 With the project tiers off, creating a workspace is refused (HTTP 409 `project_tiers_off`) with one sentence
 that names the tiers and the installer command to run.
 

@@ -233,8 +233,8 @@ fn replay_capture_through_the_trackers() {
     let started = Instant::now();
     for (r, (path, rotation)) in list.iter().enumerate() {
         let lines = &capture[r];
-        let mut pixels = GpuPixels::open(&s.card, *rotation).expect("card side");
-        let mut track = GpuTrack::new(&s.card);
+        let mut pixels = GpuPixels::open(&s.card, *rotation, None).expect("card side");
+        let mut track = GpuTrack::new(&s.card, None);
         let mut shown = Shown::default();
         let group = s.config.profile.default_group();
         let params = DcfParams::from_config(&group.tracker)
@@ -368,7 +368,7 @@ fn detect_at_judged_frames() {
             .to_string_lossy()
             .into_owned();
         let at = times.get(&stem).cloned().unwrap_or_default();
-        let mut pixels = GpuPixels::open(&s.card, *rotation).expect("card side");
+        let mut pixels = GpuPixels::open(&s.card, *rotation, None).expect("card side");
         let mut shown = Shown::default();
         let mut media = (None, 0.0_f64);
         let (frames, _) = decode_clip(path, *rotation, |frame, geometry| {
@@ -588,7 +588,7 @@ fn vram_per_slot_parts() {
     let mut pixels: Vec<_> = (0..slots)
         .map(|_| {
             (
-                GpuPixels::open(&s.card, rotation).expect("card side"),
+                GpuPixels::open(&s.card, rotation, None).expect("card side"),
                 Shown::default(),
             )
         })
@@ -615,7 +615,7 @@ fn vram_per_slot_parts() {
     let backends: Vec<_> = pixels
         .iter_mut()
         .map(|_| {
-            GpuTrack::new(&s.card)
+            GpuTrack::new(&s.card, None)
                 .backend(params.clone())
                 .expect("backend")
         })
@@ -676,7 +676,7 @@ fn every_clip_is_served_at_its_shape_under_the_arm() {
     println!("arm: {inputs:?}");
     let mut shapes: Vec<[i64; 4]> = Vec::new();
     for (path, rotation) in clips() {
-        let mut pixels = GpuPixels::open(&s.card, rotation).expect("card side");
+        let mut pixels = GpuPixels::open(&s.card, rotation, None).expect("card side");
         let mut shown = Shown::default();
         let mut named = None;
         decode_clip(&path, rotation, |frame, geometry| {
@@ -736,7 +736,7 @@ fn coco_through_the_video_prep() {
         "the file the COCO detections are written to",
     );
     let mut out = BufWriter::new(File::create(out).expect("the rows file"));
-    let mut pixels = GpuPixels::open(&s.card, 0).expect("card side");
+    let mut pixels = GpuPixels::open(&s.card, 0, None).expect("card side");
     let images = coco_rows(&mut pixels, &s.config, &list, &mut out);
     out.flush().expect("flush");
     println!("{images} COCO images through the video prep path");
@@ -887,6 +887,7 @@ async fn serve_clips_through_the_service() {
                 "fp32"
             },
             on_run_end: video_rig::metrics_sink(),
+            door: video_rig::open_door(),
         },
     )
     .expect("start");

@@ -210,6 +210,9 @@ class ItemDoc(BaseModel):
     # A pose item's key points as ``[x, y, visibility]`` triples in the pose model's order, normalized to the
     # photo (null in list responses; present on GET /crops/{id} and the items of GET /images/{image_id}).
     keypoints: list[list[float]] | None = None
+    # A rotated box's four corners as ``[x, y]`` points normalized to the photo, not clamped (a corner of a box
+    # at the edge lies outside 0 to 1); null in list responses, like ``keypoints``.
+    obb_corners: list[list[float]] | None = None
     probe_pred_class: Any = None
     probe_pred_class_id: int | None = None
     probe_pred_entropy: float | None = None

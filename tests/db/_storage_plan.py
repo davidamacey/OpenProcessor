@@ -448,6 +448,8 @@ FOREIGN_KEYS_0108 = erasure_redrive.FOREIGN_KEYS
 ADDED_COLUMNS_0111 = {'entities': ('successor_key',)}
 FOREIGN_KEYS_0111 = {('entities', 'successor_key', 'entities', 'n')}
 FOREIGN_KEY_INDEXES_0111 = {'ix_entities_successor_key'}
+# revision 0114: the corners of a rotated box
+ADDED_COLUMNS_0114 = {'detections': ('obb',)}
 # stored generated columns: the database writes them, no writer puts them in an insert
 GENERATED_COLUMNS = {'box_state': ('text_key',)}
 
@@ -478,6 +480,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0092.get(table, ()),  # 0092
         *ADDED_COLUMNS_0108.get(table, ()),  # 0108
         *ADDED_COLUMNS_0111.get(table, ()),  # 0111
+        *ADDED_COLUMNS_0114.get(table, ()),  # 0114
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),

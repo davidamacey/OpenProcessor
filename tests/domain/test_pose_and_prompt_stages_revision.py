@@ -110,7 +110,7 @@ def test_the_frozen_full_documents_are_what_the_live_full_preset_stores() -> Non
         live = resolve_choice(kind, preset='full', allowed=faces_switch(False))
         # ``expressions`` (plan 17), ``face_traits`` (card F7a) and ``classify`` (card J5) came after this revision:
         # their own revisions add the keys
-        later = {'classify', 'expressions', 'face_traits'}
+        later = {'obb', 'classify', 'expressions', 'face_traits'}
         stored = {k: v for k, v in stored_form(live)['stages'].items() if k not in later}
         assert json.loads(changes.FULL_STAGES[kind]) == stored, kind
 

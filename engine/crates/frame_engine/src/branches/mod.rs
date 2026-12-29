@@ -6,8 +6,10 @@
 //! Built: `detect`, `embed_frame` and `embed_crops` with `crops: inline` (N0), `faces` and
 //! `face_embed` (N1b), `expressions` (the face landmarker's eyes-closed and smile scores, plan 17
 //! section 3.2), `ocr` and the renditions (`derivatives`, N1c), `signals` (the quality sums), `pose` (a key-point
-//! model run on the whole photo, plan 13 section 4.6), `classify_crops` (a classification model over
-//! the boxes of the crop list); every other branch the protocol knows answers `unsupported_branch`.
+//! model run on the whole photo, plan 13 section 4.6), `obb` (an oriented-box model run on the whole
+//! photo), `classify_crops` (a classification model over the boxes of the crop list); every other
+//! branch the protocol knows answers `unsupported_branch`.
+//! `plates` and `square` are no branches of the protocol: the task layer alone asks for them.
 
 pub mod area;
 pub mod classify;
@@ -18,19 +20,23 @@ pub mod detect;
 pub mod embed;
 pub mod expressions;
 pub mod faces;
+pub mod obb;
 pub mod ocr;
+pub mod plates;
 pub mod pose;
 pub mod region;
 pub mod signals;
+pub mod square;
 
 use std::borrow::Cow;
 
 use gpu_frame::OutputTensor;
 
 /// The branches this engine builds, each a `branch_status` entry.
-pub const BUILT: [&str; 12] = [
+pub const BUILT: [&str; 13] = [
     "detect",
     "pose",
+    "obb",
     "embed_frame",
     "embed_crops",
     "classify_crops",

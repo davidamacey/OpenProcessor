@@ -17,6 +17,10 @@ impl Sources for FileSources {
     fn open(&self, path: &Path) -> Result<Box<dyn PacketSource>, VideoError> {
         demux::open(path)
     }
+
+    fn open_clip(&self, path: &Path) -> Result<Box<dyn PacketSource>, VideoError> {
+        demux::open_clip(path)
+    }
 }
 
 /// Makes NVDEC decoders on the engine's card.

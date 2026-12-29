@@ -220,7 +220,7 @@ def test_48gb_single_card_picks_the_tested_vlm_after_frame_engine_and_segmenter(
     assert rc == 0
     assert kv['VLM_CATALOG_ID'] == 'gemma-4-e4b'
     assert kv['vlm_status'] == 'tested'
-    assert kv['vlm_available_gb'] == str(47 - 12 - 2 - 2)
+    assert kv['vlm_available_gb'] == str(47 - 12 - 2 - 3)
     assert kv['VLM_GPU_MEMORY_UTILIZATION'] == '0.42'
     assert kv['recommended_tiers'] == 'core,curation,segmenter,vlm'
     assert any('shares GPU 0' in w for w in warns)

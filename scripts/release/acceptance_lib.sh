@@ -30,42 +30,62 @@ skip() {
 
 HTTP_CODE=000
 BODY=""
-# api METHOD PATH [extra curl args...]: sets HTTP_CODE and BODY (a file). A 503 with the code engine_unavailable means
-# the models are loading and nothing was stored: as every client of the product does, the call waits the answer's
-# Retry-After and is sent again, until MODELS_WAIT_S have passed since the first answer. Then the 503 stands, so the
-# phase fails when the server never becomes ready. The time it took is evidence. An answer that names a model that does
+# api METHOD PATH [extra curl args...]: sets HTTP_CODE and BODY (a file). A 503 with Retry-After and the code
+# engine_unavailable (the models are loading), database_busy or rate_limiter_unavailable means "ask again" and nothing
+# was stored: as every client of the product does, the call waits the answer's Retry-After and is sent again, until
+# MODELS_WAIT_S have passed since the first answer. Then the 503 stands, so the phase fails when the server never
+# becomes ready. The time it took is evidence. An answer that names a model that does
 # not load (load_failed, and not for a full card) is no wait: it stands at once.
 api() {
     local began now
     _api_once "$@"
-    _models_loading || return 0
+    _asked_to_wait || return 0
     began=$(date +%s)
-    while _models_loading; do
+    while _asked_to_wait; do
         now=$(date +%s)
         if ((now + RETRY_AFTER > began + MODELS_WAIT_S)); then
-            ev "$1 $2: the models were still loading after $((now - began)) s (bound ${MODELS_WAIT_S} s)"
+            ev "$1 $2: the server still asked to wait after $((now - began)) s (bound ${MODELS_WAIT_S} s)"
             return 0
         fi
         sleep "$RETRY_AFTER"
         _api_once "$@"
     done
-    ev "$1 $2: waited $(($(date +%s) - began)) s more for the models, then HTTP ${HTTP_CODE}"
+    ev "$1 $2: waited $(($(date +%s) - began)) s more as the server asked, then HTTP ${HTTP_CODE}"
 }
 RETRY_AFTER=""
-_models_loading() {
+# The longest single request since a phase last set it to 0, in seconds: each try that was asked to wait counts alone.
+HTTP_LONGEST_S=0
+_asked_to_wait() {
     [[ "$HTTP_CODE" == 503 && "$RETRY_AFTER" =~ ^[0-9]+$ ]] \
-        && jq -e '.code? == "engine_unavailable" and .load_failed?.card_full != false' "$BODY" > /dev/null 2>&1
+        && jq -e '((.code? // .detail.error?) | IN("engine_unavailable", "database_busy", "rate_limiter_unavailable"))
+            and .load_failed?.card_full != false' "$BODY" > /dev/null 2>&1
 }
 _api_once() {
-    local method="$1" path="$2" headers="$WORKDIR/headers.$RANDOM$RANDOM"
+    local method="$1" path="$2" headers="$WORKDIR/headers.$RANDOM$RANDOM" wrote failed=0 seconds=""
     shift 2
     BODY="$WORKDIR/body.$RANDOM$RANDOM"
-    HTTP_CODE="$(curl -sS -D "$headers" -o "$BODY" -w '%{http_code}' --max-time "$HTTP_TIMEOUT" \
-        -H "@${AUTH_HEADER_FILE}" -X "$method" "$@" "${BASE_URL}${path}" 2>> "$WORKDIR/curl.err")" || HTTP_CODE=000
+    wrote="$(curl -sS -D "$headers" -o "$BODY" -w '%{http_code} %{time_total}' --max-time "$HTTP_TIMEOUT" \
+        -H "@${AUTH_HEADER_FILE}" -X "$method" "$@" "${BASE_URL}${path}" 2>> "$WORKDIR/curl.err")" || failed=1
+    read -r HTTP_CODE seconds <<< "$wrote" || true
+    ((failed == 0)) || HTTP_CODE=000
+    HTTP_LONGEST_S="$(awk -v a="$HTTP_LONGEST_S" -v b="${seconds:-0}" 'BEGIN { print (b + 0 > a + 0) ? b : a }')"
     RETRY_AFTER="$(awk 'tolower($1) == "retry-after:" { v = $2 } END { sub(/\r$/, "", v); print v }' "$headers" 2> /dev/null)"
     rm -f "$headers"
 }
 api_json() { api "$1" "$2" -H 'Content-Type: application/json' --data "${3:-{\}}"; }
+# api_known PATH: GET a list until its total is known and fail on anything but 200. A count that missed its 50 ms budget
+# answers total_unknown with a total of 0, as designed (the rule of tests/live/_totals.py: 40 asks, 0.5 s apart).
+api_known() {
+    local ask
+    for ((ask = 0; ask < 40; ask++)); do
+        ((ask == 0)) || sleep 0.5
+        api GET "$1"
+        expect 200
+        ! jq -e '.total_unknown == true' "$BODY" > /dev/null 2>&1 || continue
+        return 0
+    done
+    fail "GET $1: the total is still unknown after 40 asks"
+}
 snippet() { head -c 300 "$BODY" 2> /dev/null | tr '\n' ' '; }
 # expect CODE...: fail unless HTTP_CODE is one of the listed codes
 expect() {

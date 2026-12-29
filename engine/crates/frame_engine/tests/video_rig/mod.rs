@@ -28,6 +28,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use frame_engine::engine::native::{Native, NativeConfig, Probes, default_ocr_shapes};
+use frame_engine::front::door::Door;
+use frame_engine::front::door::metrics::DoorMetrics;
 use frame_engine::metrics::Metrics;
 use frame_engine::models::device::CudaSessions;
 use frame_engine::repository::ModelRepository;
@@ -50,6 +52,11 @@ impl MemoryProbe for Declared {
     fn bytes(&self) -> Result<u64, GpuError> {
         Ok(0)
     }
+}
+
+/// The door of an engine on loopback: nobody is asked for a secret.
+pub fn open_door() -> Door {
+    Door::open(None, &DoorMetrics::default()).expect("no file to read")
 }
 
 /// Where the service's runs hand their stage totals: appended as JSON lines to

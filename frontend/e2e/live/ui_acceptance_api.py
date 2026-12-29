@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
+from fixtures.busy_reads import known_total, read_response, urlopen_waiting
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -35,6 +37,8 @@ UPLOAD_TIMEOUT_S = 300.0
 MAX_CLUSTERS = 20
 CROPS_PAGE = 500
 PHASE_TIMEOUT_S = 900.0
+# A promote builds the model's TensorRT engines; EXPORT_TIMEOUT of scripts/release/acceptance_run.sh.
+PROMOTE_TIMEOUT_S = 2400.0
 MAX_SHOT_HEIGHT_PX = 8000
 # The periodic cluster refresh: `OP_CLUSTER_REFRESH_INTERVAL_S` of the backend (default 120 s, the
 # tick in `src/config/cluster_profile.py`). A project never clustered starts a run on the first
@@ -175,6 +179,12 @@ def _json(resp: Any, what: str, *ok: int) -> Any:
     return resp.json()
 
 
+def _read(api: Any, url: str, what: str) -> Any:
+    """The JSON of a GET that must answer 200, asked again while the server is busy and while a list's
+    total is unknown."""
+    return known_total(lambda: _json(read_response(api.get, url), what, 200))
+
+
 def multipart_body(files: Sequence[tuple[str, bytes]], fields: dict[str, str]) -> tuple[bytes, str]:
     """A multipart/form-data body that repeats `images` (Playwright's `multipart=` cannot)."""
     boundary = f'----opacc{uuid.uuid4().hex}'
@@ -272,7 +282,7 @@ def upload_photos(
             headers={**headers, 'Content-Type': content_type},
             method='POST',
         )
-        with urllib.request.urlopen(request, timeout=UPLOAD_TIMEOUT_S) as resp:
+        with urlopen_waiting(request, timeout=UPLOAD_TIMEOUT_S) as resp:
             if resp.status != 200:
                 raise AssertionError(f'ingest upload: HTTP {resp.status}')
             summary = json.loads(resp.read())['summary']
@@ -285,13 +295,13 @@ def wait_ingested(api: Any, prefix: str, expected: int) -> int:
     """Wait until the ingest status counts `expected` photos and every crop is embedded."""
 
     def drained() -> bool:
-        status = _json(api.get(f'{prefix}/ingest/status'), 'ingest status', 200)
+        status = _read(api, f'{prefix}/ingest/status', 'ingest status')
         return int(status['total']) >= expected
 
     poll(f'ingest status to reach {expected} photos', drained)
 
     def embedded() -> int:
-        page = _json(api.get(f'{prefix}/crops?limit=1'), 'crops', 200)
+        page = _read(api, f'{prefix}/crops?limit=1', 'crops')
         return int(page['total']) if int(page.get('n_unembedded') or 0) == 0 else 0
 
     return int(poll('every crop to be embedded', embedded))
@@ -307,7 +317,7 @@ def seed_and_auto_label(api: Any, prefix: str) -> None:
     _json(api.post(f'{prefix}/pipeline/auto_label?run_vlm=false'), 'auto label', 200)
 
     def settled() -> bool:
-        state = _json(api.get(f'{prefix}/pipeline/auto_label/status'), 'auto label status', 200)
+        state = _read(api, f'{prefix}/pipeline/auto_label/status', 'auto label status')
         if state['status'] in ('error', 'failed'):
             raise AssertionError(f'auto label ended {state["status"]}: {state.get("error")}')
         return state['status'] not in ('running', 'queued', 'started', 'pending')
@@ -316,7 +326,7 @@ def seed_and_auto_label(api: Any, prefix: str) -> None:
 
 
 def _clusters(api: Any, prefix: str) -> dict[str, Any]:
-    return _json(api.get(f'{prefix}/clusters?max_clusters=1000&per_cluster=0'), 'clusters', 200)
+    return _read(api, f'{prefix}/clusters?max_clusters=1000&per_cluster=0', 'clusters')
 
 
 def wait_job(api: Any, prefix: str, job_id: str) -> dict[str, Any]:
@@ -324,7 +334,7 @@ def wait_job(api: Any, prefix: str, job_id: str) -> dict[str, Any]:
     interrupted one fails."""
 
     def ended() -> dict[str, Any] | None:
-        doc: dict[str, Any] = _json(api.get(f'{prefix}/jobs/{job_id}'), f'job {job_id}', 200)
+        doc: dict[str, Any] = _read(api, f'{prefix}/jobs/{job_id}', f'job {job_id}')
         if doc['status'] in ('failed', 'cancelled', 'interrupted'):
             raise AssertionError(f'job {job_id} ended {doc["status"]}: {doc["error_message"]}')
         return doc if doc['status'] in ('completed', 'completed_with_errors') else None
@@ -401,7 +411,7 @@ def cluster_crops(api: Any, prefix: str, uid: str) -> list[dict[str, Any]]:
     after = ''
     while True:
         url = f'{prefix}/crops?cluster_uid={uid}&limit={CROPS_PAGE}{after}'
-        page = _json(api.get(url), 'cluster crops', 200)
+        page = _read(api, url, 'cluster crops')
         crops.extend(page['crops'])
         if not page['next_cursor']:
             return crops
@@ -411,8 +421,8 @@ def cluster_crops(api: Any, prefix: str, uid: str) -> list[dict[str, Any]]:
 def crop_image(api: Any, prefix: str, crop_id: str, min_side: int, max_side: int) -> bytes:
     """The crop itself (`pad=0`: never the photo around it), cut from the source by the server: its own
     size when its long side is between the two, else enlarged or reduced to the nearer one."""
-    resp = api.get(
-        f'{prefix}/crops/{crop_id}/preview?pad=0&min_side={min_side}&max_side={max_side}'
+    resp = read_response(
+        api.get, f'{prefix}/crops/{crop_id}/preview?pad=0&min_side={min_side}&max_side={max_side}'
     )
     if resp.status != 200:
         raise AssertionError(f'crop picture {crop_id}: HTTP {resp.status}')
@@ -421,14 +431,14 @@ def crop_image(api: Any, prefix: str, crop_id: str, min_side: int, max_side: int
 
 def registry(api: Any, prefix: str) -> dict[str, dict[str, Any]]:
     """The active classes by name (class identity is the name)."""
-    listed = _json(api.get(f'{prefix}/classes'), 'classes', 200)
+    listed = _read(api, f'{prefix}/classes', 'classes')
     return {c['class_name']: c for c in listed['classes'] if not c.get('deprecated')}
 
 
 def class_photo_spread(api: Any, prefix: str) -> tuple[dict[str, dict[str, Any]], int]:
     """The served per-class coverage by class name and the fewest photos a class needs
     (`GET /quality/readiness`: `coverage[].photos`, `min_photos_per_class`)."""
-    doc = _json(api.get(f'{prefix}/quality/readiness'), 'quality readiness', 200)
+    doc = _read(api, f'{prefix}/quality/readiness', 'quality readiness')
     return {c['class_name']: c for c in doc['coverage']}, int(doc['min_photos_per_class'])
 
 
@@ -456,9 +466,7 @@ def trainable_classes(
 
 
 def validated_in_cluster(api: Any, prefix: str, uid: str) -> int:
-    page = _json(
-        api.get(f'{prefix}/crops?cluster_uid={uid}&label_validated=true&limit=1'), 'crops', 200
-    )
+    page = _read(api, f'{prefix}/crops?cluster_uid={uid}&label_validated=true&limit=1', 'crops')
     return int(page['total'])
 
 
@@ -478,9 +486,7 @@ def refresh_near_duplicates(api: Any, prefix: str) -> None:
     (409 `near_dup_stale`) before that, and confirmed labels make the groups stale."""
 
     def levels() -> list[dict[str, Any]]:
-        return list(
-            _json(api.get(f'{prefix}/near_duplicates/status'), 'near-dup status', 200)['levels']
-        )
+        return list(_read(api, f'{prefix}/near_duplicates/status', 'near-dup status')['levels'])
 
     def current(level: dict[str, Any]) -> bool:
         return not level['stale_reasons'] and level['current_run'] is not None
@@ -537,7 +543,7 @@ def choose_train_gpu(requested: str | None, served: dict[str, Any]) -> str:
 def served_train_gpu(api: Any, prefix: str, cfg: RunConfig) -> str:
     if cfg.train_gpu:
         return cfg.train_gpu
-    return choose_train_gpu(None, _json(api.get(f'{prefix}/train/gpus'), 'train gpus', 200))
+    return choose_train_gpu(None, _read(api, f'{prefix}/train/gpus', 'train gpus'))
 
 
 def train_spec(cfg: RunConfig, class_ids: list[int], gpu: str) -> dict[str, Any]:
@@ -597,7 +603,7 @@ def check_model_class_names(served: Sequence[str], expected: Sequence[str]) -> i
 
 def served_class_names(api: Any, prefix: str, model: str) -> list[str]:
     """The class names the served model reports (`GET /models/{model}/class_mapping`)."""
-    doc = _json(api.get(f'{prefix}/models/{model}/class_mapping'), 'model class mapping', 200)
+    doc = _read(api, f'{prefix}/models/{model}/class_mapping', 'model class mapping')
     return [str(e['model_name']) for e in doc['entries']]
 
 
@@ -618,7 +624,7 @@ def train(api: Any, prefix: str, spec: dict[str, Any], timeout_s: float) -> dict
     job = _json(api.post(f'{prefix}/train/start', data=spec), 'train start', 201)['job_id']
 
     def done() -> dict[str, Any] | None:
-        doc = _json(api.get(f'{prefix}/train/status/{job}'), 'train status', 200)
+        doc = _read(api, f'{prefix}/train/status/{job}', 'train status')
         return doc if doc['state'] in _TRAIN_DONE else None
 
     final = poll(f'training {job} to end', done, timeout_s=timeout_s, step_s=10.0)
@@ -647,10 +653,10 @@ def promote(api: Any, prefix: str, job: str, name: str) -> str:
         pid = accepted['promote_id']
 
         def ended(pid: str = pid) -> dict[str, Any] | None:
-            doc = _json(api.get(f'{prefix}/train/promote/{job}/jobs/{pid}'), 'promote status', 200)
+            doc = _read(api, f'{prefix}/train/promote/{job}/jobs/{pid}', 'promote status')
             return doc if doc['status'] in ('done', 'failed') else None
 
-        final = poll(f'promote {pid} to end', ended)
+        final = poll(f'promote {pid} to end', ended, timeout_s=PROMOTE_TIMEOUT_S)
         if final['status'] == 'done':
             return str(final['result']['served_name'])
     raise AssertionError(f'forced promote failed: {final.get("error")}')
@@ -675,11 +681,11 @@ def detections_on(api: Any, base_url: str, model: str, photos: Sequence[bytes]) 
 
 def holdout_photos(api: Any, prefix: str, limit: int = 20) -> list[bytes]:
     """Original files of photos the frozen holdout hides, the slice the trained model is read on."""
-    page = _json(api.get(f'{prefix}/crops?include_test=true&limit=500'), 'holdout crops', 200)
+    page = _read(api, f'{prefix}/crops?include_test=true&limit=500', 'holdout crops')
     image_ids = list(dict.fromkeys(c['image_id'] for c in page['crops'] if c['test_holdout']))
     out: list[bytes] = []
     for image_id in image_ids[:limit]:
-        resp = api.get(f'{prefix}/images/{image_id}/file')
+        resp = read_response(api.get, f'{prefix}/images/{image_id}/file')
         if resp.status == 200:
             out.append(bytes(resp.body()))
     return out

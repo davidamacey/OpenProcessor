@@ -15,10 +15,11 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
-use mp4_atom::{Atom, Header, Moof, ReadAtom, ReadFrom, Trex};
+use mp4_atom::{Atom, Header, Moof, Moov, ReadAtom, ReadFrom, Traf, Trak};
 
-use crate::demux::{MAX_MOOV_BYTES, MAX_SAMPLES, Sample};
+use crate::demux::{Earliest, Placement, Sample, audio_tracks};
 use crate::error::VideoError;
+use crate::reading::Reading;
 
 /// `sample_is_non_sync_sample` of the sample flags.
 const NON_SYNC: u32 = 0x0001_0000;
@@ -37,28 +38,131 @@ struct Defaults {
     flags: u32,
 }
 
-/// What `moof` boxes make of one track: every sample, with its decode time plus composition
-/// offset as `pts` (media timescale, not yet less the presentation start).
+impl Defaults {
+    /// Those `moov` gives the samples of `trak`.
+    fn of(moov: &Moov, trak: &Trak) -> Self {
+        let every = moov.mvex.iter().flat_map(|mvex| &mvex.trex);
+        let trex = every.into_iter().find(|t| t.track_id == trak.tkhd.track_id);
+        trex.map_or_else(Self::default, |t| Self {
+            duration: t.default_sample_duration,
+            size: t.default_sample_size,
+            flags: t.default_sample_flags,
+        })
+    }
+}
+
+/// The video track, whose samples are kept.
+struct Video {
+    id: u32,
+    defaults: Defaults,
+    next_dts: i64,
+    samples: Vec<Sample>,
+}
+
+/// An audio track, of which only its start is asked.
+struct Sound {
+    id: u32,
+    defaults: Defaults,
+    next_dts: i64,
+    place: Placement,
+    earliest: Earliest,
+    samples: usize,
+}
+
+/// What a file may hold.
+#[derive(Clone, Copy)]
+struct Bounds {
+    file_len: u64,
+    reading: Reading,
+}
+
+impl Bounds {
+    /// Whether the file holds `sample`, which follows `before` others. A clip that breaks off lacks its
+    /// last ones; a video of the product is whole.
+    fn hold(&self, sample: &Sample, before: usize) -> Result<bool, VideoError> {
+        if before >= self.reading.samples {
+            return Err(VideoError::SampleTable(format!(
+                "more than the {} samples read",
+                self.reading.samples
+            )));
+        }
+        let held = sample.offset.saturating_add(u64::from(sample.size)) <= self.file_len;
+        if !held && !self.reading.clip {
+            return Err(VideoError::SampleTable(format!(
+                "a sample at {} of {} bytes lies past the end of the {}-byte file",
+                sample.offset, sample.size, self.file_len
+            )));
+        }
+        Ok(held)
+    }
+}
+
+/// What the `moof` boxes make of the video track of `(moov, trak)`: every sample, with its decode time
+/// plus composition offset as `pts` (media timescale, not yet less the presentation start). And the
+/// movie-timeline start of the earliest audio track, `None` when there is none or none can be read. The
+/// samples of a clip that breaks off end with those the file lacks.
 ///
 /// # Errors
 ///
 /// [`VideoError::Container`] for a damaged box, [`VideoError::SampleTable`] for a run that points
 /// outside the file or lists too many samples, [`VideoError::NoVideo`] for no fragment sample.
-pub fn read_samples(
+pub(crate) fn read_samples(
     file: &mut File,
     file_len: u64,
-    track_id: u32,
-    trex: Option<&Trex>,
-) -> Result<Vec<Sample>, VideoError> {
-    let base = trex.map(|t| Defaults {
-        duration: t.default_sample_duration,
-        size: t.default_sample_size,
-        flags: t.default_sample_flags,
+    (moov, trak): (&Moov, &Trak),
+    reading: Reading,
+) -> Result<(Vec<Sample>, Option<i64>), VideoError> {
+    let mut video = Video {
+        id: trak.tkhd.track_id,
+        defaults: Defaults::of(moov, trak),
+        next_dts: 0,
+        samples: Vec::new(),
+    };
+    let sound = audio_tracks(moov).filter_map(|trak| {
+        Some(Sound {
+            id: trak.tkhd.track_id,
+            defaults: Defaults::of(moov, trak),
+            next_dts: 0,
+            place: Placement::of(trak, moov.mvhd.timescale).ok()?,
+            earliest: Earliest::default(),
+            samples: 0,
+        })
     });
-    let base = base.unwrap_or_default();
+    let mut sounds: Vec<Sound> = sound.collect();
+    let bounds = Bounds { file_len, reading };
+    let walked = walk(file, bounds, &mut video, &mut sounds);
+    if let Err(e) = walked {
+        if !reading.clip || video.samples.is_empty() {
+            return Err(e);
+        }
+        // the frame that would have followed: no byte of it is in the file
+        video.samples.push(Sample {
+            offset: file_len,
+            size: 1,
+            pts: video.next_dts,
+            duration: 0,
+            key: false,
+        });
+    }
+    if video.samples.is_empty() {
+        return Err(VideoError::NoVideo(
+            "the fragmented file holds no sample of the video track".into(),
+        ));
+    }
+    let started = sounds.iter().filter(|sound| sound.samples > 0);
+    let start_us = started.map(|sound| sound.place.start_us(&sound.earliest));
+    Ok((video.samples, start_us.min()))
+}
+
+/// Reads every `moof` of the file, or of a clip those before the first sample it lacks.
+fn walk(
+    file: &mut File,
+    bounds: Bounds,
+    video: &mut Video,
+    sounds: &mut Vec<Sound>,
+) -> Result<(), VideoError> {
+    let file_len = bounds.file_len;
     file.seek(SeekFrom::Start(0)).map_err(container)?;
-    let mut samples = Vec::new();
-    let mut next_dts = 0_i64;
     for _ in 0..MAX_TOP_LEVEL {
         let at = file.stream_position().map_err(container)?;
         let Some(header) = <Option<Header> as ReadFrom>::read_from(file).map_err(container)? else {
@@ -68,13 +172,13 @@ pub fn read_samples(
             .size
             .map_or_else(|| file_len.saturating_sub(at), |s| s as u64);
         if header.kind == Moof::KIND {
-            if size > MAX_MOOV_BYTES {
+            if size > bounds.reading.index_bytes {
                 return Err(container(format!("a moof of {size} bytes is too large")));
             }
             let mut body = file.take(size);
             let moof = Moof::read_atom(&header, &mut body).map_err(container)?;
-            for traf in moof.traf.iter().filter(|t| t.tfhd.track_id == track_id) {
-                next_dts = add_fragment(&mut samples, traf, at, base, next_dts, file_len)?;
+            if !fragment(&moof.traf, at, bounds, video, sounds)? {
+                break;
             }
         } else {
             file.seek(SeekFrom::Current(
@@ -86,22 +190,51 @@ pub fn read_samples(
             break;
         }
     }
-    if samples.is_empty() {
-        return Err(VideoError::NoVideo(
-            "the fragmented file holds no sample of the video track".into(),
-        ));
-    }
-    Ok(samples)
+    Ok(())
 }
 
-/// The samples of one `traf`; the decode time after its last sample.
-fn add_fragment(
-    out: &mut Vec<Sample>,
-    traf: &mp4_atom::Traf,
+/// Takes the samples of a `moof` at `moof_at`; false when the file lacks one of the video. An audio track
+/// that is damaged no longer counts.
+fn fragment(
+    trafs: &[Traf],
     moof_at: u64,
-    trex: Defaults,
-    next_dts: i64,
-    file_len: u64,
+    bounds: Bounds,
+    video: &mut Video,
+    sounds: &mut Vec<Sound>,
+) -> Result<bool, VideoError> {
+    let mut whole = true;
+    for traf in trafs.iter().filter(|t| t.tfhd.track_id == video.id) {
+        let samples = &mut video.samples;
+        video.next_dts = each_sample(traf, moof_at, (video.defaults, video.next_dts), |sample| {
+            whole &= bounds.hold(&sample, samples.len())?;
+            samples.push(sample);
+            Ok(())
+        })?;
+    }
+    sounds.retain_mut(|sound| {
+        let of_it = trafs.iter().filter(|t| t.tfhd.track_id == sound.id);
+        for traf in of_it {
+            let after = each_sample(traf, moof_at, (sound.defaults, sound.next_dts), |sample| {
+                bounds.hold(&sample, sound.samples)?;
+                sound.earliest.see(sample.pts, sound.place.media_time);
+                sound.samples += 1;
+                Ok(())
+            });
+            let Ok(after) = after else { return false };
+            sound.next_dts = after;
+        }
+        true
+    });
+    Ok(whole)
+}
+
+/// Gives the samples of one `traf` to `take`; the decode time after its last sample. `trex` and
+/// `next_dts` are the defaults and the decode time of a fragment that states none.
+fn each_sample(
+    traf: &Traf,
+    moof_at: u64,
+    (trex, next_dts): (Defaults, i64),
+    mut take: impl FnMut(Sample) -> Result<(), VideoError>,
 ) -> Result<i64, VideoError> {
     let head = &traf.tfhd;
     let defaults = Defaults {
@@ -126,24 +259,15 @@ fn add_fragment(
             let size = entry.size.unwrap_or(defaults.size);
             let duration = entry.duration.unwrap_or(defaults.duration);
             let flags = entry.flags.unwrap_or(defaults.flags);
-            if cursor.saturating_add(u64::from(size)) > file_len {
-                return Err(VideoError::SampleTable(format!(
-                    "a sample at {cursor} of {size} bytes lies past the end of the {file_len}-byte file"
-                )));
-            }
-            if out.len() >= MAX_SAMPLES {
-                return Err(VideoError::SampleTable(format!(
-                    "more than the {MAX_SAMPLES} samples read"
-                )));
-            }
-            out.push(Sample {
+            take(Sample {
                 offset: cursor,
                 size,
-                pts: dts + entry.cts.unwrap_or(0),
+                pts: dts.saturating_add(entry.cts.unwrap_or(0)),
+                duration,
                 key: flags & NON_SYNC == 0,
-            });
-            cursor += u64::from(size);
-            dts += i64::from(duration);
+            })?;
+            cursor = cursor.saturating_add(u64::from(size));
+            dts = dts.saturating_add(i64::from(duration));
         }
     }
     Ok(dts)

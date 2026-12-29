@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image
 
-from curation.engine_answer import DEFAULT_CANVAS, Pose, engine_answer, failed_answer
+from curation.engine_answer import DEFAULT_CANVAS, Pose, Rotated, engine_answer, failed_answer
 from curation.ingest_fakes import _make_service
 from src.clients import photo_path_keys
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
@@ -100,6 +100,7 @@ def engine_result(
     frame: int | None = 1,
     poses: Sequence[Pose] | None = None,
     classified: Sequence[tuple[int, float] | None] | None = None,
+    rotated: Sequence[Rotated] | None = None,
 ) -> _Result:
     """The tensors of one answer as the client reads them (the text ones as one BYTES element)."""
     answer = (
@@ -122,6 +123,7 @@ def engine_result(
             frame=frame,
             poses=poses,
             classified=classified,
+            rotated=rotated,
         )
     )
     return _Result(
@@ -171,6 +173,8 @@ class Engine:
         self.frame: int | None = 1
         #: the people answered to a ``pose`` plan (``None``: the one fixed person)
         self.poses: Sequence[Pose] | None = None
+        #: the rotated boxes answered to an ``obb`` plan (``None``: the one fixed box)
+        self.rotated: Sequence[Rotated] | None = None
         #: The ``classify_crops`` answer per crop row (:func:`curation.engine_answer.engine_answer`).
         self.classified: Sequence[tuple[int, float] | None] | None = None
 
@@ -228,6 +232,7 @@ class Engine:
             frame=self.frame,
             poses=self.poses,
             classified=self.classified,
+            rotated=self.rotated,
             box_count=named[wire.BOXES].shape()[0] if wire.BOXES in named else None,
         )
 

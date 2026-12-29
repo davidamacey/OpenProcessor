@@ -31,6 +31,8 @@ mod weights;
 pub use plan::{SessionShape, session_arena_bytes, shared_arena_bytes};
 pub use weights::resident_weights;
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use gpu_runtime::{CudaDevice, ModelId, PlanError, ResidentTensor, WeightError, WeightStore};
@@ -42,11 +44,13 @@ use super::{
     SuppressionSlot, TileChoice, launches_fp16,
 };
 use crate::kernels::NnRuntime;
+use crate::kernels::convmma::Tile;
 use crate::kernels::linear::Math;
 use crate::net::fp16::{Fp16Error, Fp16Program, Precision};
 use crate::net::half::HalfError;
 use crate::net::host::Arena;
-use crate::net::{Program, RowForm, Step};
+use crate::net::tune::{BatchBucket, ConvKey};
+use crate::net::{Conv, Program, RowForm, Step};
 use crate::shape::SuppressParams;
 
 /// Why a session could not be built or a run failed.
@@ -192,6 +196,45 @@ pub struct LoadReport {
     pub shape: SessionShape,
     /// Eager passes and captured graphs of the load.
     pub counts: LoadCounts,
+    /// The rows of a measured tile table the load's FP16 lowering took a tile from, each counted
+    /// once (a row is one layer shape and batch bucket); 0 with no table and at FP32.
+    pub tile_rows: usize,
+}
+
+/// The tile choice of one load, noting each measured table row the lowering takes a tile from.
+struct TakenTiles<'a> {
+    tiles: &'a dyn TileChoice,
+    rows: RefCell<BTreeSet<(ConvKey, BatchBucket)>>,
+}
+
+impl<'a> TakenTiles<'a> {
+    fn of(tiles: &'a dyn TileChoice) -> Self {
+        Self {
+            tiles,
+            rows: RefCell::default(),
+        }
+    }
+
+    fn count(&self) -> usize {
+        self.rows.borrow().len()
+    }
+}
+
+impl TileChoice for TakenTiles<'_> {
+    fn conv(&self, conv: &Conv, batch: usize) -> Tile {
+        if let Some(row) = self.row(conv, batch) {
+            self.rows.borrow_mut().insert(row);
+        }
+        self.tiles.conv(conv, batch)
+    }
+
+    fn joined_gate(&self) -> bool {
+        self.tiles.joined_gate()
+    }
+
+    fn row(&self, conv: &Conv, batch: usize) -> Option<(ConvKey, BatchBucket)> {
+        self.tiles.row(conv, batch)
+    }
 }
 
 /// A model resident on a card at one precision.
@@ -200,6 +243,7 @@ pub struct PrecisionSessions {
     shape: SessionShape,
     arena_bytes: usize,
     suppression: SuppressionSlot,
+    tile_rows: usize,
 }
 
 impl Drop for PrecisionSessions {
@@ -338,11 +382,12 @@ impl PrecisionSessions {
         };
         // before the weights are leased: what is free already shows the arena
         store.workspace_allocated(owner);
+        let tiles = TakenTiles::of(tiles);
         let bounds = arenas
             .iter()
             .enumerate()
             .map(|(i, plan)| match &fp {
-                Some(fp) => bound16(&runner, (fp, plan, i + 1), &arena, tiles),
+                Some(fp) => bound16(&runner, (fp, plan, i + 1), &arena, &tiles),
                 None => Ok(Bound::new(&runner, program, plan, i + 1, &arena)?),
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -372,6 +417,7 @@ impl PrecisionSessions {
             shape,
             arena_bytes,
             suppression,
+            tile_rows: tiles.count(),
         })
     }
 
@@ -425,6 +471,7 @@ impl PrecisionSessions {
         LoadReport {
             shape: self.shape,
             counts: self.captured.load_counts(),
+            tile_rows: self.tile_rows,
         }
     }
 
@@ -631,6 +678,13 @@ pub(super) fn runner_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::session::arena_fp16;
+    use crate::net::tune::{Tiles, TuneTable};
+    use crate::net::{
+        BufferDesc, BufferId, ConvKind, FirstConv, ProgramInput, View, WeightDesc, WeightId,
+    };
+    use crate::shape::Activation;
+
     #[test]
     fn an_fp32_session_takes_tf32_products_and_pageable_reads_and_an_fp16_one_takes_neither() {
         let tf32 = SessionOptions {
@@ -674,5 +728,83 @@ mod tests {
             refused.to_string().starts_with(FP16_NON_FINITE),
             "{refused}"
         );
+    }
+
+    #[test]
+    fn a_load_counts_each_table_row_its_lowering_takes_once() {
+        let whole = |buf: u32, c: usize| View {
+            buf: BufferId(buf),
+            c_off: 0,
+            c,
+            row_off: 0,
+        };
+        let dense = |src: View, dst: View, w: u32| {
+            Step::Conv(Conv {
+                kind: ConvKind::Dense,
+                src,
+                dst,
+                residual: None,
+                weight: WeightId(w),
+                bias: WeightId(w + 1),
+                wc: src.c,
+                k: 1,
+                stride: 1,
+                pad: 0,
+                act: Activation::Silu,
+                in_hw: (8, 8),
+            })
+        };
+        // 3 -> 8, then dense 8 -> 16 and 16 -> 8 over an 8 x 8 map
+        let program = Program {
+            buffers: [8, 16, 8].map(|c| BufferDesc { rows: 64, c }).to_vec(),
+            weights: [64, 8, 128, 16, 128, 8]
+                .map(|len| WeightDesc { len })
+                .to_vec(),
+            steps: vec![
+                Step::First(FirstConv {
+                    dst: whole(0, 8),
+                    weight: WeightId(0),
+                    bias: WeightId(1),
+                    wc: 8,
+                    k: 1,
+                    stride: 1,
+                    pad: 0,
+                    act: Activation::Silu,
+                    centred: false,
+                    in_hw: (8, 8),
+                }),
+                dense(whole(0, 8), whole(1, 16), 2),
+                dense(whole(1, 16), whole(2, 8), 4),
+            ],
+            input: ProgramInput::Planes { hw: (8, 8) },
+            output: BufferId(2),
+        };
+        // two rows of the program's layers and one of a layer it does not have
+        let mut table = TuneTable::new();
+        for (c_in, c_out) in [(8, 16), (16, 8), (64, 64)] {
+            let key = ConvKey {
+                c_in,
+                c_out,
+                k: 1,
+                stride: 1,
+                pad: 0,
+                out_hw: (8, 8),
+                residual: false,
+            };
+            table.record(key, BatchBucket::One, Tile::T64x64W8);
+        }
+        let tiles = Tiles(&table);
+        let taken = TakenTiles::of(&tiles);
+        let fp = Fp16Program::new(&program).expect("an FP16 form");
+        let lower = |batch: usize| {
+            let plan = arena_fp16(&fp, batch).expect("an arena");
+            launches_fp16(&fp, &plan, batch, &taken).expect("lowers");
+        };
+        lower(1);
+        assert_eq!(taken.count(), 2);
+        // the same size again takes no new row, and no row is of the bucket of 2 to 8 images
+        lower(1);
+        lower(2);
+        assert_eq!(taken.count(), 2);
     }
 }

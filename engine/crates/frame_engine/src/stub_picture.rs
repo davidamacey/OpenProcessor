@@ -17,6 +17,7 @@ use crate::geometry::{crop_rect, letterbox_geometry, undo_letterbox};
 use crate::host;
 use crate::pipeline::Tensor;
 use crate::scale::Scale;
+use crate::stub::detectors::above_floor;
 use crate::wire::EnginePlan;
 use crate::wire::plan::DetectorSpec;
 
@@ -97,7 +98,10 @@ pub fn render(
     let frame = host::decode(data, Scale::ONE).map_err(|_| RenderError::Corrupt)?;
     let size = (frame.width, frame.height);
     let detections = match (boxes, &plan.detector) {
-        (None, Some(spec)) => Some(one_detection(spec, size).map_err(RenderError::Engine)?),
+        (None, Some(spec)) => {
+            let found = one_detection(spec, size).map_err(RenderError::Engine)?;
+            Some(above_floor(found, spec))
+        }
         _ => None,
     };
     let rects: Vec<[i64; 4]> = match (boxes, &detections) {

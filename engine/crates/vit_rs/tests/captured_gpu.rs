@@ -294,7 +294,7 @@ fn the_mobileclip_image_tower_replays_the_bytes_of_the_eager_fp32_run() {
 fn the_mobileclip_image_tower_captures_one_graph_per_batch_size_at_fp16() {
     let card = card();
     assert!(
-        !(card.runtime.gpu().compute_capability().major < 8),
+        card.runtime.gpu().compute_capability().major >= 8,
         "missing input: FP16 sessions need compute capability 8.0"
     );
     let (manifest, spec, _) = image_tower();

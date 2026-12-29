@@ -1,0 +1,2 @@
+# Card svc-tokenizer (plan 38): the engine makes the character fixes of the text cleaning itself.
+tests/codegen/test_vision_token_goldens.py::test_a_known_difference_names_the_fix_the_engine_does_not_make	python:tests/codegen/test_vision_token_goldens.py::test_the_marked_lines_are_broken_encodings_only

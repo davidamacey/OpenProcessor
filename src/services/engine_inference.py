@@ -42,6 +42,7 @@ import numpy as np
 from src.clients import frame_engine
 from src.clients.engine_control import CardClaimedError
 from src.clients.model_residency import call_reloading, ensure_loaded
+from src.config.engine_client import queue_class_scope
 from src.config.faces import faces_enabled
 from src.config.settings import ServedModels
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
@@ -300,12 +301,8 @@ def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
         names.append(plan.embed.model)
     if plan.crop_embed is not None:
         names.append(plan.crop_embed.model)
-    if plan.region_detector is not None:
-        names.append(plan.region_detector.model)
-    if plan.pose is not None:
-        names.append(plan.pose.model)
-    if plan.crop_classify is not None:
-        names.append(plan.crop_classify.model)
+    own = (plan.region_detector, plan.pose, plan.obb, plan.crop_classify)
+    names += [spec.model for spec in own if spec is not None]
     if plan.faces is not None:
         names += [plan.faces.detector, plan.faces.recogniser]
     if plan.expressions is not None:
@@ -588,7 +585,8 @@ async def run_for_person(
     """A :func:`run` a person waits on: refused (409 ``model_disabled``) before anything loads when a model of
     ``plan`` is turned off. A worker's calls are gated by its job's stages instead."""
     residency.refuse_off(plan_models(plan), await residency.turned_off())
-    return await run(photo, plan, boxes, deadline_s=REQUEST_DEADLINE_S, for_person=True)
+    with queue_class_scope('interactive'):
+        return await run(photo, plan, boxes, deadline_s=REQUEST_DEADLINE_S, for_person=True)
 
 
 # --- the products ------------------------------------------------------------------------------

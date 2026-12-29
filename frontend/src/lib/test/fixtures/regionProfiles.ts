@@ -461,6 +461,7 @@ export function reprocessVocabularyFixture(): ReprocessVocabulary {
     scopes: [
       e('detect', 'Find objects'),
       e('pose', 'Poses'),
+      e('obb', 'Rotated boxes'),
       e('classify', 'Classification'),
       e('open_vocab', 'Find by description'),
       e('region', 'Region stage'),

@@ -23,6 +23,7 @@ from src.services.detection.open_vocab_set import (
     OpenVocabSet,
     decode_open_vocab_set,
 )
+from src.services.detection.segmenter_state import takes_work
 from src.utils.class_names import normalize_class_name
 
 
@@ -234,7 +235,7 @@ async def _check_segmenter(
     if segmenter_health is None:
         return []
     status, last_error = await segmenter_health()
-    if status == 'ready':
+    if takes_work(status):
         return []
     return [_issue('segmenter_unreachable', severity, last_error or 'segmenter is unreachable')]
 

@@ -15,6 +15,7 @@ from src.domain.video_words import (
     LINK_CODE_WORDS,
     LINK_STATE_WORDS,
     TRANSCRIPT_DONE_WORDS,
+    TRANSCRIPT_NO_ANALYSIS_WORDS,
     TRANSCRIPT_REASON_WORDS,
     TRANSCRIPT_STATE_WORDS,
 )
@@ -34,6 +35,7 @@ FILE_STATUSES: Final = (
     'quarantined',
 )
 """OpenTranscribe's ``FileStatus`` (OpenTranscribe backend/app/core/enums.py:14-31)."""
+FILE_PENDING: Final = 'pending'
 FILE_COMPLETED: Final = 'completed'
 FILE_FAILED: Final = frozenset({'error', 'cancelled', 'orphaned', 'quarantined'})
 """The statuses of a file that will never complete: its transcript cannot come."""
@@ -52,6 +54,7 @@ REASON_SUBMITTED: Final = 'submitted'
 REASON_NO_AUDIO: Final = 'no_audio'
 REASON_LOCKED: Final = 'locked'
 REASON_NOT_CONNECTED: Final = 'not_connected'
+REASON_BUSY: Final = 'ot_busy'
 REASON_TOO_LARGE: Final = 'too_large'
 REASON_NOT_ALLOWED: Final = 'not_allowed'
 REASON_FAILED: Final = 'ot_failed'
@@ -63,6 +66,7 @@ REASONS: Final = (
     REASON_NO_AUDIO,
     REASON_LOCKED,
     REASON_NOT_CONNECTED,
+    REASON_BUSY,
     REASON_TOO_LARGE,
     REASON_NOT_ALLOWED,
     REASON_FAILED,
@@ -74,9 +78,14 @@ restart knows whether bytes may have landed (``uploading``: send again with the 
 
 STUCK_AFTER_S: Final = 48 * 3_600
 """A file OpenTranscribe has not finished this long after it was sent fails (``ot_stuck``)."""
+READ_AGAIN_AFTER_S: Final = 600
+"""A finished file whose transcript could not be read yet (its redaction scan still runs) is asked again this
+often, until :data:`STUCK_AFTER_S`."""
 REFRESH_AFTER_S: Final = 7 * 24 * 3_600
 """A transcript is read again (speakers may have been named since) when last read this long ago."""
 SWEEP_BATCH: Final = 200
+SEND_PER_SWEEP: Final = 8
+"""The videos OpenTranscribe had no place for that one sweep starts again in a library, oldest first."""
 SWEEP_POLL_BUDGET_S: Final = 90
 REFRESH_PER_PROJECT: Final = 2_000
 LINK_WRITE_EVERY_S: Final = 600
@@ -129,6 +138,8 @@ class TranscriptFacts:
     ledger_reason: str | None
     speech_row: bool
     """Whether the video has a ``speech`` caption row that names an OpenTranscribe file."""
+    analysis_missing: bool
+    """Whether the video was never analysed and no analysis runs here: only analysed videos are sent."""
 
 
 def link_words(state: str | None, code: str | None) -> str:
@@ -136,6 +147,15 @@ def link_words(state: str | None, code: str | None) -> str:
     if code in LINK_CODE_WORDS:
         return LINK_CODE_WORDS[code]
     return LINK_STATE_WORDS.get(state or '', TRANSCRIPT_STATE_WORDS['not_connected'])
+
+
+def _waiting_words(facts: TranscriptFacts) -> str:
+    """What a video that was not sent waits for."""
+    if facts.ledger_reason in (REASON_LOCKED, REASON_BUSY):
+        return TRANSCRIPT_REASON_WORDS[facts.ledger_reason]
+    if facts.analysis_missing:
+        return TRANSCRIPT_NO_ANALYSIS_WORDS
+    return TRANSCRIPT_STATE_WORDS['waiting']
 
 
 def transcript_view(facts: TranscriptFacts) -> tuple[str, str]:
@@ -155,7 +175,8 @@ def transcript_view(facts: TranscriptFacts) -> tuple[str, str]:
         return 'failed', TRANSCRIPT_REASON_WORDS.get(reason or '', TRANSCRIPT_STATE_WORDS['failed'])
     if facts.link_state != 'connected':
         return 'not_connected', link_words(facts.link_state, facts.link_code)
-    if facts.speech_row:
+    if (
+        facts.speech_row and reason != REASON_BUSY
+    ):  # a video to send again still has the row of its old file
         return 'transcribing', TRANSCRIPT_STATE_WORDS['transcribing']
-    held = TRANSCRIPT_REASON_WORDS.get(reason or '') if reason == REASON_LOCKED else None
-    return 'waiting', held or TRANSCRIPT_STATE_WORDS['waiting']
+    return 'waiting', _waiting_words(facts)

@@ -4,7 +4,6 @@ nothing, which a person sets and trusts (env-minimal plan, class D)."""
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 from src.config.settings import Settings
@@ -14,21 +13,18 @@ ROOT = Path(__file__).resolve().parents[2]
 SETTINGS_FILE = 'src/config/settings.py'
 
 
-def _readers(field: str) -> list[str]:
-    """Files other than the class's own that spell ``.field`` (an attribute read of the settings)."""
-    done = subprocess.run(
-        ['rg', '-l', '--glob', '*.py', rf'\.{field}\b', 'src', 'scripts'],
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=ROOT,
-        timeout=60,
-    )
-    return [line for line in done.stdout.splitlines() if line and line != SETTINGS_FILE]
+def _attributes_read() -> set[str]:
+    """Every ``.name`` spelled in the Python files other than the class's own."""
+    found: set[str] = set()
+    for top in ('src', 'scripts'):
+        for path in (ROOT / top).rglob('*.py'):
+            if path != ROOT / SETTINGS_FILE:
+                found.update(re.findall(r'\.(\w+)', path.read_text(encoding='utf-8')))
+    return found
 
 
 def test_every_settings_field_is_read_somewhere() -> None:
-    unread = sorted(name for name in Settings.model_fields if not _readers(name))
+    unread = sorted(set(Settings.model_fields) - _attributes_read())
     assert not unread, f'Settings fields nothing reads (delete them): {unread}'
 
 

@@ -5,8 +5,8 @@
 //!   UUID, never by index; [`CudaDevice`] opens it on the primary context; [`NvmlLib`] and
 //!   [`NvmlSampler`] watch it.
 //! - **The ledger.** [`EvictingGovernor`] leases every byte the engine holds against the card's
-//!   budget, shrinks it when NVML sees another process, and refuses a lease beyond it with the
-//!   arithmetic. It never frees anything: unloading is the registry's.
+//!   budget and the device's free memory, and refuses a lease beyond either with the arithmetic.
+//!   It never frees anything: unloading is the registry's.
 //! - **Memory.** [`PinnedPool`] stages every host-device copy; [`WeightStore`] keeps each tensor
 //!   (safetensors, mapped, verified by SHA-256) resident once however many models carry it;
 //!   [`plan`](planner::plan) packs a forward pass's activations by liveness. A model's activations

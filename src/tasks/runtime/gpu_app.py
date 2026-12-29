@@ -16,8 +16,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from celery import Celery
-from celery.signals import worker_process_init, worker_ready
+from celery.signals import worker_init, worker_process_init, worker_ready
 
+from src.config.engine_client import require_engine_secret
+from src.config.env import EnvError
 from src.config.job_kinds import KIND_BY_TASK
 from src.config.queue import (
     NON_JOB_QUEUES,
@@ -152,8 +154,18 @@ def _on_worker_process_init(**_: Any) -> None:
         start_inventory(_STATE.worker_device.uuid)
 
 
+def _on_worker_init(**_: Any) -> None:
+    """Refuse to start on an engine secret that cannot be read. Celery logs an ``Exception`` of a
+    signal receiver and carries on, so the refusal is a ``SystemExit``."""
+    try:
+        require_engine_secret()
+    except EnvError as exc:
+        raise SystemExit(str(exc)) from exc
+
+
 def install_worker_signals() -> None:
-    """Connect the pool-child and ready handlers once (``dispatch_uid`` dedupes repeats)."""
+    """Connect the start, pool-child and ready handlers once (``dispatch_uid`` dedupes repeats)."""
+    worker_init.connect(_on_worker_init, dispatch_uid='op.engine_secret', weak=False)
     worker_ready.connect(_on_worker_ready, dispatch_uid='op.worker_ready', weak=False)
     worker_process_init.connect(
         _on_worker_process_init, dispatch_uid='op.worker_process_init', weak=False

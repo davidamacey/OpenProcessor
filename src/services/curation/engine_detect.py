@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import numpy as np
@@ -48,17 +49,20 @@ from src.services.curation.ingest_gpu_decode import (
 )
 from src.services.curation.ingest_items import DetectResult
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE, IngestResult
-from src.services.curation.ingest_pose_items import PoseOrigin, pose_items, pose_origin
+from src.services.curation.ingest_obb_items import obb_items, obb_origin
+from src.services.curation.ingest_pose_items import pose_items, pose_origin
 from src.services.detection.geometry import bbox_norm
 from src.services.engine_inference import pose_spec
+from src.services.engine_obb import obb_spec
 from src.services.models import card_claim
 from src.utils.upstream_errors import UpstreamError
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from src.services.curation.ingest import CurationIngestService
+    from src.services.curation.ingest_box_models import BoxModelOrigin
     from src.services.curation.ingest_index import ImageContext
     from src.services.curation.item_doc import DetectedItem
 
@@ -76,13 +80,13 @@ class FileDetection(DetectResult):
 
 
 @dataclass
-class FilePose:
-    """The people the pose model found in a photo, as items after the detectors' (``det_source`` 1), with the
-    model that found them, the photo's oriented size, the route its pixels took and the products of their boxes
+class FileBoxes:
+    """What a box model (pose or obb) found in a photo, as items after the detectors', with the model that
+    found them, the photo's oriented size, the route its pixels took and the products of their boxes
     from the same decode (crop vectors when the choice runs ``embed_crops``, blur sums; the crop files are written)."""
 
     items: list[DetectedItem]
-    origin: PoseOrigin
+    origin: BoxModelOrigin
     width: int
     height: int
     decode_route: str
@@ -181,10 +185,9 @@ async def detect_file(service: CurationIngestService, file: PhotoFile) -> FileDe
     )
 
 
-async def pose_file(service: CurationIngestService, file: PhotoFile, image_id: str) -> FilePose:
+async def pose_file(service: CurationIngestService, file: PhotoFile, image_id: str) -> FileBoxes:
     """The people of the photo ``file``, class resolved by name, with their crops, crop vectors and blur sums
-    from the same decode: one plan with the ``pose`` branch, the crop vectors when the choice runs ``embed_crops``,
-    and the engine writing each person's crop file under ``image_id``.
+    from the same decode.
 
     Raises:
         EngineUnavailableError: the engine cannot take the photo now, or does not serve the pose model.
@@ -195,41 +198,87 @@ async def pose_file(service: CurationIngestService, file: PhotoFile, image_id: s
         spec = await pose_spec(may_load=card_claim.may_load)
     except UpstreamError as exc:
         raise EngineUnavailableError(str(exc)) from exc
+    return await _box_model_file(
+        service, file, image_id, _box_model_plan(service, 'pose', pose=spec),
+        partial(pose_items, spec=spec), pose_origin(spec), caller='pose_file',
+    )  # fmt: skip
+
+
+async def obb_file(service: CurationIngestService, file: PhotoFile, image_id: str) -> FileBoxes:
+    """The rotated boxes of the photo ``file``, class resolved by name, with their crops (the upright bounds), crop
+    vectors and blur sums from the same decode.
+
+    Raises:
+        EngineUnavailableError: the engine cannot take the photo now, or does not serve the rotated-box model.
+        ValueError: the engine cannot read the photo, its obb branch failed or it answered the wrong number of rows.
+    """
+    await require_ready_engine(service)
+    try:
+        spec = await obb_spec(may_load=card_claim.may_load)
+    except UpstreamError as exc:
+        raise EngineUnavailableError(str(exc)) from exc
+    return await _box_model_file(
+        service, file, image_id, _box_model_plan(service, 'obb', obb=spec),
+        partial(obb_items, spec=spec), obb_origin(spec), caller='obb_file',
+    )  # fmt: skip
+
+
+def _box_model_plan(
+    service: CurationIngestService,
+    branch: wire.EngineBranch,
+    *,
+    pose: wire.PoseSpec | None = None,
+    obb: wire.ObbSpec | None = None,
+) -> wire.EnginePlan:
+    """One box model's plan: its branch, the crop vectors when the choice runs ``embed_crops``, and the crops."""
     recipe = service.recipe
     embed = recipe.runs('embed_crops')
-    plan = wire.EnginePlan(
-        branches=('pose', 'embed_crops') if embed else ('pose',),
+    return wire.EnginePlan(
+        branches=(branch, 'embed_crops') if embed else (branch,),
         crop_embed=recipe.crop_embed if embed else None,
         crops='inline',
-        pose=spec,
+        pose=pose,
+        obb=obb,
     )
+
+
+async def _box_model_file(
+    service: CurationIngestService,
+    file: PhotoFile,
+    image_id: str,
+    plan: wire.EnginePlan,
+    read: Callable[..., list[DetectedItem]],
+    origin: BoxModelOrigin,
+    *,
+    caller: str,
+) -> FileBoxes:
+    """The one engine call of a box model on a stored photo, the engine writing each box's crop file under
+    ``image_id``; ``read`` turns the model's outputs into items."""
     derived = wire.DerivedSpec(project_key=current_project_key(), image_id=image_id, crops=True)
-    answer = await call_engine(
-        service.frame_engine, file, plan, caller='pose_file', derived=derived
-    )
+    answer = await call_engine(service.frame_engine, file, plan, caller=caller, derived=derived)
     if isinstance(answer, EngineFailure):
         _raise_failure(answer)
     out = answer.outputs
     width, height = (int(v) for v in out[engine_out.SIZE])
-    items = pose_items(out, spec, width, height, det_source=1 + len(service.later_detectors))
-    [error] = await service.resolve_classes([items])
-    if error is not None:
-        raise error
-    frame = _pose_frame(out, items, width=width, height=height, key=file.key)
-    return FilePose(items, pose_origin(spec), width, height, answer.decode_route, frame)
+    det_source = 1 + len(service.later_detectors)
+    items = read(out, width=width, height=height, det_source=det_source)
+    frame = _box_frame(out, items, width=width, height=height, key=file.key)
+    # the frame names a box's crop row by the item itself, so the filter may drop any of them
+    result = await service.filter_detections(items, width, height)
+    return FileBoxes(result.items, origin, width, height, answer.decode_route, frame)
 
 
-def _pose_frame(
+def _box_frame(
     out: dict[str, Any], items: Sequence[DetectedItem], *, width: int, height: int, key: str
 ) -> GpuDecodeFrame:
-    """The products of the people's boxes in the engine's answer (rows in the order of ``items``)."""
+    """The products of a box model's boxes in the engine's answer (rows in the order of ``items``)."""
     blur = np.asarray(out[engine_out.BLUR_SUMS]).reshape(-1, 3)
     exposure = np.asarray(out[engine_out.BOX_EXPOSURE]).reshape(-1, 3)
     vectors, embedded = (
         crop_rows(out, len(items)) if engine_out.CROP_EMBEDDINGS in out and items else (None, None)
     )
     if blur.shape[0] != len(items) + 1 or exposure.shape[0] != blur.shape[0]:
-        raise ValueError(f'the engine answered the wrong number of rows for {len(items)} people')
+        raise ValueError(f'the engine answered the wrong number of rows for {len(items)} boxes')
     return GpuDecodeFrame(
         width=width,
         height=height,
@@ -392,11 +441,12 @@ async def frame_for_items(
 
 
 __all__ = [
+    'FileBoxes',
     'FileDetection',
-    'FilePose',
     'FileSize',
     'detect_file',
     'frame_for_items',
+    'obb_file',
     'oriented_size',
     'photo_file_for_key',
     'photo_file_for_path',

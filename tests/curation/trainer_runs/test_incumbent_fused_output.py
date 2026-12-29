@@ -40,7 +40,9 @@ class _Engine:
         self.sent: list[Any] = []
         self.requested: list[str] = []
 
-    def get_model_metadata(self, _model: str, client_timeout: float | None = None) -> Any:
+    def get_model_metadata(
+        self, _model: str, client_timeout: float | None = None, headers: Any = None
+    ) -> Any:
         return SimpleNamespace(inputs=[SimpleNamespace(name='images', datatype=self.datatype)])
 
     def infer(
@@ -49,6 +51,7 @@ class _Engine:
         inputs: list[Any],
         outputs: list[Any],
         client_timeout: float | None = None,
+        headers: Any = None,
     ) -> _Result:
         if self.error is not None:
             raise self.error

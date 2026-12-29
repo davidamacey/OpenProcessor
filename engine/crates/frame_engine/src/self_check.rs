@@ -190,7 +190,7 @@ async fn run_plan(
         request: Arc::clone(&request),
     };
     let t = Instant::now();
-    let answer = pipeline.process(photo).await;
+    let answer = Box::pin(pipeline.process(photo)).await;
     let total = t.elapsed().as_secs_f64();
     for (stage, (b, a)) in clock::ALL
         .iter()

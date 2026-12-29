@@ -17,6 +17,8 @@
 #                 NOT RUN in the round with the reason, EXCLUDED in the verdict; it runs unchanged when the flag is on)
 #                 (an `input:NAME` a tier names is exported to the tiers that name it only; owner-key: is the owner's API key
 #                 the round made for that stack or install, in <out>/keys/<project>/owner.key)
+#                 (`input:<section>.<NAME>`: a value under that [section] of the inputs file, which the tier's own script
+#                 reads: the preflight checks it, nothing is exported)
 #   junit         the file the tier writes into the round folder
 #   covers_hooks  pre-commit hooks the round skips because this tier does their work
 #
@@ -78,6 +80,7 @@ rr14 = [
     "fresh-card-24",
     "install-trt",
     "py-install-cli",
+    "transcript-real",
     "fe-live",
     "fe-live-writes",
     "fe-passkeys",
@@ -278,7 +281,16 @@ select = "all"
 paths = ["scripts/native_parity/"]
 round = "gpu0"
 ci = "none: needs a card and the real weights"
-needs = ["archive:gpu", "gpu:0"]
+needs = [
+    "archive:gpu",
+    "gpu:0",
+    "input:native_parity.OP_PARITY_COCO",
+    "input:native_parity.OP_PARITY_MODELS",
+    "input:native_parity.OP_PARITY_PLATES",
+    "input:native_parity.OP_PARITY_SOURCES",
+    "input:native_parity.OP_PARITY_TEXT_PHOTOS",
+    "input:native_parity.OP_PARITY_WORDS",
+]
 junit = "native-parity-real.xml"
 covers_hooks = []
 
@@ -332,16 +344,42 @@ kind = "gradle"
 select = "screens"
 paths = ["phone/android/"]
 round = "mac"
-ci = "phone-android.yml#test"
+ci = "none: the reference pictures are a test input that is not in git"
 needs = ["mac", "input:OP_PHONE_REFS_ANDROID"]
 junit = "android-screens.xml"
+covers_hooks = []
+
+# The real apps against the round's fresh install (scripts/dev/phone_gate.py): one JUnit case per step of the gate.
+[[tier]]
+name = "ios-gate"
+kind = "script"
+select = "all"
+paths = ["phone/e2e/", "phone/ios/scripts/gate_e2e.sh", "scripts/dev/phone_gate.py"]
+round = "inst-fresh"
+ci = "none: needs the round's install and the Mac"
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst", "mac"]
+junit = "ios-gate.xml"
+covers_hooks = []
+
+[[tier]]
+name = "android-gate"
+kind = "script"
+select = "all"
+paths = ["phone/e2e/", "phone/android/scripts/gate_e2e.sh", "scripts/dev/phone_gate.py"]
+round = "inst-fresh"
+ci = "none: needs the round's install and the Mac"
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst", "mac"]
+junit = "android-gate.xml"
 covers_hooks = []
 
 [[tier]]
 name = "py-gpu"
 kind = "pytest"
-select = "gpu"
-paths = ["tests/gpu"]
+# live_engine: tests/live/test_vision_*.py, on the same stack and built images; test_vision_masks has the real
+# segmenter beside the engine (docker/test/compose.real-segmenter.yml) on a card of its own (`gpu:2`,
+# OP_ROUND_SEGMENTER_CARD)
+select = "gpu or live_engine"
+paths = ["tests/gpu", "tests/live"]
 round = "stack-gpu"
 ci = "none: needs a card"
 needs = [
@@ -350,9 +388,13 @@ needs = [
     "harness:op-r3-gpu",
     "owner-key:op-r3-gpu",
     "gpu:1",
+    "gpu:2",
     "input:OP_TRT_TEST_MODELS",
+    "input:OP_TEST_SAM3_DIR",
+    "input:native_parity.OP_PARITY_COCO",
     "input:OP_TEST_FACE_IMAGES",
     "input:OP_TEST_PHOTO_DIR",
+    "input:OP_PLATE_TEST_PHOTOS",
     "input:OP_TEST_FACE_DETECTOR",
     "input:OP_TEST_FACE_RECOGNISER",
     "input:OP_TEST_OPENALPR_ROOT",
@@ -536,8 +578,8 @@ junit = "install-trt.xml"
 covers_hooks = []
 
 # The backup command line of the fresh install (tests/install/test_backup_cli.py): the checkout's command line refuses a
-# project that is not its own install, so the harness cannot take it. Runs last on the track: a backup holds the library's
-# maintenance state.
+# project that is not its own install, so the harness cannot take it. Runs after every other tier that reads the library: a
+# backup holds its maintenance state.
 [[tier]]
 name = "py-install-cli"
 kind = "pytest"
@@ -547,6 +589,21 @@ round = "inst-fresh"
 ci = "none: needs a real install"
 needs = ["install:op-r3-inst", "owner-key:op-r3-inst"]
 junit = "py-install-cli.xml"
+covers_hooks = []
+
+# Video sound end to end with the person's own OpenTranscribe (lib/round_transcript.sh, round_transcript.py): a public
+# talking clip ends with a transcript whose words search finds, a silent one is skipped, and an erase removes the file
+# there too. A second installer run adds the video tier (it builds the video engine image) and the connection, so it is
+# the last tier of the fresh install.
+[[tier]]
+name = "transcript-real"
+kind = "script"
+select = "all"
+paths = ["scripts/test/lib/round_transcript.py"]
+round = "inst-fresh"
+ci = "none: needs a running OpenTranscribe, a real install and a card"
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2", "input:OP_R3_TRANSCRIBE_URL", "input:OP_R3_TRANSCRIBE_TOKEN_FILE", "input:OP_R3_ACCEPT_DEEPSTREAM_LICENCE", "input:OP_VIDEO_SET_V"]
+junit = "transcript-real.xml"
 covers_hooks = []
 
 [[tier]]
@@ -681,7 +738,7 @@ paths = ["scripts/bench/immich_compare/op_cmp.py", "scripts/bench/stage_cost.py"
 round = "speed"
 on_request = true
 ci = "none: times a shared host in an agreed quiet window"
-needs = ["input:OP_R3_QUIET_ACK", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
+needs = ["input:OP_R3_QUIET_ACK", "input:OP_CMP_DATA_ROOT", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
 junit = "speed-image.xml"
 covers_hooks = []
 
@@ -693,7 +750,7 @@ paths = ["scripts/research/bench3"]
 round = "speed"
 on_request = true
 ci = "none: times a shared host in an agreed quiet window"
-needs = ["input:OP_R3_QUIET_ACK", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
+needs = ["input:OP_R3_QUIET_ACK", "input:OP_R3_SPEED_CLIPS", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
 junit = "speed-video.xml"
 covers_hooks = []
 

@@ -19,6 +19,7 @@ READERS = (
     'library-worker',
     'library-scan-worker',
     'periodic-worker',
+    'frame-engine',
 )
 PASS_THROUGH = 'OP_CORE_ENCODER=${OP_CORE_ENCODER:-}'
 

@@ -12,9 +12,11 @@ from __future__ import annotations
 from typing import Final, Literal, TypeGuard, get_args
 
 
-AnalysisScope = Literal['faces', 'ocr', 'signals', 'pose', 'classify', 'expressions', 'focus']
+AnalysisScope = Literal[
+    'faces', 'ocr', 'signals', 'pose', 'obb', 'classify', 'expressions', 'focus'
+]
 ANALYSIS_SCOPES: Final[tuple[AnalysisScope, ...]] = get_args(AnalysisScope)
-AbsentScope = Literal['classify', 'expressions', 'focus']
+AbsentScope = Literal['obb', 'classify', 'expressions', 'focus']
 """The scopes whose waiting photos include the ones with no ledger row at all, every photo stored before the stage
 existed (:mod:`src.db.repos.absent_analysis`)."""
 
@@ -23,12 +25,14 @@ LEDGER_KIND: Final[dict[AnalysisScope, str]] = {
     'ocr': 'text_reader',
     'signals': 'signals',
     'pose': 'pose',
+    'obb': 'obb',
     'classify': 'classifier',
     'expressions': 'face_expressions',
     'focus': 'focus_grid',
 }
 """The analysis-ledger kind of each scope. ``faces``, ``ocr`` and ``signals`` fill the library's stores; ``pose``
-makes items (:mod:`src.services.curation.reprocess_pose`); ``classify`` adds the classifier's opinion of the
+and ``obb``
+make items (:mod:`src.services.curation.reprocess_box_models`); ``classify`` adds the classifier's opinion of the
 stored boxes (:mod:`src.services.curation.reprocess_classify`); ``expressions`` and ``focus`` add the blink and smile scores
 and the sharpness grid to what is stored."""
 

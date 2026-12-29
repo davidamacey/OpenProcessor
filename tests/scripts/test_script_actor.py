@@ -84,6 +84,7 @@ _BIND_NAMES = frozenset({'bind_script_actor', 'bind_script_project', 'abind_scri
 NO_DATABASE_ENTRY_POINTS: dict[str, str] = {
     'scripts/bench/final/reads.py': 'an HTTP read benchmark; it imports a budget table, not the database',
     'scripts/codegen/export_api_contracts.py': 'builds the OpenAPI document from the app object; opens no transaction',
+    'scripts/codegen/vision_spaces.py': 'a generator: reads the product defaults with the engine calls replaced; runs in the hooks, which have no database',
     'scripts/research/idle_captions/score.py': 'scores through psql and the HTTP API; its src import is a pure ranking function',
     'scripts/research/question_model/ask.py': 'a sentence parser and a rule builder; no query',
     'scripts/validation/ch2_derived_rebuild.py': 'one-shot validation helper that runs through psql',

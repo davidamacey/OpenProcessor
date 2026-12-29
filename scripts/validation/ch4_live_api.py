@@ -8,13 +8,28 @@ gave.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any, Final
 
 
+def _load_busy_reads() -> Any:
+    """``frontend/e2e/fixtures/busy_reads.py``, the one wait for a busy server, loaded by path."""
+    path = Path(__file__).resolve().parents[2] / 'frontend' / 'e2e' / 'fixtures' / 'busy_reads.py'
+    spec = importlib.util.spec_from_file_location('busy_reads', path)
+    if spec is None or spec.loader is None:
+        msg = f'cannot load {path}'
+        raise ImportError(msg)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_busy_reads: Final = _load_busy_reads()
 TIMEOUT_S: Final = 30
 EVENT_RETRY_GAP_S: Final = 2.0
 EVENT_FRAME_PREFIX: Final = b'data:'
@@ -61,10 +76,10 @@ class LiveApi:
 
     def get_raw(self, path: str) -> tuple[int, bytes]:
         """A GET whose answer is not JSON (a page, a script): the status and the body. An unreachable
-        server answers `(0, b'')`."""
+        server answers `(0, b'')`; a busy one (503 with `Retry-After`) is asked again first."""
         req = urllib.request.Request(f'{self.base_url}{path}', headers=self._headers)
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as response:  # nosec B310  scheme checked in __init__
+            with _busy_reads.urlopen_waiting(req, timeout=TIMEOUT_S) as response:  # nosec B310  scheme checked in __init__
                 return response.status, response.read()
         except urllib.error.HTTPError as exc:
             return exc.code, exc.read()

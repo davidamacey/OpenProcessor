@@ -21,6 +21,7 @@ from src.config.settings import ServedModels
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.processing_choice import ProcessingChoice, resolve_choice
 from src.services.curation import engine_detect, ingest_gpu_decode, ingest_pose_items
+from src.services.curation.ingest_policy import DetectFilter, IngestPolicy
 from src.services.curation.ingest_pose_items import pose_items
 from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
 
@@ -149,6 +150,37 @@ async def test_a_photo_stored_with_pose_on_has_a_person_item_with_key_points_and
     assert len(record_rows.vectors_of('item_space')) == 2
     ledger = {e.kind: (e.state, e.reason) for e in record_rows.ledger if e.kind == 'pose'}
     assert ledger == {'pose': ('done', None)}
+
+
+@pytest.mark.asyncio
+async def test_two_rows_for_one_person_box_store_the_best_one(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    svc, _frame_engine, engine, sizes = engine_service(tmp_path)
+    svc.recipe = _recipe('pose', 'embed_crops')
+    engine.poses = [(PERSON[0], 0.4, *PERSON[2:]), PERSON]
+    photo = register(sizes, _jpeg_bytes((640, 480), seed=34), (640, 480))
+    result = await svc.ingest_batch(offline_files([photo]), ['/x/t.jpg'])
+
+    assert result.summary.successful == 1
+    [pose] = record_rows.detections
+    assert pose['confidence'] == pytest.approx(PERSON[1])
+
+
+@pytest.mark.asyncio
+async def test_the_projects_detect_filter_applies_to_the_pose_models_people(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    svc, _frame_engine, engine, sizes = engine_service(tmp_path)
+    svc.recipe = _recipe('detect', 'pose')
+    svc.policy = IngestPolicy(detect=DetectFilter(exclude_classes=['person']))
+    engine.poses = [PERSON]
+    photo = register(sizes, _jpeg_bytes((640, 480), seed=35), (640, 480))
+    result = await svc.ingest_batch(offline_files([photo]), ['/x/f.jpg'])
+
+    [one] = result.results
+    assert (one.status, one.n_filtered) == ('success', 1)
+    assert [d for d in record_rows.detections if d.get('keypoints') is not None] == []
 
 
 @pytest.mark.asyncio

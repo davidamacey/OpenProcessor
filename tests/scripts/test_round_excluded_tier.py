@@ -56,7 +56,9 @@ def test_the_video_burn_tier_runs_on_the_gpu_stack_with_a_card_for_the_media_wor
     up = next(ln for ln in lines if ln.startswith('[stack-gpu-up] up'))
     run = next(ln for ln in lines if ln.startswith('[py-live-burn] pytest'))
     for line in (up, run):
+        # the run selects no py-gpu: no real segmenter and no SAM 3 weights for this stack
         assert 'VERIFY_COMPOSE_OVERLAYS=compose.media-gpu.yml,compose.real-engine.yml ' in line
+        assert 'SEGMENTER_GPU_ID' not in line
         assert ' OP_TEST_GPU_ID=1 ' in line
     assert 'VERIFY_COMPOSE_PROJECT=op-r3-gpu ' in run
     assert f'VIDEO_SET_V_ROOT={set_v} ' in run

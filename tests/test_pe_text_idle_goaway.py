@@ -49,7 +49,9 @@ class _Client:
             raise self.error
         return _Result()
 
-    def is_model_ready(self, _name: str, client_timeout: float | None = None) -> bool:
+    def is_model_ready(
+        self, _name: str, client_timeout: float | None = None, headers: Any = None
+    ) -> bool:
         self.readiness += 1
         if self.readiness <= self.ready_failures:
             raise self.error

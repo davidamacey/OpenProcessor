@@ -20,7 +20,10 @@ use crate::caps::ClassCap;
 /// How far a model may exceed its declaration before it counts as an overrun: 10%.
 const OVERRUN_PERCENT: u64 = 110;
 
-/// What an allocator the engine does not own holds now.
+/// What an allocator the engine does not own holds now: compared with its declaration by
+/// [`ExternalLease::check`], and read by the ledger's device check, which keeps the rest of the
+/// declaration free. The governor holds its lock while it asks there, so an implementation must not
+/// call the governor or drop a lease.
 pub trait MemoryProbe: Send + Sync {
     /// Device bytes attributed to the model (for example NVML's per-process figure minus the
     /// figure read before the model loaded).

@@ -11,8 +11,7 @@
 
 # crops_total QUERY: the total of GET /crops with the query (one item per page)
 crops_total() {
-    api GET "${PROJECT_API}/crops?${1}&limit=1"
-    expect 200
+    api_known "${PROJECT_API}/crops?${1}&limit=1"
     jqb '.total // 0'
 }
 

@@ -561,7 +561,7 @@ def speech_clips(ctx: Ctx) -> list[VideoFile]:
     return clips
 
 
-def _speech_track(detail: dict[str, Any]) -> dict[str, Any] | None:
+def speech_track(detail: dict[str, Any]) -> dict[str, Any] | None:
     return next((t for t in detail.get('captions', []) if t.get('source') == 'speech'), None)
 
 
@@ -576,7 +576,7 @@ def _wait_transcribed(ctx: Ctx, ids: list[str]) -> None:
         ctx.sleep(ENGINE_POLL_S)
 
 
-def _set_transcript_switch(ctx: Ctx, on: bool) -> bool:
+def set_transcript_switch(ctx: Ctx, on: bool) -> bool:
     """Set the library switch ``video_transcript``; the value it had."""
     current = ctx.api.get(ROUTE_SETTINGS)
     if current['video_transcript'] != on:
@@ -586,7 +586,7 @@ def _set_transcript_switch(ctx: Ctx, on: bool) -> bool:
     return bool(current['video_transcript'])
 
 
-def _erase(ctx: Ctx, image_id: str) -> None:
+def erase_video(ctx: Ctx, image_id: str) -> None:
     """Trash one video and empty the trash (the purge job); waits for the job it starts."""
     from scripts.bench._eval_api import wait_job
 
@@ -635,7 +635,7 @@ def row_transcript(ctx: Ctx) -> list[dict[str, Any]]:
     ids = [items[f.name].image_id for f in clips]
     if ctx.ot_stopped:
         return [_down_row(ctx, ids)]
-    was_on = _set_transcript_switch(ctx, True)
+    was_on = set_transcript_switch(ctx, True)
     try:
         _wait_transcribed(ctx, ids)
         read_vtt = ctx.vtt_cues or vtt_cues
@@ -647,7 +647,7 @@ def row_transcript(ctx: Ctx) -> list[dict[str, Any]]:
             if status != 200:
                 refuse(f'OpenTranscribe answered {status} for the captions of {f.name}')
             truth = read_vtt(text)
-            track = _speech_track(ctx.api.get(ROUTE_VIDEO.format(image_id)))
+            track = speech_track(ctx.api.get(ROUTE_VIDEO.format(image_id)))
             served = (
                 read_vtt(ctx.fetch.get_text(ROUTE_CAPTION.format(image_id, track['caption_id'])))
                 if track
@@ -662,11 +662,11 @@ def row_transcript(ctx: Ctx) -> list[dict[str, Any]]:
                 probed += 1
                 found += _word_found(ctx, names, video, word, ot_cues[video])
         victim = clips[-1]
-        _erase(ctx, ids[-1])
+        erase_video(ctx, ids[-1])
         left, _ = ot.get(OT_FILE.format(ctx.transcribe_files[victim.name]))
         purge_left = int(left != OT_NOT_FOUND)
     finally:
-        _set_transcript_switch(ctx, was_on)
+        set_transcript_switch(ctx, was_on)
     return [
         judge_threshold(TRANSCRIPT_CUE_MISMATCHES, bad, compared),
         judge_rate(TRANSCRIPT_WORD_AT_MOMENT, found, probed),

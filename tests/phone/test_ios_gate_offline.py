@@ -206,3 +206,32 @@ def test_the_gate_reads_the_digest_of_a_clip_from_the_phones_member_route() -> N
     server: Any = SimpleNamespace(library=ios_gate.Server.library, call=call)
     assert ios_gate.Server.clip_sha256(server, 'family', 'a1') == digest(b'clip')
     assert asked == ['/curation/projects/family/library/phone/photos/a1/members/motion']
+
+
+def seed_with(tmp_path: Path, photos: int) -> SimpleNamespace:
+    """The arguments of a run whose first folder holds ``photos`` files named ``IMG_*``, one of them a Live Photo,
+    beside a Live Photo and a film of other names."""
+    first = tmp_path / 'seed' / 'ios_first'
+    first.mkdir(parents=True)
+    for number in range(photos):
+        (first / f'IMG_{number:03}.jpg').write_bytes(b'photo')
+    for other in ('IMG_000.mov', 'LIVE_0.jpg', 'CLIP_1.mp4'):
+        (first / other).write_bytes(b'other')
+    return SimpleNamespace(
+        udid='sim',
+        products=str(tmp_path / 'products'),
+        old_products=None,
+        seed=str(tmp_path / 'seed'),
+        out=str(tmp_path / 'out'),
+    )
+
+
+def test_a_seed_with_too_few_photos_is_refused_before_anything_is_made(tmp_path: Path) -> None:
+    given = seed_with(tmp_path, 12)
+    with pytest.raises(SystemExit, match=r'12 photos named IMG_\*.*at least 13'):
+        ios_gate.IosGate(given, server=None)
+    assert not Path(given.out).exists()
+
+
+def test_a_seed_with_thirteen_photos_is_taken(tmp_path: Path) -> None:
+    assert ios_gate.IosGate(seed_with(tmp_path, 13), server=None).seed.name == 'seed'

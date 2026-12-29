@@ -1,6 +1,6 @@
 [package]
 name = "op_segment"
-description = "SAM 3 candidate building (boxes, rectangularity, polygons) and the model thread behind a bounded queue; the library of `op-segmenter`."
+description = "SAM 3 candidate building (boxes, rectangularity, polygons), masks from words and clicks, and the model thread behind its two queues; the library of `op-segmenter`."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,20 +11,22 @@ publish.workspace = true
 [dependencies]
 # Standard alphabet, padding optional: Python's `b64decode` took both.
 base64 = { workspace = true }
-crossbeam-channel = { workspace = true }
 # JPEG and PNG only: the formats sam3rs decodes itself (https://docs.rs/sam3rs/0.4.0).
 image = { workspace = true, features = ["jpeg", "png"] }
-# `contours::find_contours` and `geometry::{arc_length, approximate_polygon_dp, contour_area}`; the
-# default features (rayon, text, fft) are not needed (https://docs.rs/imageproc/0.27.0).
-imageproc = { workspace = true }
+# The mask's outline and its run lengths.
+mask_outline = { path = "../mask_outline" }
 # No `online` feature: the weights come from a local directory, never from Hugging Face. The CUDA driver
 # and cuBLAS load at run time, so the crate builds and its tests run without a toolkit or a GPU.
 sam3rs = { workspace = true }
+# The key of the embedding kept: the digest of its picture.
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# The device test reads the card switch and the weights' folder through it (CUDA-free).
+gpu_parity = { path = "../gpu_parity" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "time"] }

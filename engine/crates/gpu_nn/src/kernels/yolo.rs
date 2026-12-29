@@ -12,6 +12,8 @@ mod nms;
 mod task;
 pub use nms::{NMS_THREADS, NmsDims, YoloNms};
 pub use task::{MaskDims, RowsDims, YoloTask};
+#[cfg(any(test, feature = "test-support"))]
+pub use task::{MaskGrid, MaskGridDims};
 
 use super::conv::{Operand, check_holds, scalars_of, view_len};
 use super::launch::{elements, u32_of, unsupported};
@@ -32,6 +34,7 @@ pub const ENTRIES: &[&str] = &[
     "yolo_kpts_f32",
     "yolo_mask_logits_f32",
     "yolo_masks_f32",
+    "yolo_mask_grid_u8",
     "yolo_boxes_f32",
     "yolo_nms_f32",
     "yolo_rows_nms_f32",
@@ -102,6 +105,12 @@ pub const ABI: &[(&str, &str)] = &[
         "yolo_masks_f32",
         "logits: &[f32], rows: &[f32], out: DisjointSlice<u32>, batch: u32, k: u32, mh: u32, \
          mw: u32, out_h: u32, out_w: u32, words: u32, row_stride: u32, word_col: u32",
+    ),
+    (
+        "yolo_mask_grid_u8",
+        "protos: &[f32], rows: &[f32], pairs: &[u32], grids: DisjointSlice<u8>, k: u32, mh: u32, \
+         mw: u32, input_h: u32, input_w: u32, nm: u32, row_stride: u32, proto_pix: u32, \
+         proto_img: u32",
     ),
     (
         "yolo_boxes_f32",

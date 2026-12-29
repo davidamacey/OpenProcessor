@@ -17,6 +17,7 @@ from src.app.resources import AppResources
 from src.clients.model_pool import AsyncModelPool
 from src.config.api_pools import executor_threads, model_channels, model_inflight
 from src.config.direct_upload import check_direct_upload_config
+from src.config.engine_client import declare_api_process, require_engine_secret
 from src.config.frame_engine import frame_engine_url
 from src.core.dependencies import FrameEngineClientFactory
 from src.core.logging import get_logger
@@ -40,6 +41,10 @@ def _preflight() -> None:
 
     reject_retired_env()
     reject_arbiter_on_home_footprint()
+
+    # The API's engine calls are ones a person waits on; a secret that cannot be read stops it here.
+    declare_api_process()
+    require_engine_secret()
 
     # Ingest, combine and project delete call the front and read the kept photos: both settings
     # are needed from the first request on, not from the first photo.

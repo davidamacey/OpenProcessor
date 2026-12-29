@@ -102,5 +102,8 @@ def test_run_health_names_the_service_of_each_long_wait() -> None:
     """`run_health` passes the compose service for the three waits that sit on one container."""
     text = (REPO_ROOT / 'setup-openprocessor.sh').read_text()
     body = text[text.index('    run_health() {') : text.index('# --- 5.3 Uninstall / purge ---')]
-    for service in ('vlm', 'segmenter', 'curation-mlflow'):
+    for service in ('vlm', 'curation-mlflow'):
         assert f"-fsS '' {service}" in body, service
+    # the segmenter's wait is its container's own healthcheck: `loaded` is false while it loads on demand
+    assert 'compose_wait_healthy 600 segmenter' in body
+    assert '"loaded":true' not in body

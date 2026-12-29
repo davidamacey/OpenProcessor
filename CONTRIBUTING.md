@@ -83,8 +83,9 @@ GPU; the other tiers (see "Test tiers") add what their row names.
    The round runs every tier once on a merged tree: `scripts/test/round.sh --help` names every option and tier,
    `--dry-run` prints each command and runs nothing, and `--preflight` checks tools, ports, disk and inputs (it also
    needs `docker`, `jq` and `cargo-nextest` at the version in `engine/.config/nextest.toml`, installed as
-   [nexte.st](https://nexte.st/docs/installation/pre-built-binaries/) describes). The round is the coordinator's
-   once-per-wave sweep, not a per-commit step.
+   [nexte.st](https://nexte.st/docs/installation/pre-built-binaries/) describes), and refuses a host whose load is above
+   its core count (`--loaded-host` goes on). The round gives one test a longer limit than the commit gate's 120 s. The
+   round is the coordinator's once-per-wave sweep, not a per-commit step.
 
 Commit-time
 gates include the duplication and frontend complexity ratchets; `svelte-check` (about 30 s)
@@ -161,7 +162,8 @@ A test under `tests/db/`, or one that uses the `pg` fixture, must carry `pytest.
 PostgreSQL 18 container** (the image and digest of `docker-compose.yml`) on its first db test and
 removes it at the end. The container is a throwaway server: the data directory is on tmpfs, `fsync`
 and `full_page_writes` are off, `/dev/shm` is 256 MB, `max_connections` 400 and `max_wal_size` 1 GB (the WAL
-is in RAM too: at 8 GB, two workers filled a 16 GB runner; the CI `db` job is 8 shards of two workers)
+is in RAM too). `OP_TEST_PG_ON_DISK=1` puts the data directory on Docker's disk instead, for a host with too little
+memory: the CI `db` job (8 shards of two workers on 16 GB runners) sets it, with `OP_TEST_SEED_CACHE_GB=10`
 (`tests/fixtures/postgres.py`). `synchronous_commit` stays on, because with it off a VACUUM right
 after a bulk load cannot mark pages all-visible and the plan tests that expect an index-only scan
 flake. Each worker migrates its own template database and each test module gets a copy of it.
@@ -213,7 +215,8 @@ changes 4620. Plan: `docs/design/db_test_speed_plan.md`; the changes of plan 27 
 - **Prune and cap.** `make test-seed-prune` (also run by `make test-seed-server`) drops the seeds past the age
   limit; over the cap (`OP_TEST_SEED_CACHE_GB`, default 110: 1.25 times the working set of about 86 GiB) also the
   seeds of an older schema and then the least recently used; it sweeps orphans, then checkpoints so the WAL is
-  recycled. Run it after each round; between rounds the cache is then near empty.
+  recycled. Run it after each round; between rounds the cache is then near empty. A run's own server applies the
+  cap before each build instead.
 - **Not durable.** The seed server runs with `fsync` and `full_page_writes` off, as every worker server does
   ([Non-Durable Settings](https://www.postgresql.org/docs/18/non-durability.html): safe against a crash of
   PostgreSQL, not of the operating system), and `restart: "no"`. When a stopped server left its `postmaster.pid`
@@ -496,7 +499,7 @@ Never add a line to hide a new finding; fix it.
 
 | Guard | Rule |
 |---|---|
-| `check_file_size.py` | File size is a guide to separation of concerns, not a hard cap. Application code (`src`, `models`, `docker`, `export` Python, `frontend/src` `.ts .svelte .js` and `native` `.rs`): 700 to 1000 lines warns and asks for a split by concern, over 1000 fails. Test code (`tests`, `frontend/e2e`, `*.test.ts`): same warning from 700, fails over 1500. `scripts/`, shell, the root CLI and vendored files are out of scope; `CLAUDE.md` is capped at 400. Split by concern when you touch a warned file, never by collapsing lines. A file over the hard cap that is one cohesive concern needs a reviewed `cohesive: <one-line reason>` entry in `scripts/codegen/baselines/file_size.txt`; the baseline only shrinks |
+| `check_file_size.py` | File size is a guide to separation of concerns, not a hard cap. Application code (`src`, `models`, `docker`, `export`, `clients` Python, `frontend/src` `.ts .svelte .js` and `native` `.rs`): 700 to 1000 lines warns and asks for a split by concern, over 1000 fails. Test code (`tests`, `frontend/e2e`, `*.test.ts`): same warning from 700, fails over 1500. `scripts/`, shell, the root CLI and vendored files are out of scope; `CLAUDE.md` is capped at 400. Split by concern when you touch a warned file, never by collapsing lines. A file over the hard cap that is one cohesive concern needs a reviewed `cohesive: <one-line reason>` entry in `scripts/codegen/baselines/file_size.txt`; the baseline only shrinks |
 | `check_duplication.py` | jscpd clones (12 lines, 100 tokens) over `src`, `scripts`, `frontend/src`; per file pair, baseline only shrinks. Extract a shared function or component instead |
 | `check_frontend_complexity.py` | ESLint `complexity` (15) per function in `frontend/src`, staged files only; baseline only shrinks |
 | `check_layering.py` | routers import services and clients, never the reverse; clients never import services; `src/domain`, `config`, `utils` and `schemas` import neither; only routers import `fastapi`. No baseline: a permanent exception would be listed with its reason in the script (there is none today) |

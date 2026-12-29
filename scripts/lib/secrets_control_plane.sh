@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-# secrets_control_plane.sh - Postgres, Valkey, Flower and library secrets
+# secrets_control_plane.sh - Postgres, Valkey, Flower, library and engine-client secrets
 # =============================================================================
 # Created as the installing user, mode 600 in 700 directories, with umask 077 before compose
 # runs (else Docker creates a root-owned directory). Missing or empty files are created, existing
@@ -157,6 +157,52 @@ ensure_service_key_files() {
     done
 }
 
+# _cp_remove_empty_dir PATH -> the empty folder Docker leaves at a missing file's path is removed; a folder this user
+# cannot remove is named with the command that does.
+_cp_remove_empty_dir() {
+    [[ -d "$1" ]] || return 0
+    rmdir "$1" 2> /dev/null && return 0
+    echo "error: $1 is a folder where a file belongs, and it cannot be removed (it holds files, or this user may not)." >&2
+    echo "  Stop the stack, remove it yourself (it may be root-owned: sudo rm -r '$1'), then rerun." >&2
+    return 1
+}
+
+# ensure_engine_client_files ROOT [SECRETS_DIR] -> secrets/engine/{clients.toml,clients/openprocessor}: who may call
+# the frame engine, and the product's secret. The engine mounts the folder, each caller of the product the one secret
+# file; mode 600 in 700 folders (rule B above: the engine and the app images run as uid 1000). Each file is written
+# only when missing or empty and never rewritten: a person adds clients to clients.toml. SECRETS_DIR is for a stack
+# that mounts another checkout's secrets (`make` passes OP_SECRETS_DIR). The variable is not read here: an installed
+# folder keeps its secrets in its own ./secrets.
+ensure_engine_client_files() {
+    local dir="${2:-${1:-.}/secrets}/engine" secret clients
+    secret="$dir/clients/openprocessor"
+    clients="$dir/clients.toml"
+    (
+        umask 077
+        mkdir -p "$dir/clients"
+    ) || return 1
+    chmod 700 "$dir" "$dir/clients" || return 1
+    _cp_remove_empty_dir "$secret" || return 1
+    _cp_remove_empty_dir "$clients" || return 1
+    _cp_ensure_file "$secret" || return 1
+    [[ -s "$clients" ]] && return 0
+    # Written beside and renamed: a half-written file would never be written again.
+    (
+        umask 077
+        cat > "$clients.new" << 'TOML'
+# Who may call the frame engine. secret_file is the path inside the engine's container, which mounts this folder.
+[[client]]
+name = "openprocessor"
+secret_file = "/run/secrets/op_engine/clients/openprocessor"
+max_class = "live"
+max_in_flight = 512
+mounts = ["landing", "source", "projects"]
+operator = true
+TOML
+    ) || return 1
+    chmod 600 "$clients.new" && mv -f "$clients.new" "$clients"
+}
+
 # ensure_tls_dir ROOT [--check] -> secrets/tls (the folder the web app and phone upload mount for the
 # certificate and key) made by the installing user at mode 755: the containers mount only this folder and
 # read it as their own users (nginx as uid 101) and both files are 644; at 700 nginx found no certificate,
@@ -209,7 +255,7 @@ _cp_ensure_vlm_env_key() {
     mv "$dir/env" "$dir/env_endpoint" && chmod 600 "$dir/env_endpoint"
 }
 
-# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp,transcribe,huggingface,grafana}
+# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp,transcribe,huggingface,grafana,engine}
 # under ROOT (and the secrets/vlm directory, so Docker never creates it root-owned). secrets/huggingface/token is empty
 # until the installer or the owner puts the Hugging Face token there; secrets/grafana/admin_password is random. secrets/library holds the calendar
 # token key; the owner adds google_oauth_client.json beside it. secrets/smtp is empty until the owner adds the
@@ -254,6 +300,7 @@ ensure_control_plane_secrets() {
     _cp_ensure_fernet_file "$sdir/library/token_key" || return 1
     ensure_storage_secret_files "$root" || return 1
     ensure_service_key_files "$root" || return 1
+    ensure_engine_client_files "$root" || return 1
     ensure_tls_dir "$root" || return 1
     ensure_backup_secrets "$root" || return 1
     # Compose reads these for the valkey service's user; an existing value is never overwritten.
