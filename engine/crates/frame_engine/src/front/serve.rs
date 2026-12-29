@@ -149,6 +149,7 @@ pub async fn serve<P: Pipeline>(
     shutdown: impl Future<Output = ()>,
 ) -> Result<(), tonic::transport::Error> {
     let limit = usize::try_from(config.max_message_mib.saturating_mul(MIB)).unwrap_or(usize::MAX);
+    let desk = front.desk.clone();
     let vision = front.vision().map(|vision| {
         let most = vision.max_message().min(limit);
         let service = VisionServiceServer::new(vision)
@@ -201,6 +202,10 @@ pub async fn serve<P: Pipeline>(
     }
     let until = tokio::time::Instant::now() + config.drain;
     handle.begin_drain();
+    // a clip would use up the whole wait, and its caller be cut off without a word
+    if let Some(desk) = desk {
+        desk.stop();
+    }
     tracing::info!(
         "stopping: draining {} requests in flight",
         handle.in_flight()

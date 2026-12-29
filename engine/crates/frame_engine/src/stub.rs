@@ -89,7 +89,7 @@ use detectors::{
 #[path = "stub_plates.rs"]
 mod plates;
 #[path = "stub_steering.rs"]
-mod steering;
+pub(crate) mod steering;
 use steering::{script, words};
 
 /// The number of detections the stub finds, and of faces, text lines and vectors it makes.

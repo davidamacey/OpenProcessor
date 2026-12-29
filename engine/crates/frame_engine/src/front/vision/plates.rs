@@ -81,6 +81,15 @@ enum Inside {
     Own(usize),
     /// The rows of `detect` of these classes.
     Rows(BTreeSet<String>),
+    /// Rows that were answered before the picture is run: the place of each in the answer, and whether
+    /// there were more.
+    Answered(Vec<usize>, bool),
+}
+
+/// A box as the plan states it.
+fn corners(area: &pb::Box) -> [f64; 4] {
+    let area = clamped(area);
+    [area.x1, area.y1, area.x2, area.y2].map(f64::from)
 }
 
 /// The plates of the picture.
@@ -103,10 +112,6 @@ impl PlateTask {
         models: Vec<pb::ModelRef>,
     ) -> Self {
         let (inside, search) = if !asked.vehicle_boxes.is_empty() {
-            let corners = |area: &pb::Box| {
-                let area = clamped(area);
-                [area.x1, area.y1, area.x2, area.y2].map(f64::from)
-            };
             let boxes: Vec<_> = asked.vehicle_boxes.iter().map(corners).collect();
             (Inside::Own(boxes.len()), PlateSearch::Boxes(boxes))
         } else if !asked.vehicle_classes.is_empty() {
@@ -133,6 +138,25 @@ impl PlateTask {
         matches!(self.inside, Inside::Rows(_))
     }
 
+    /// Looks for the plates of named classes in `rows`, the best first: what a frame of a video is
+    /// answered with, whose picture runs no detector of its own.
+    pub(super) fn look_in(&mut self, rows: &[pb::TrackedDetection]) {
+        let Inside::Rows(names) = &self.inside else {
+            return;
+        };
+        let matched = rows.iter().enumerate().filter_map(|(at, row)| {
+            let row = row.detection.as_ref()?;
+            let area = row.r#box.as_ref()?;
+            names.contains(&row.class_name).then(|| (at, corners(area)))
+        });
+        let (mut places, mut boxes): (Vec<_>, Vec<_>) = matched.unzip();
+        let truncated = places.len() > MOST;
+        places.truncate(MOST);
+        boxes.truncate(MOST);
+        self.spec.inside = PlateSearch::Boxes(boxes);
+        self.inside = Inside::Answered(places, truncated);
+    }
+
     /// The result of the task: `found` is the engine's answer, `detect` the answered detections and
     /// the engine's row of each.
     ///
@@ -156,6 +180,9 @@ impl PlateTask {
             Inside::WholeImage => plates(rows, models, false, |_| None),
             Inside::Own(count) => plates(rows, models, false, |at| {
                 (at < count).then(|| origin(Task::Unspecified, at))
+            }),
+            Inside::Answered(places, truncated) => plates(rows, models, truncated, |at| {
+                places.get(at).map(|at| origin(Task::Detect, *at))
             }),
             Inside::Rows(names) => {
                 let Some(Ok((answered, engine_rows))) = detect else {

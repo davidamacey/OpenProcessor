@@ -8,6 +8,7 @@
 //! | `call` | one call: the order of the checks, the cap, the deadline, the photo |
 //! | `batch` | a call over a list of pictures: `Text`, the pictures of `Score` |
 //! | `words_calls` | a call over words: `EmbedText`, `Score` |
+//! | [`clips`] | `AnalyzeVideo`: a clip in, its frames out |
 //! | `tasks` | what a call asks for, and which of it cannot run |
 //! | `source` | the picture: bytes, or a file under the caller's mounts |
 //! | `models` | the models a call names, loaded on demand |
@@ -24,6 +25,7 @@ mod answer;
 mod batch;
 mod call;
 mod capabilities;
+pub mod clips;
 pub mod labels;
 pub mod map;
 mod models;
@@ -65,6 +67,8 @@ pub struct Vision {
     words: Arc<Words>,
     faces_on: bool,
     plates_on: bool,
+    /// Whether the engine takes clips.
+    clips_on: bool,
     /// The model repository, for the manifests.
     model_dir: Option<PathBuf>,
     /// The models the engine loads at its start.
@@ -94,6 +98,7 @@ impl Vision {
             })?),
             faces_on: Env(lookup).boolean(FACES_ENABLED, true)?,
             plates_on: plates_on(lookup)?,
+            clips_on: clips::settings::on(lookup)?,
             model_dir: settings.native.model_dir.clone(),
             start_list: settings.native.preload.iter().cloned().collect(),
             limits: capabilities::limits(settings),

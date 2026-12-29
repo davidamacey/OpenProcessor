@@ -439,7 +439,7 @@ def test_a_photo_cancelled_half_way_gives_its_memory_back(engine: Engine) -> Non
         call = engine.client.stub.Analyze.future(request, timeout=CALL_S)
         time.sleep(took * share)
         cancelled += bool(call.cancel())
-    assert cancelled >= 8, f'only {cancelled} calls were still running when they were cancelled'
+    assert cancelled >= 8, f'only {cancelled} calls were still running when they were canceled'
 
     def given_back() -> bool:
         return all(engine.gauges(name) <= before[name] for name in IN_USE)

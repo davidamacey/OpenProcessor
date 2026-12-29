@@ -355,11 +355,24 @@ impl<C: VideoCalls> Card<C> {
     }
 }
 
-/// What writes the inputs of calls from a shown frame, and the round-robin key its calls queue
-/// under.
+/// How the calls of one side of a video are queued: a clip's in the share and class of its caller, a video
+/// of the product at bulk under a key of its own, which `next` gives.
+fn queued(turn: Option<CallTurn>, next: impl FnOnce() -> [u8; 16]) -> CallTurn {
+    let turn = turn.unwrap_or_else(|| CallTurn {
+        owner: Some(next()),
+        class: TurnClass::Bulk,
+        delay: None,
+    });
+    CallTurn {
+        delay: Some(VIDEO_CALL_DELAY),
+        ..turn
+    }
+}
+
+/// What writes the inputs of calls from a shown frame, and how its calls are queued.
 struct Writer {
     inputs: InputWriter,
-    owner: [u8; 16],
+    turn: CallTurn,
 }
 
 /// One call to write and submit: its input, and how the input is written from the frame.
@@ -393,19 +406,23 @@ fn stage_fault(e: impl std::fmt::Display) -> StageError {
 }
 
 impl<C: VideoCalls> GpuPixels<C> {
-    /// A video's card side, turning its frames by `rotation_deg`.
+    /// A video's card side, turning its frames by `rotation_deg`; a clip's calls are queued as `turn` says.
     ///
     /// # Errors
     ///
     /// The stream cannot be made.
-    pub fn open(card: &Arc<Card<C>>, rotation_deg: i32) -> Result<Self, AnalyseError> {
+    pub fn open(
+        card: &Arc<Card<C>>,
+        rotation_deg: i32,
+        turn: Option<CallTurn>,
+    ) -> Result<Self, AnalyseError> {
         let ctx = &card.parts.ctx;
         ctx.bind().map_err(fault)?;
         let stream = Stream::new(ctx).map_err(fault)?;
         Ok(Self {
             writer: Writer {
                 inputs: InputWriter::new(Arc::clone(&stream)).map_err(fault)?,
-                owner: card.next_owner(),
+                turn: queued(turn, || card.next_owner()),
             },
             slots: Arc::new(GpuSlots {
                 frames: card.parts.frames.clone(),
@@ -631,11 +648,7 @@ fn submit_jobs<C: VideoCalls>(
                     input: job.input.clone(),
                     slot,
                     outputs: job.outputs,
-                    turn: CallTurn {
-                        owner: Some(writer.owner),
-                        class: TurnClass::Bulk,
-                        delay: Some(VIDEO_CALL_DELAY),
-                    },
+                    turn: writer.turn,
                     ready: Arc::clone(&ready),
                 },
                 &card.runtime,
@@ -651,6 +664,7 @@ pub struct GpuTrack<C: VideoCalls> {
     card: Arc<Card<C>>,
     /// The stream the appearance crops are written on, made at the first embed.
     writer: Option<Writer>,
+    turn: Option<CallTurn>,
 }
 
 impl<C: VideoCalls> TrackCard for GpuTrack<C> {
@@ -680,7 +694,7 @@ impl<C: VideoCalls> TrackCard for GpuTrack<C> {
             let stream = Stream::new(&card.parts.ctx).map_err(stage_fault)?;
             self.writer = Some(Writer {
                 inputs: InputWriter::new(stream).map_err(stage_fault)?,
-                owner: card.next_owner(),
+                turn: queued(self.turn, || card.next_owner()),
             });
         }
         let Some(writer) = self.writer.as_mut() else {
@@ -774,21 +788,26 @@ impl<C: VideoCalls> PixelsFactory for GpuPixelsFactory<C> {
     type Front = GpuPixels<C>;
     type Track = GpuTrack<C>;
 
-    fn open(&self, rotation_deg: i32) -> Result<(GpuPixels<C>, GpuTrack<C>), AnalyseError> {
+    fn open(
+        &self,
+        rotation_deg: i32,
+        turn: Option<CallTurn>,
+    ) -> Result<(GpuPixels<C>, GpuTrack<C>), AnalyseError> {
         Ok((
-            GpuPixels::open(&self.0, rotation_deg)?,
-            GpuTrack::new(&self.0),
+            GpuPixels::open(&self.0, rotation_deg, turn)?,
+            GpuTrack::new(&self.0, turn),
         ))
     }
 }
 
 impl<C: VideoCalls> GpuTrack<C> {
-    /// The track side of a video on `card`.
+    /// The track side of a video on `card`; a clip's calls are queued as `turn` says.
     #[must_use]
-    pub fn new(card: &Arc<Card<C>>) -> Self {
+    pub fn new(card: &Arc<Card<C>>, turn: Option<CallTurn>) -> Self {
         Self {
             card: Arc::clone(card),
             writer: None,
+            turn,
         }
     }
 }

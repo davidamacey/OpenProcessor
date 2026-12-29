@@ -113,6 +113,12 @@ layer, so it has no record, and the chart mounts no volume at `/tmp` on purpose:
 CrashLoopBackOff (10 s, doubling, at most 5 minutes) is the only back-off, and the engine's delay is not stacked
 on it. A test of the chart keeps it that way.
 
+## What a stop does
+
+The photos in flight get `OP_FRAME_ENGINE_DRAIN_SECONDS` (30) to end. The video clips of other apps are not waited for:
+each caller is told `ENGINE_DRAINING` at once. Docker and Kubernetes kill the engine after 60 seconds, so keep the
+setting under 50.
+
 ## What a 503 `engine_unavailable` means
 
 An ingest request answers **503** with `Retry-After` (5 seconds) and `"code": "engine_unavailable"`
@@ -207,6 +213,7 @@ comments is in `env.template`.
 | `OP_FRAME_ENGINE_MIN_MEGAPIXELS` | `0` | below it a JPEG is decoded on the host; `0` keeps every baseline JPEG on the GPU |
 | `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS` | `15` | a model call that has run this long is canceled; its wait in the queue is bounded by the request deadline |
 | `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS` | `60` | keep under the API's 120 s call timeout |
+| `OP_FRAME_ENGINE_CLIPS` | `false`, `true` in an install of the engine alone | other apps should send video clips ([Send a video clip](../guides/use-the-engine-from-another-app.mdx#send-a-video-clip)); a clip takes a decoder and card memory |
 | `OP_FRAME_ENGINE_JPEG_QUALITY` | `90` | quality of the crop JPEGs |
 | `OP_FRAME_ENGINE_WAIT` | `auto` | the CPU is the limit: `block` lets a thread that waits for the card sleep instead of spinning on a core; each wait then ends a little later. `auto` is the driver's choice, which spins; `spin` always spins |
 

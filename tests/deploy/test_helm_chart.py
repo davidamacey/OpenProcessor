@@ -355,6 +355,14 @@ def test_the_engine_and_the_api_name_the_same_models() -> None:
         assert (env['OP_CORE_ENCODER'], env['YOLO_MODEL']) == ('mobileclip', 'my_detector'), pod
 
 
+def test_the_engine_takes_clips_only_where_the_chart_says_so() -> None:
+    for sets, wanted in (((), 'false'), (('frameEngine.clips=true',), 'true')):
+        env = _env(_workloads(render(*sets))['frame-engine'])
+        assert env['OP_FRAME_ENGINE_CLIPS'] == wanted
+        # libnvcuvid is mounted into the container for this capability alone
+        assert 'video' in env['NVIDIA_DRIVER_CAPABILITIES'].split(',')
+
+
 def _workloads(docs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     pods = [d for d in docs if d['kind'] in ('Deployment', 'StatefulSet', 'Job')]
     return {d['metadata']['name'].removeprefix(f'{FULLNAME}-'): pod_spec(d) for d in pods}

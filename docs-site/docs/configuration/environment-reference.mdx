@@ -345,6 +345,8 @@ Vector search: the share (percent) of a space's VectorChord index lists a search
 |---|---|---|---|---|
 | `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS` | `4` | tuning | engine | Seconds a photo waits for frame memory before the overload answer. |
 | `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS` | `15` | tuning | engine | How long one model call may run; the photo is then answered unavailable and retried. |
+| `OP_FRAME_ENGINE_CLIPS` | `false` | tuning | engine | Whether other apps may send the engine video clips (the AnalyzeVideo method). |
+| `OP_FRAME_ENGINE_CLIP_DIR` | `/var/tmp/op-frame-engine-clips` | wiring | engine | Scratch folder of the clips inside the engine's container, at most 2 GiB at once. |
 | `OP_FRAME_ENGINE_COLOUR_TABLES` | `2` | tuning | engine | Color-profile tables kept on the card, 1 to 64. |
 | `OP_FRAME_ENGINE_DRAIN_SECONDS` | `30` | tuning | engine | Seconds the engine lets requests finish on shutdown. |
 | `OP_FRAME_ENGINE_ENCODER_PRECISION` | `auto` | tuning | engine | Precision of the encoder networks: auto, fp16 or fp32. |
@@ -372,6 +374,14 @@ Vector search: the share (percent) of a space's VectorChord index lists a search
 **`OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS`**
 
 Deadlines: one model call (counted from the start of its batch, not from its place in the queue; canceled when it has no answer by then; the photo is answered UNAVAILABLE and the API retries), and the whole request, which also bounds the wait in the queue (answered DEADLINE_EXCEEDED, the photo then fails engine_unavailable; no decode in the API). The call deadline may not exceed the request deadline; keep the request deadline under the API's 120 s call timeout.
+
+**`OP_FRAME_ENGINE_CLIPS`**
+
+On in an install of the engine alone (`--tiers engine`), off beside the product: a clip takes a video decoder and memory of the card that the library's own videos use too. Off, the method answers `TASK_DISABLED`. A clip is at most 200 MB and one hour, and is deleted when its call ends. Clips run on the slots of the library's videos, behind them.
+
+**`OP_FRAME_ENGINE_CLIP_DIR`**
+
+An absolute path the engine may write; it is made when it is missing, and clips an earlier run left there are deleted at the start. A folder that cannot be made or written turns the clips off, and the log says so once; the engine serves everything else. Two engines may not share one folder.
 
 **`OP_FRAME_ENGINE_COLOUR_TABLES`**
 

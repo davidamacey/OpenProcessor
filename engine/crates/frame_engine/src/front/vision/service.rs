@@ -1,7 +1,7 @@
 //! The methods of `op.vision.v1beta1.VisionService`. Each does three things of its own: it holds the
 //! message to the contract's ceilings, starts the clock, and says in one log line how the call went.
-//! The rest is [`super::call`] for a call on one picture, `batch` for a list and `words_calls` for
-//! words.
+//! The rest is [`super::call`] for a call on one picture, `batch` for a list, `words_calls` for
+//! words and `clips` for a video.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -28,6 +28,7 @@ use tonic::{Request, Response, Status, Streaming};
 
 use super::call::{self, Call};
 use super::capabilities::{self, built};
+use super::clips::{self, Desk};
 use super::{Vision, batch, words_calls};
 use crate::front::{State, door};
 use crate::pipeline::{Pipeline, RequestState};
@@ -36,6 +37,8 @@ use crate::pipeline::{Pipeline, RequestState};
 pub(in crate::front) struct VisionFront<P> {
     state: Arc<State<P>>,
     vision: Arc<Vision>,
+    /// What takes the clips; `None` where they are off.
+    desk: Option<Arc<Desk>>,
 }
 
 /// A method on one picture with one spec: an `Analyze` of one task.
@@ -124,8 +127,16 @@ struct Admitted {
 }
 
 impl<P: Pipeline> VisionFront<P> {
-    pub(in crate::front) fn new(state: Arc<State<P>>, vision: Arc<Vision>) -> Self {
-        Self { state, vision }
+    pub(in crate::front) fn new(
+        state: Arc<State<P>>,
+        vision: Arc<Vision>,
+        desk: Option<Arc<Desk>>,
+    ) -> Self {
+        Self {
+            state,
+            vision,
+            desk,
+        }
     }
 
     /// The largest message of the task layer, bytes.
@@ -232,7 +243,7 @@ impl<P: Pipeline> VisionService for VisionFront<P> {
         request: Request<CapabilitiesRequest>,
     ) -> Result<Response<CapabilitiesResponse>, Status> {
         let caller = door::caller(request.extensions())?;
-        let answer = capabilities::of(&self.state, &self.vision, caller).await;
+        let answer = capabilities::of(&self.state, &self.vision, self.desk.is_some(), caller).await;
         Ok(Response::new(answer))
     }
 
@@ -356,8 +367,8 @@ impl<P: Pipeline> VisionService for VisionFront<P> {
 
     async fn analyze_video(
         &self,
-        _request: Request<Streaming<AnalyzeVideoRequest>>,
+        request: Request<Streaming<AnalyzeVideoRequest>>,
     ) -> Result<Response<Self::AnalyzeVideoStream>, Status> {
-        Err(not_built().status())
+        clips::analyze_video(&self.state, &self.vision, self.desk.as_ref(), request).await
     }
 }

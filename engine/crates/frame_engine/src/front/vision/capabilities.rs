@@ -30,7 +30,7 @@ use crate::settings::Settings;
 
 /// The tasks this engine has built. A method of any other task answers `TASK_NOT_BUILT`, and its
 /// capability says the same.
-const BUILT: [Task; 11] = [
+const BUILT: [Task; 12] = [
     Task::Detect,
     Task::Pose,
     Task::Classify,
@@ -42,6 +42,7 @@ const BUILT: [Task; 11] = [
     Task::EmbedText,
     Task::Score,
     Task::Analyze,
+    Task::AnalyzeVideo,
 ];
 
 /// Whether the engine has `task`.
@@ -63,12 +64,16 @@ const fn seconds(seconds: i64) -> prost_types::Duration {
     prost_types::Duration { seconds, nanos: 0 }
 }
 
+/// The video files the engine reads and the codecs it decodes, as the contract writes them.
+const CONTAINERS: [&str; 4] = ["mp4", "mov", "webm", "matroska"];
+const CODECS: [&str; 4] = ["h264", "hevc", "vp9", "av1"];
+
 /// The pictures one `Text` call takes.
 const MAX_TEXT_IMAGES: i32 = 16;
 
 /// The limits the task layer refuses by, from the settings that already bound the engine. The video
-/// ones state the contract's ceilings before video is built, so that a client written against them
-/// holds.
+/// ones hold where clips are switched off too, so that a client written against them holds; the kinds
+/// of files are those it takes now ([`of`]).
 pub(super) fn limits(settings: &Settings) -> pb::Limits {
     let message = MAX_MESSAGE_BYTES.min(i64::from(settings.max_message_mib) * MIB);
     pb::Limits {
@@ -101,10 +106,12 @@ struct Installed {
 /// The models of the repository by name. The index and the files are read off the async workers.
 type Repository = BTreeMap<String, Installed>;
 
-/// What `Capabilities` answers `caller`. It is not queued and takes no place of a photo.
+/// What `Capabilities` answers `caller`, on an engine that takes `clips` or not. It is not queued and
+/// takes no place of a photo.
 pub(super) async fn of<P: Pipeline>(
     state: &State<P>,
     vision: &Vision,
+    clips: bool,
     caller: &Caller,
 ) -> CapabilitiesResponse {
     let asleep = awake(state).err().map(|refusal| refusal.reason());
@@ -117,6 +124,7 @@ pub(super) async fn of<P: Pipeline>(
         vision,
         models: &models,
         asleep,
+        clips,
         executor: &|model| executor(state, model),
     };
     let mut tasks: Vec<TaskCapability> = (1..)
@@ -124,6 +132,11 @@ pub(super) async fn of<P: Pipeline>(
         .map(|task| view.task(task))
         .collect();
     view.fill_analyze(&mut tasks);
+    let mut limits = vision.limits.clone();
+    if vision.clips_on {
+        limits.video_containers = CONTAINERS.map(str::to_owned).into();
+        limits.video_codecs = CODECS.map(str::to_owned).into();
+    }
     let frame = vision.default_space(Subject::Frame);
     CapabilitiesResponse {
         contract_major: 1,
@@ -133,7 +146,7 @@ pub(super) async fn of<P: Pipeline>(
         spaces: view.spaces(),
         default_image_space: frame.map_or_else(String::new, |space| space.space.clone()),
         identity_space: vision.spaces.face().space.clone(),
-        limits: Some(vision.limits.clone()),
+        limits: Some(limits),
         queue_classes: QueueClass::ALL.map(|c| c.as_str().to_owned()).into(),
         caller: Some(caller_of(state, caller)),
         card: state.pipeline.card().map(card_of),
@@ -238,6 +251,8 @@ struct View<'a> {
     models: &'a Repository,
     /// Why the engine takes no work at all now.
     asleep: Option<Reason>,
+    /// Whether what looks at the frames of a clip runs.
+    clips: bool,
     executor: &'a dyn Fn(&str) -> pb::Executor,
 }
 
@@ -277,6 +292,8 @@ impl View<'_> {
         let off = match task {
             Task::Faces => !self.vision.faces_on,
             Task::Plates => !self.vision.plates_on,
+            // switched on and not started is off too, once the engine takes work
+            Task::AnalyzeVideo => !self.vision.clips_on || (self.asleep.is_none() && !self.clips),
             _ => false,
         };
         let reason = if !built(task) {
@@ -302,13 +319,20 @@ impl View<'_> {
         }
     }
 
-    /// `Analyze` is served while any task it can ask is, by the models of those.
+    /// `Analyze` is served while any task it can ask is, by the models of those, and a clip while any
+    /// task on a frame is.
     fn fill_analyze(&self, tasks: &mut [TaskCapability]) {
-        let mut models: Vec<ModelCapability> = Vec::new();
+        let on_a_frame = [Task::Detect, Task::Faces, Task::Text, Task::EmbedImage];
+        self.fill(tasks, Task::AnalyzeVideo, |task| on_a_frame.contains(&task));
         // the methods over words are no part of `Analyze`, nor are their towers
-        let asked = |task: &&TaskCapability| {
-            task.served && !matches!(task.task(), Task::EmbedText | Task::Score)
-        };
+        let words = [Task::EmbedText, Task::Score, Task::AnalyzeVideo];
+        self.fill(tasks, Task::Analyze, |task| !words.contains(&task));
+    }
+
+    /// `method` by the models of the served tasks it is `made_of`.
+    fn fill(&self, tasks: &mut [TaskCapability], method: Task, made_of: impl Fn(Task) -> bool) {
+        let mut models: Vec<ModelCapability> = Vec::new();
+        let asked = |task: &&TaskCapability| task.served && made_of(task.task());
         for served in tasks.iter().filter(asked) {
             for model in &served.models {
                 if !models.iter().any(|held| held.model == model.model) {
@@ -322,13 +346,14 @@ impl View<'_> {
             }
         }
         models.truncate(MAX_MODELS);
-        let analyze = tasks.iter_mut().find(|task| task.task() == Task::Analyze);
-        if let Some(analyze) = analyze.filter(|_| self.asleep.is_none())
+        let off = Reason::TaskDisabled.as_str();
+        let method = tasks.iter_mut().find(|task| task.task() == method);
+        if let Some(method) = method.filter(|method| self.asleep.is_none() && method.reason != off)
             && models.iter().any(answers)
         {
-            analyze.served = true;
-            analyze.reason.clear();
-            analyze.models = models;
+            method.served = true;
+            method.reason.clear();
+            method.models = models;
         }
     }
 

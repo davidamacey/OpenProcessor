@@ -18,7 +18,10 @@
 //!   8.6.6: an empty edit is a dwell, the first non-empty edit's `media_time` is the media shown
 //!   first, a track with no edit list is shown from its earliest composition time), and the start
 //!   is the earliest first shown sample over the audio and video tracks. A video that starts
-//!   after its audio therefore starts after zero.
+//!   after its audio therefore starts after zero. The edit's `segment_duration` is where the track stops
+//!   being shown (0 and a fragmented file, whose length the edit cannot know, have no such end, as
+//!   `mov_fix_index` of FFmpeg's `libavformat/mov.c` has it); frames outside the edit are decoded where
+//!   others need them and not shown.
 
 #![forbid(unsafe_code)]
 
@@ -27,17 +30,17 @@ use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
-use mp4_atom::{Atom, Co64, Codec, Header, Moov, ReadAtom, ReadFrom, Stbl, StszSamples, Trak};
+use mp4_atom::{
+    Atom, Co64, Codec, Header, Moov, ReadAtom, ReadFrom, Stbl, StscEntry, StszSamples, Trak,
+};
 
 use crate::annexb::{length_prefixed_to_annexb, push_parameter_sets};
 use crate::error::VideoError;
+use crate::facts::{ClipFacts, Orientation};
 use crate::fragments;
 use crate::matroska::{EBML_MAGIC, MatroskaDemuxer};
+use crate::reading::{Reading, lighten};
 
-/// The largest `moov` decoded. A two-hour 60 fps video has a table of a few tens of megabytes.
-pub const MAX_MOOV_BYTES: u64 = 256 * 1024 * 1024;
-/// The most samples one track may list.
-pub const MAX_SAMPLES: usize = 8 * 1024 * 1024;
 /// The largest sample read: a key frame of an 8K stream is a few megabytes.
 pub const MAX_SAMPLE_BYTES: u32 = 128 * 1024 * 1024;
 /// The most top-level atoms looked at before `moov` is found.
@@ -104,6 +107,18 @@ pub trait PacketSource: Send {
     /// [`VideoError::SampleTable`] or [`VideoError::Io`] for a sample that cannot be read, and
     /// [`VideoError::Bitstream`] for one that is not well formed.
     fn next_packet(&mut self) -> Result<Option<Packet>, VideoError>;
+    /// The facts of the whole clip, for a caller that picks its frames by time. The place of the next
+    /// packet stays.
+    ///
+    /// # Errors
+    ///
+    /// [`VideoError::Container`] or [`VideoError::Io`] for a file that cannot be read, and, unless a
+    /// source says otherwise, [`VideoError::Unsupported`].
+    fn clip_facts(&mut self) -> Result<ClipFacts, VideoError> {
+        Err(VideoError::Unsupported(
+            "a source that lists no frames".into(),
+        ))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +127,8 @@ pub(crate) struct Sample {
     pub(crate) size: u32,
     /// Composition time minus the edit's media time, in media timescale units.
     pub(crate) pts: i64,
+    /// How long it is shown, in media timescale units.
+    pub(crate) duration: u32,
     pub(crate) key: bool,
 }
 
@@ -134,6 +151,21 @@ pub(crate) enum Wire {
 ///
 /// As [`Mp4Demuxer::open`] and [`MatroskaDemuxer::open`].
 pub fn open(path: &Path) -> Result<Box<dyn PacketSource>, VideoError> {
+    open_as(path, Reading::VIDEO)
+}
+
+/// Opens the clip at `path`, which another app sent, as [`open`] opens a video of the product. Its reader
+/// may cost less, a file that breaks off gives the frames before the break ([`ClipFacts::missing_us`]),
+/// and one whose edit list has several parts is refused.
+///
+/// # Errors
+///
+/// As [`open`], and [`VideoError::Unsupported`] for an edit list this crate does not follow.
+pub fn open_clip(path: &Path) -> Result<Box<dyn PacketSource>, VideoError> {
+    open_as(path, Reading::CLIP)
+}
+
+fn open_as(path: &Path, reading: Reading) -> Result<Box<dyn PacketSource>, VideoError> {
     let io = |source| VideoError::Io {
         path: path.to_path_buf(),
         source,
@@ -141,9 +173,9 @@ pub fn open(path: &Path) -> Result<Box<dyn PacketSource>, VideoError> {
     let mut head = [0_u8; 4];
     let got = File::open(path).map_err(io)?.read(&mut head).map_err(io)?;
     if head[..got] == EBML_MAGIC {
-        Ok(Box::new(MatroskaDemuxer::open(path)?))
+        Ok(Box::new(MatroskaDemuxer::open_as(path, reading)?))
     } else {
-        Ok(Box::new(Mp4Demuxer::open(path)?))
+        Ok(Box::new(Mp4Demuxer::open_as(path, reading)?))
     }
 }
 
@@ -161,6 +193,8 @@ pub struct Mp4Demuxer {
     /// Added to a sample's media time (microseconds from its edit's `media_time`) to give its
     /// time from the presentation start: the track's dwell less the start.
     shift_us: i64,
+    edit: Edit,
+    orientation: Option<Orientation>,
 }
 
 impl Mp4Demuxer {
@@ -173,17 +207,33 @@ impl Mp4Demuxer {
     /// file with no video track, [`VideoError::Unsupported`] for a codec or container form this
     /// crate does not take, [`VideoError::SampleTable`] for tables that disagree.
     pub fn open(path: &Path) -> Result<Self, VideoError> {
+        Self::open_as(path, Reading::VIDEO)
+    }
+
+    fn open_as(path: &Path, reading: Reading) -> Result<Self, VideoError> {
         let io = |source| VideoError::Io {
             path: path.to_path_buf(),
             source,
         };
         let mut file = File::open(path).map_err(io)?;
         let file_len = file.metadata().map_err(io)?.len();
-        let moov = read_moov(&mut file, file_len, path)?;
-        Self::from_moov(file, file_len, &moov)
+        let moov = read_moov(&mut file, file_len, path, reading)?;
+        Self::from_moov(file, file_len, &moov, reading)
     }
 
-    fn from_moov(mut file: File, file_len: u64, moov: &Moov) -> Result<Self, VideoError> {
+    fn from_moov(
+        mut file: File,
+        file_len: u64,
+        moov: &Moov,
+        reading: Reading,
+    ) -> Result<Self, VideoError> {
+        if moov.trak.len() > reading.tracks {
+            return Err(VideoError::Container(format!(
+                "{} tracks are more than the {} read",
+                moov.trak.len(),
+                reading.tracks
+            )));
+        }
         let trak = first_video_track(moov)?;
         let stbl = &trak.mdia.minf.stbl;
         let timescale = trak.mdia.mdhd.timescale;
@@ -192,29 +242,38 @@ impl Mp4Demuxer {
         }
         let (codec, width, height, wire) = sample_entry(&stbl.stsd.codecs)?;
         let place = Placement::of(trak, moov.mvhd.timescale)?;
-        let (samples, earliest) = match &moov.mvex {
-            None => (
-                build_samples(stbl, place.media_time())?,
+        if reading.clip && !place.simple {
+            return Err(VideoError::Unsupported(
+                "an edit list of several parts".into(),
+            ));
+        }
+        let (mut samples, earliest, audio_start_us) = if moov.mvex.is_none() {
+            (
+                build_samples(stbl, place.media_time(), reading)?,
                 Earliest::of_tables(stbl, place.media_time),
-            ),
-            Some(mvex) => {
-                let trex = mvex.trex.iter().find(|t| t.track_id == trak.tkhd.track_id);
-                let mut samples =
-                    fragments::read_samples(&mut file, file_len, trak.tkhd.track_id, trex)?;
-                let earliest = Earliest::of_samples(&samples, place.media_time);
-                for s in &mut samples {
-                    s.pts -= place.media_time();
-                }
-                (samples, earliest)
+                audio_start_us(moov),
+            )
+        } else {
+            let (mut samples, audio) =
+                fragments::read_samples(&mut file, file_len, (moov, trak), reading)?;
+            let mut earliest = Earliest::default();
+            for s in &mut samples {
+                earliest.see(s.pts, place.media_time);
+                s.pts -= place.media_time();
             }
+            (samples, earliest, audio)
         };
         if !samples.iter().any(|s| s.key) {
             return Err(VideoError::SampleTable("the track has no key frame".into()));
         }
         let video_start_us = place.start_us(&earliest);
-        let start_us = audio_start_us(moov, &mut file, file_len)
-            .map_or(video_start_us, |audio| audio.min(video_start_us));
-        let duration_s = samples.iter().map(|s| s.pts).max().map_or(0.0, |last| {
+        let start_us = audio_start_us.map_or(video_start_us, |audio| audio.min(video_start_us));
+        let edit = place.edit(&samples, moov.mvex.is_some());
+        // nothing after the last frame the edit shows is needed
+        let needed = samples.iter().rposition(|s| edit.shows(s.pts));
+        samples.truncate(needed.map_or(samples.len(), |last| last + 1));
+        let shown = samples.iter().map(|s| s.pts).filter(|&pts| edit.shows(pts));
+        let duration_s = shown.max().map_or(0.0, |last| {
             let media_start_us = video_start_us - place.dwell_us;
             (ticks_to_us(last, timescale) - media_start_us).max(0) as f64 / 1e6
         });
@@ -236,11 +295,29 @@ impl Mp4Demuxer {
             wire,
             info,
             shift_us: place.dwell_us - start_us,
+            edit,
+            orientation: Orientation::of_matrices(&trak.tkhd.matrix, &moov.mvhd.matrix),
         })
     }
 
     fn pts_us(&self, pts: i64) -> i64 {
         ticks_to_us(pts, self.timescale).saturating_add(self.shift_us)
+    }
+
+    /// The time of a sample at `pts` as its packet carries it: negative for one the edit does not show.
+    fn shown_us(&self, pts: i64) -> i64 {
+        let at = self.pts_us(pts);
+        if self.edit.shows(pts) || at < 0 {
+            at
+        } else {
+            -1 - at
+        }
+    }
+
+    /// Whether the file holds the bytes of `sample`.
+    fn holds(&self, sample: &Sample) -> bool {
+        let end = sample.offset.checked_add(u64::from(sample.size));
+        end.is_some_and(|end| end <= self.file_len)
     }
 
     fn read_sample(&self, sample: &Sample) -> Result<Vec<u8>, VideoError> {
@@ -250,8 +327,7 @@ impl Mp4Demuxer {
                 sample.size
             )));
         }
-        let end = sample.offset.checked_add(u64::from(sample.size));
-        if end.is_none_or(|end| end > self.file_len) {
+        if !self.holds(sample) {
             return Err(VideoError::SampleTable(format!(
                 "a sample at {} of {} bytes lies past the end of the {}-byte file",
                 sample.offset, sample.size, self.file_len
@@ -316,16 +392,38 @@ impl PacketSource for Mp4Demuxer {
         }
         let packet = Packet {
             data,
-            pts_us: self.pts_us(sample.pts),
+            pts_us: self.shown_us(sample.pts),
             key: sample.key,
             discontinuity: std::mem::take(&mut self.after_seek),
         };
         Ok(Some(packet))
     }
+
+    fn clip_facts(&mut self) -> Result<ClipFacts, VideoError> {
+        let times = |s: &Sample| {
+            let start = self.shown_us(s.pts);
+            if start < 0 {
+                return (start, start);
+            }
+            let end = s.pts.saturating_add(i64::from(s.duration));
+            (
+                start,
+                self.pts_us(self.edit.end.map_or(end, |last| end.min(last))),
+            )
+        };
+        let listed: Vec<(i64, i64)> = self.samples.iter().map(times).collect();
+        let held = self.samples.iter().take_while(|s| self.holds(s)).count();
+        Ok(ClipFacts::of_listed(self.orientation, &listed, held))
+    }
 }
 
 /// Reads the top-level atoms up to `moov` and decodes it.
-fn read_moov(file: &mut File, file_len: u64, path: &Path) -> Result<Moov, VideoError> {
+fn read_moov(
+    file: &mut File,
+    file_len: u64,
+    path: &Path,
+    reading: Reading,
+) -> Result<Moov, VideoError> {
     let mut head = [0_u8; 12];
     let got = file.read(&mut head).map_err(|source| VideoError::Io {
         path: path.to_path_buf(),
@@ -351,13 +449,20 @@ fn read_moov(file: &mut File, file_len: u64, path: &Path) -> Result<Moov, VideoE
         };
         if header.kind == Moov::KIND {
             let size = header.size.map_or(file_len, |s| s as u64);
-            if size > MAX_MOOV_BYTES {
+            if size > reading.index_bytes {
                 return Err(VideoError::Container(format!(
-                    "moov of {size} bytes is larger than the {MAX_MOOV_BYTES} read"
+                    "moov of {size} bytes is larger than the {} read",
+                    reading.index_bytes
                 )));
             }
             let mut body = file.take(size);
-            return Moov::read_atom(&header, &mut body).map_err(container);
+            if !reading.clip {
+                return Moov::read_atom(&header, &mut body).map_err(container);
+            }
+            let mut bytes = Vec::new();
+            body.read_to_end(&mut bytes).map_err(seek_err)?;
+            lighten(&mut bytes)?;
+            return Moov::read_atom(&header, &mut bytes.as_slice()).map_err(container);
         }
         let Some(size) = header.size else {
             break;
@@ -468,22 +573,47 @@ fn ticks_to_us(ticks: i64, timescale: u32) -> i64 {
 
 /// Where a track's media sits on the movie timeline (ISO/IEC 14496-12 8.6.6, edit list box).
 #[derive(Debug, Clone, Copy)]
-struct Placement {
+pub(crate) struct Placement {
     /// The leading empty edits (`media_time` -1): the track shows nothing for this long.
     dwell_us: i64,
     /// The media time of the first non-empty edit, in the media timescale; `None` without one.
-    media_time: Option<i64>,
+    pub(crate) media_time: Option<i64>,
+    /// How long the first non-empty edit shows, in the media timescale; `None` when it does not say.
+    length: Option<i64>,
+    /// The list has one part at the usual rate, or none: what this crate follows whole.
+    simple: bool,
     timescale: u32,
 }
 
+/// The media a track shows, in the media timescale from the start of its edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Edit {
+    start: i64,
+    /// The first time that is not shown.
+    end: Option<i64>,
+}
+
+impl Edit {
+    /// Of a track whose every sample is shown.
+    const ALL: Self = Self {
+        start: i64::MIN,
+        end: None,
+    };
+
+    fn shows(&self, pts: i64) -> bool {
+        pts >= self.start && self.end.is_none_or(|end| pts < end)
+    }
+}
+
 impl Placement {
-    fn of(trak: &Trak, movie_timescale: u32) -> Result<Self, VideoError> {
+    pub(crate) fn of(trak: &Trak, movie_timescale: u32) -> Result<Self, VideoError> {
         let timescale = trak.mdia.mdhd.timescale;
         if timescale == 0 {
             return Err(VideoError::Container("the track's timescale is 0".into()));
         }
         let mut dwell_us = 0_i64;
         let mut media_time = None;
+        let mut length = None;
         let entries = trak
             .edts
             .as_ref()
@@ -504,13 +634,26 @@ impl Placement {
                     media_time = Some(i64::try_from(t).map_err(|_| {
                         VideoError::Container("an edit's media time is out of range".into())
                     })?);
+                    let ticks = u128::from(entry.segment_duration) * u128::from(timescale);
+                    length = ticks
+                        .checked_div(u128::from(movie_timescale))
+                        .and_then(|ticks| i64::try_from(ticks).ok())
+                        .filter(|&ticks| ticks > 0);
                     break;
                 }
             }
         }
+        let mut shows = entries.iter().filter(|e| e.media_time.is_some());
+        let first = shows.next();
+        let usual =
+            first.is_none_or(|e| (e.media_rate.integer(), e.media_rate.decimal()) == (1, 0));
+        let simple = usual && shows.next().is_none();
         Ok(Self {
             dwell_us,
             media_time,
+            // an edit this crate does not follow whole says nothing of where the track ends
+            length: length.filter(|_| simple),
+            simple,
             timescale,
         })
     }
@@ -520,8 +663,19 @@ impl Placement {
         self.media_time.unwrap_or(0)
     }
 
+    /// What the track shows of its `samples`, whose times count from the edit. An edit that shows none of
+    /// them is not one to go by, and that of a file in fragments cannot know their length.
+    fn edit(&self, samples: &[Sample], in_fragments: bool) -> Edit {
+        let edit = self.media_time.map(|_| Edit {
+            start: 0,
+            end: self.length.filter(|_| !in_fragments),
+        });
+        edit.filter(|edit| samples.iter().any(|s| edit.shows(s.pts)))
+            .unwrap_or(Edit::ALL)
+    }
+
     /// The movie-timeline time, from the start of the movie, of the track's first shown sample.
-    fn start_us(&self, earliest: &Earliest) -> i64 {
+    pub(crate) fn start_us(&self, earliest: &Earliest) -> i64 {
         let first = earliest.shown.or(earliest.any).unwrap_or(0);
         self.dwell_us
             .saturating_add(ticks_to_us(first - self.media_time(), self.timescale))
@@ -530,7 +684,7 @@ impl Placement {
 
 /// The earliest composition time (`dts + ctts`) of a track, in its media timescale.
 #[derive(Debug, Clone, Copy, Default)]
-struct Earliest {
+pub(crate) struct Earliest {
     /// Among the samples at or after the edit's `media_time` (the ones the edit shows); every
     /// sample when there is no edit.
     shown: Option<i64>,
@@ -539,11 +693,12 @@ struct Earliest {
 }
 
 impl Earliest {
-    fn of_samples(samples: &[Sample], floor: Option<i64>) -> Self {
-        let times = || samples.iter().map(|s| s.pts);
-        Self {
-            shown: times().filter(|t| floor.is_none_or(|f| *t >= f)).min(),
-            any: times().min(),
+    /// Takes a sample at `pts` into account; `floor` is the edit's `media_time`.
+    pub(crate) fn see(&mut self, pts: i64, floor: Option<i64>) {
+        let sooner = |best: Option<i64>| Some(best.map_or(pts, |best| best.min(pts)));
+        self.any = sooner(self.any);
+        if floor.is_none_or(|floor| pts >= floor) {
+            self.shown = sooner(self.shown);
         }
     }
 
@@ -608,31 +763,30 @@ fn earliest_composition(stbl: &Stbl, floor: Option<i64>) -> Option<i64> {
     best
 }
 
+/// The audio tracks of the movie.
+pub(crate) fn audio_tracks(moov: &Moov) -> impl Iterator<Item = &Trak> {
+    let sound = |t: &&Trak| t.mdia.hdlr.handler.as_ref() == b"soun";
+    moov.trak.iter().filter(sound)
+}
+
 /// The movie-timeline start of the earliest audio track, `None` when there is none or none can
 /// be read: the audio only ever moves the start earlier, so a damaged audio track is not a
 /// reason to refuse the video.
-fn audio_start_us(moov: &Moov, file: &mut File, file_len: u64) -> Option<i64> {
-    moov.trak
-        .iter()
-        .filter(|t| t.mdia.hdlr.handler.as_ref() == b"soun")
-        .filter_map(|trak| {
-            let place = Placement::of(trak, moov.mvhd.timescale).ok()?;
-            let earliest = match &moov.mvex {
-                None => Earliest::of_tables(&trak.mdia.minf.stbl, place.media_time),
-                Some(mvex) => {
-                    let trex = mvex.trex.iter().find(|t| t.track_id == trak.tkhd.track_id);
-                    let samples =
-                        fragments::read_samples(file, file_len, trak.tkhd.track_id, trex).ok()?;
-                    Earliest::of_samples(&samples, place.media_time)
-                }
-            };
-            Some(place.start_us(&earliest))
-        })
-        .min()
+fn audio_start_us(moov: &Moov) -> Option<i64> {
+    let starts = audio_tracks(moov).filter_map(|trak| {
+        let place = Placement::of(trak, moov.mvhd.timescale).ok()?;
+        let earliest = Earliest::of_tables(&trak.mdia.minf.stbl, place.media_time);
+        Some(place.start_us(&earliest))
+    });
+    starts.min()
 }
 
 /// Expands the sample tables into one entry per sample.
-fn build_samples(stbl: &Stbl, media_time: i64) -> Result<Vec<Sample>, VideoError> {
+fn build_samples(
+    stbl: &Stbl,
+    media_time: i64,
+    reading: Reading,
+) -> Result<Vec<Sample>, VideoError> {
     let table = |what: String| VideoError::SampleTable(what);
     // The count is a `u32` of the file: it is bounded before any vector of that length is built
     // (`vec![size; 0xFFFF_FFF0]` is a 16 GiB allocation, and a failed allocation aborts the process).
@@ -645,9 +799,10 @@ fn build_samples(stbl: &Stbl, media_time: i64) -> Result<Vec<Sample>, VideoError
             "the video track lists no samples".into(),
         ));
     }
-    if claimed > MAX_SAMPLES {
+    if claimed > reading.samples {
         return Err(table(format!(
-            "{claimed} samples are more than the {MAX_SAMPLES} read"
+            "{claimed} samples are more than the {} read",
+            reading.samples
         )));
     }
     let sizes: Vec<u32> = match &stbl.stsz.samples {
@@ -673,13 +828,28 @@ fn place_samples(stbl: &Stbl, sizes: &[u32]) -> Result<Vec<Sample>, VideoError> 
     if runs.is_empty() {
         return Err(table("stsc lists no runs".into()));
     }
+    // the run of a chunk is the last one that starts at or before it: one behind which another starts no
+    // later is never that, and the rest rise with the chunks
+    let mut rising: Vec<&StscEntry> = Vec::new();
+    for run in runs.iter().rev() {
+        if rising
+            .last()
+            .is_none_or(|later| run.first_chunk < later.first_chunk)
+        {
+            rising.push(run);
+        }
+    }
+    let mut current = None;
     let mut samples = Vec::with_capacity(count);
     for (chunk_idx, chunk_offset) in offsets.iter().enumerate() {
         let chunk_no = u32::try_from(chunk_idx + 1).map_err(|_| table("too many chunks".into()))?;
-        let run = runs
-            .iter()
-            .rev()
-            .find(|r| r.first_chunk <= chunk_no)
+        if samples.len() == count {
+            break;
+        }
+        while let Some(run) = rising.pop_if(|run| run.first_chunk <= chunk_no) {
+            current = Some(run);
+        }
+        let run = current
             .ok_or_else(|| table(format!("chunk {chunk_no} precedes the first stsc run")))?;
         let mut offset = *chunk_offset;
         for _ in 0..run.samples_per_chunk {
@@ -690,6 +860,7 @@ fn place_samples(stbl: &Stbl, sizes: &[u32]) -> Result<Vec<Sample>, VideoError> 
                 offset,
                 size,
                 pts: 0,
+                duration: 0,
                 key: false,
             });
             offset = offset.saturating_add(u64::from(size));
@@ -716,6 +887,7 @@ fn apply_times(stbl: &Stbl, samples: &mut [Sample], media_time: i64) -> Result<(
                 return Err(table("stts lists more samples than stsz".into()));
             };
             slot.pts = dts;
+            slot.duration = run.sample_delta;
             dts += i64::from(run.sample_delta);
             at += 1;
         }

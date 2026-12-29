@@ -11,6 +11,8 @@ mod door_host;
 
 mod calls;
 mod capabilities;
+mod clip_process;
+mod clips;
 mod host;
 mod log;
 mod methods;

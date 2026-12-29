@@ -171,6 +171,8 @@ frameEngine:
   gpuCount: 1
   # OP_FRAME_ENGINE_PRELOAD: the models loaded at start. Empty loads none until a call needs one.
   preload: ""
+  # OP_FRAME_ENGINE_CLIPS: other apps may send video clips (AnalyzeVideo). They take decoders and card memory.
+  clips: false
   resources:
     requests: {cpu: "2", memory: 4Gi}
     limits: {memory: 16Gi}

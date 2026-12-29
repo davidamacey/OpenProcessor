@@ -24,7 +24,7 @@
 #![forbid(unsafe_code)]
 
 use std::fs::File;
-use std::io::BufReader;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use matroska_demuxer::{
@@ -34,7 +34,9 @@ use matroska_demuxer::{
 
 use crate::annexb::{length_prefixed_to_annexb, push_parameter_sets};
 use crate::demux::{Packet, PacketSource, StreamInfo, VideoCodec, Wire};
-use crate::error::VideoError;
+use crate::error::{VideoError, panic_message};
+use crate::facts::{self, ClipFacts, Orientation};
+use crate::reading::{BoundedFile, Reading, Work};
 
 /// The first bytes of an EBML document, which Matroska and `WebM` files are.
 pub const EBML_MAGIC: [u8; 4] = [0x1A, 0x45, 0xDF, 0xA3];
@@ -43,12 +45,11 @@ const FIRST_WINDOW_S: u64 = 5;
 /// The largest frame read: a key frame of an 8K stream is a few megabytes.
 const MAX_FRAME_BYTES: usize = 128 * 1024 * 1024;
 
-type Reader = BufReader<File>;
-
 /// A demuxer over a `WebM` or Matroska file.
 pub struct MatroskaDemuxer {
     path: PathBuf,
-    file: MatroskaFile<Reader>,
+    reading: Reading,
+    file: Opened,
     track: u64,
     /// Nanoseconds per timestamp tick.
     scale_ns: u64,
@@ -61,21 +62,83 @@ pub struct MatroskaDemuxer {
     prefix: Vec<u8>,
     info: StreamInfo,
     after_seek: bool,
+    /// How long each frame is shown where the track says so, in nanoseconds.
+    frame_ns: Option<u64>,
 }
 
 fn container(e: &DemuxError) -> VideoError {
     VideoError::Container(e.to_string())
 }
 
-fn open_file(path: &Path) -> Result<MatroskaFile<Reader>, VideoError> {
+/// A file the crate reads. The crate follows what a file says of itself without an end of its own: a
+/// `SeekHead` that names itself, a cluster of no size. So each call into it has its [`Work`].
+struct Opened {
+    file: MatroskaFile<BoundedFile>,
+    work: Work,
+    reading: Reading,
+}
+
+impl Opened {
+    /// The next frame of any track; `false` at the end of the file.
+    fn next_frame(&mut self, frame: &mut Frame) -> Result<bool, VideoError> {
+        let more = self.file.next_frame(frame);
+        self.work.check()?;
+        more.map_err(|e| container(&e))
+    }
+
+    fn seek(&mut self, timestamp: u64) -> Result<(), VideoError> {
+        self.work.allow(self.reading.frame_work);
+        let found = self.file.seek(timestamp);
+        self.work.check()?;
+        found.map_err(|e| container(&e))
+    }
+}
+
+/// The first byte of an element id that says to pass the element over: `Void`, and in front of the
+/// three bytes that follow it in the id of a `SeekHead` an id nobody has.
+const VOID: u8 = 0xEC;
+const NOBODY: u8 = 0x1E;
+
+fn open_file(path: &Path, reading: Reading) -> Result<Opened, VideoError> {
+    let opened = open_with(path, reading, false);
+    if opened.is_err() && reading.clip {
+        // what its `SeekHead` names may lie past the break of a file that breaks off
+        return open_with(path, reading, true).or(opened);
+    }
+    opened
+}
+
+/// Opens `path`. Without its `SeekHead` the crate looks at every element at the top of the file.
+fn open_with(path: &Path, reading: Reading, without_head: bool) -> Result<Opened, VideoError> {
     let io = |source| VideoError::Io {
         path: path.to_path_buf(),
         source,
     };
+    let work = Work::default();
+    work.allow(reading.head_work);
     let file = File::open(path).map_err(io)?;
-    MatroskaFile::open(BufReader::new(file)).map_err(|e| match e {
-        DemuxError::IoError(source) => io(source),
-        other => container(&other),
+    let mut file = BoundedFile::new(file, work.clone()).map_err(io)?;
+    // the crate looks for ever for what follows a leading checksum
+    match facts::first_child(&mut file) {
+        Some((at, facts::CRC_32)) => file.show(at, VOID),
+        Some((at, facts::SEEK_HEAD)) if without_head => file.show(at, NOBODY),
+        _ => {}
+    }
+    std::io::Seek::rewind(&mut file).map_err(io)?;
+    // it panics on a `SeekHead` that names two others
+    let opened = catch_unwind(AssertUnwindSafe(|| MatroskaFile::open(file)));
+    work.check()?;
+    let file = opened
+        .map_err(|panicked| VideoError::Container(panic_message(panicked.as_ref())))?
+        .map_err(|e| match e {
+            DemuxError::IoError(source) => io(source),
+            other => container(&other),
+        })?;
+    work.allow(reading.frame_work);
+    Ok(Opened {
+        file,
+        work,
+        reading,
     })
 }
 
@@ -88,7 +151,17 @@ impl MatroskaDemuxer {
     /// is not a Matroska document or is damaged, [`VideoError::NoVideo`] for a file with no video
     /// track (or one that holds no frame), [`VideoError::Unsupported`] for a codec NVDEC lacks.
     pub fn open(path: &Path) -> Result<Self, VideoError> {
-        let mut file = open_file(path)?;
+        Self::open_as(path, Reading::VIDEO)
+    }
+
+    pub(crate) fn open_as(path: &Path, reading: Reading) -> Result<Self, VideoError> {
+        let length = std::fs::metadata(path).map_err(|source| VideoError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let reading = reading.of_length(length.len());
+        let mut opened = open_file(path, reading)?;
+        let file = &opened.file;
         let scale_ns = file.info().timestamp_scale().get();
         let duration_ticks = file.info().duration();
         let audio: Vec<u64> = file
@@ -98,6 +171,7 @@ impl MatroskaDemuxer {
             .map(|t| t.track_number().get())
             .collect();
         let prefix;
+        let frame_ns;
         let (track, codec, width, height, wire) = {
             let video = file
                 .tracks()
@@ -114,6 +188,7 @@ impl MatroskaDemuxer {
             })?;
             let (codec, wire) = codec_of(video.codec_id(), video.codec_private())?;
             prefix = frame_prefix(video.content_encodings())?;
+            frame_ns = video.default_duration().map(std::num::NonZero::get);
             (
                 video.track_number().get(),
                 codec,
@@ -122,7 +197,7 @@ impl MatroskaDemuxer {
                 wire,
             )
         };
-        let (origin, video_first) = find_start(&mut file, track, &audio)?;
+        let (origin, video_first) = find_start(&mut opened, track, &audio)?;
         let duration_s = duration_ticks.map_or(0.0, |d| d * scale_ns as f64 / 1e9);
         let info = StreamInfo {
             codec,
@@ -134,7 +209,8 @@ impl MatroskaDemuxer {
         };
         Ok(Self {
             path: path.to_path_buf(),
-            file: open_file(path)?,
+            reading,
+            file: open_file(path, reading)?,
             track,
             scale_ns,
             origin,
@@ -143,6 +219,7 @@ impl MatroskaDemuxer {
             prefix,
             info,
             after_seek: false,
+            frame_ns,
         })
     }
 
@@ -152,15 +229,29 @@ impl MatroskaDemuxer {
         i64::try_from(us).unwrap_or(if us < 0 { i64::MIN } else { i64::MAX })
     }
 
+    /// The facts of the frames `listed`. A file that is `cut` lacks at least the frame after its last.
+    fn facts_of(
+        &self,
+        orientation: Option<Orientation>,
+        mut listed: Vec<(i64, i64)>,
+        cut: bool,
+    ) -> ClipFacts {
+        let held = listed.len();
+        if cut {
+            let next = listed.iter().map(|f| f.1.max(f.0.saturating_add(1))).max();
+            let next = next.unwrap_or(0);
+            let announced = (self.info.duration_s * 1e6) as i64;
+            listed.push((next, announced.max(next)));
+        }
+        ClipFacts::of_listed(orientation, &listed, held)
+    }
+
     /// The next frame of the video track, `None` at the end of the file.
     fn next_video_frame(&mut self) -> Result<Option<Frame>, VideoError> {
         let mut frame = Frame::default();
+        self.file.work.allow(self.reading.frame_work);
         loop {
-            if !self
-                .file
-                .next_frame(&mut frame)
-                .map_err(|e| container(&e))?
-            {
+            if !self.file.next_frame(&mut frame)? {
                 return Ok(None);
             }
             if frame.track == self.track {
@@ -188,9 +279,7 @@ impl MatroskaDemuxer {
             let from = target.saturating_sub(window);
             let at_start = from <= self.video_first;
             // frames come after the time given: one tick earlier keeps a key frame at `from`
-            self.file
-                .seek(if at_start { 0 } else { from - 1 })
-                .map_err(|e| container(&e))?;
+            self.file.seek(if at_start { 0 } else { from - 1 })?;
             let mut key = None;
             while let Some(frame) = self.next_video_frame()? {
                 if frame.timestamp > target {
@@ -219,9 +308,9 @@ impl PacketSource for MatroskaDemuxer {
         let target = self.origin.saturating_add(ticks);
         let key = self.key_before(target).unwrap_or(self.origin);
         // A failed positioning falls back to the start: the run then decodes from the first frame.
-        let reopened = open_file(&self.path).and_then(|mut file| {
+        let reopened = open_file(&self.path, self.reading).and_then(|mut file| {
             if key > self.video_first {
-                file.seek(key - 1).map_err(|e| container(&e))?;
+                file.seek(key - 1)?;
             }
             Ok(file)
         });
@@ -231,7 +320,7 @@ impl PacketSource for MatroskaDemuxer {
             self.pts_us(key) as f64 / 1e6
         } else {
             self.after_seek = false;
-            if let Ok(file) = open_file(&self.path) {
+            if let Ok(file) = open_file(&self.path, self.reading) {
                 self.file = file;
             }
             0.0
@@ -277,6 +366,51 @@ impl PacketSource for MatroskaDemuxer {
             discontinuity: std::mem::take(&mut self.after_seek),
         }))
     }
+
+    /// Reads the file once from its start: a Matroska file has no table of its frames.
+    fn clip_facts(&mut self) -> Result<ClipFacts, VideoError> {
+        let io = |source| VideoError::Io {
+            path: self.path.clone(),
+            source,
+        };
+        let work = Work::default();
+        work.allow(self.reading.head_work);
+        let file = File::open(&self.path).map_err(io)?;
+        let file_len = file.metadata().map_err(io)?.len();
+        let mut file = BoundedFile::new(file, work).map_err(io)?;
+        let segment = facts::of_segment(&mut file, file_len, self.track)?;
+        // the whole file in one go: what a run costs later is no more
+        let mut frames = open_file(&self.path, self.reading)?;
+        let mut frame = Frame::default();
+        let mut listed: Vec<(i64, i64)> = Vec::new();
+        loop {
+            frame.duration = None;
+            // the frames before the damage hold; the product's own read ends there too
+            match frames.next_frame(&mut frame) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(e) if listed.is_empty() || frames.work.check().is_err() => return Err(e),
+                Err(_) => return Ok(self.facts_of(segment.orientation, listed, true)),
+            }
+            if frame.track != self.track || frame.is_invisible {
+                continue;
+            }
+            if listed.len() >= self.reading.samples {
+                return Err(VideoError::SampleTable(format!(
+                    "more than the {} frames read",
+                    self.reading.samples
+                )));
+            }
+            let start = self.pts_us(frame.timestamp);
+            let ticks = frame
+                .duration
+                .map(|ticks| ticks.saturating_mul(self.scale_ns));
+            let shown_ns = ticks.or(self.frame_ns).unwrap_or(0);
+            let shown_us = i64::try_from(shown_ns / 1000).unwrap_or(i64::MAX);
+            listed.push((start, start.saturating_add(shown_us)));
+        }
+        Ok(self.facts_of(segment.orientation, listed, segment.cut))
+    }
 }
 
 /// The most frames looked at after the video's first, to find each track's earliest block.
@@ -285,19 +419,21 @@ const START_PROBE_FRAMES: usize = 4096;
 /// Where presentation starts: the earliest block timestamp of the video track and of the audio
 /// tracks among the frames within one second of the earliest so far (the first cluster holds
 /// every track's first blocks), and the first video frame in file order.
-fn find_start(
-    file: &mut MatroskaFile<Reader>,
-    video: u64,
-    audio: &[u64],
-) -> Result<(u64, u64), VideoError> {
-    let window = 1_000_000_000 / file.info().timestamp_scale();
+fn find_start(file: &mut Opened, video: u64, audio: &[u64]) -> Result<(u64, u64), VideoError> {
+    let window = 1_000_000_000 / file.file.info().timestamp_scale();
     let mut frame = Frame::default();
     let mut video_first = None;
     let mut earliest = u64::MAX;
     let mut after_first = 0_usize;
     loop {
-        if !file.next_frame(&mut frame).map_err(|e| container(&e))? {
-            break;
+        match file.next_frame(&mut frame) {
+            Ok(true) => {}
+            // a clip that breaks off right after its first frame starts where it does
+            Err(_) if file.reading.clip && video_first.is_some() => break,
+            ended => {
+                ended?;
+                break;
+            }
         }
         if video_first.is_some() {
             after_first += 1;

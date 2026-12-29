@@ -19,6 +19,9 @@ x-product: &product
 
 services:
   frame-engine:
+    environment:
+      # The library's videos do not need the decoders here, so other apps may send clips.
+      OP_FRAME_ENGINE_CLIPS: ${OP_FRAME_ENGINE_CLIPS:-true}
     volumes:
       # The product's object store keys: an engine install makes no such folder, and Docker would make a
       # root-owned one. Volumes merge by container path, so this empty tmpfs takes its place.

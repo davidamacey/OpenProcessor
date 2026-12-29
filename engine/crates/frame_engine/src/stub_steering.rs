@@ -22,14 +22,14 @@ pub(super) fn words(image: &[u8]) -> Option<&[u8]> {
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Script {
+pub(crate) struct Script {
     pub(super) fail: Option<String>,
-    pub(super) hold: Option<Duration>,
+    pub(crate) hold: Option<Duration>,
     pub(super) stage: Option<&'static str>,
     pub(super) status: Option<String>,
 }
 
-pub(super) fn script(image: &[u8]) -> Result<Script, PipelineError> {
+pub(crate) fn script(image: &[u8]) -> Result<Script, PipelineError> {
     let mut out = Script::default();
     let Some(words) = words(image) else {
         return Ok(out);

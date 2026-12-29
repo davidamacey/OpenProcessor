@@ -10,7 +10,8 @@ use tonic::{Code, Status};
 
 use crate::door_host::{LIMIT, PRODUCT, signed, within};
 use crate::host::{
-    CLOSED, ENDLESS, Engine, KEY, LINES, PHOTO, READER, Setup, app, bytes, key, reason, refusal,
+    CLOSED, ENDLESS, Engine, KEY, LINES, PHOTO, READER, Setup, app, bytes, key, out_of_time,
+    reason, refusal,
 };
 use crate::on_demand::stubborn;
 
@@ -198,12 +199,14 @@ async fn a_full_engine_refuses_the_pictures_it_has_no_place_for_each_with_its_hi
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_list_that_runs_out_of_time_ends_as_a_whole_and_leaves_nothing_held() {
     let engine = Engine::start().await;
-    let mut client = engine.client().await;
     let mut images = vec![bytes(PHOTO)];
     images.extend(vec![bytes(ENDLESS); 5]);
-    let mut request = app(of(images));
-    request.set_timeout(Duration::from_secs(1));
-    let status = client.text(request).await.expect_err("out of time");
+    let status = out_of_time(async || {
+        let mut request = app(of(images.clone()));
+        request.set_timeout(Duration::from_secs(1));
+        engine.client().await.text(request).await
+    })
+    .await;
     assert_eq!(status.code(), Code::DeadlineExceeded);
     assert_eq!(reason(&status), "DEADLINE");
     assert!(

@@ -39,6 +39,7 @@ use tonic::{Request, Response, Status};
 
 use self::response::{build_response, failure_status};
 pub use self::serve::{Keepalive, Ports, PublishedListener, ServeConfig, serve};
+use self::vision::clips::Desk;
 use self::vision::{Vision, VisionFront};
 use crate::admission::{InFlightCap, RequestClock};
 use crate::metrics::Metrics;
@@ -89,6 +90,8 @@ pub struct Front<P> {
     state: Arc<State<P>>,
     /// The task layer served beside the engine protocol; none answers its methods `UNIMPLEMENTED`.
     vision: Option<Arc<Vision>>,
+    /// What takes the clips of the task layer; `None` where they are off.
+    desk: Option<Arc<Desk>>,
 }
 
 /// A handle on a running front: drain it, ask whether it is idle.
@@ -132,12 +135,20 @@ impl<P: Pipeline> Front<P> {
         self
     }
 
+    /// The front whose task layer takes clips at `desk`.
+    #[must_use]
+    pub fn with_clips(mut self, desk: Option<Arc<Desk>>) -> Self {
+        self.desk = desk;
+        self
+    }
+
     /// The task layer's service, where this front has one.
     fn vision(&self) -> Option<VisionFront<P>> {
         let vision = self.vision.as_ref()?;
         Some(VisionFront::new(
             Arc::clone(&self.state),
             Arc::clone(vision),
+            self.desk.clone(),
         ))
     }
 
@@ -164,6 +175,7 @@ impl<P: Pipeline> Front<P> {
             Self {
                 state: Arc::clone(&state),
                 vision: None,
+                desk: None,
             },
             FrontHandle { state },
         )

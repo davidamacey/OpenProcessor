@@ -68,6 +68,9 @@ spec:
             {{- if $e.preload }}
             - {name: OP_FRAME_ENGINE_PRELOAD, value: {{ $e.preload | quote }}}
             {{- end }}
+            # Video clips of other apps; NVDEC is behind the `video` driver capability, apart from compute.
+            - {name: OP_FRAME_ENGINE_CLIPS, value: {{ $e.clips | quote }}}
+            - {name: NVIDIA_DRIVER_CAPABILITIES, value: "compute,video,utility"}
             # The encoder and model names the API runs with: the task layer answers with the same ones.
             - {name: OP_CORE_ENCODER, value: {{ .Values.config.coreEncoder | quote }}}
             {{- range $k, $v := .Values.extraEnv }}

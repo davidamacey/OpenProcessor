@@ -267,7 +267,16 @@ from them. Keep it as carefully as the database passwords.
 packets can read a secret. That is accepted for a home lab. Put only containers you trust on `engine_net`.
 
 **Shared decoders.** A picture another app sends is decoded in the same process, by the same decoders, as your own
-uploads. A defect in a decoder can stop the engine for every app until it restarts.
+uploads. A defect in a decoder can stop the engine for every app until it restarts. Where the engine takes video
+clips (`OP_FRAME_ENGINE_CLIPS`: on in an install of the engine alone, off beside the product), a clip of another app
+reaches the video file readers and the card's video decoder in that process too.
+
+**Clips are not kept.** A clip is written to a scratch file only the engine's user can read, under a random name, and
+the file is deleted when the call ends, however it ends. What a killed engine left is deleted at its next start. All
+clips together hold at most 2 GiB of the disk, and the clips of one app at most half of that.
+
+**A made-up video file cannot hold the engine.** The readers of MP4, MOV, WebM and Matroska stop after a number of steps
+and samples that a real file of that size does not reach, and refuse the file. At most four are read at once.
 
 ## Privacy: face data
 

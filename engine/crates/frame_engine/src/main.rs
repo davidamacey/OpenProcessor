@@ -22,6 +22,7 @@ use frame_engine::front::door::Door;
 use frame_engine::front::door::reload::{self, Hangup};
 use frame_engine::front::door::settings::{DoorSettings, Published, clients_file};
 use frame_engine::front::vision::Vision;
+use frame_engine::front::vision::clips::{ClipSpool, Desk, VideoClips};
 use frame_engine::front::{
     Front, FrontConfig, Keepalive, Ports, PublishedListener, ServeConfig, serve,
 };
@@ -36,6 +37,8 @@ use frame_engine::restart::{self, Ledger};
 use frame_engine::self_check::{self, Models};
 use frame_engine::settings::Settings;
 use frame_engine::stub::StubPipeline;
+use frame_engine::stub_clips::StubClips;
+use frame_engine::video::service::VideoService;
 use frame_engine::video::wiring::{self as video, VideoTask};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -371,6 +374,8 @@ struct Doorway {
     door: Door,
     published: Option<Published>,
     vision: Arc<Vision>,
+    /// The scratch folder of the clips, until something looks at them.
+    spool: Option<ClipSpool>,
 }
 
 impl Doorway {
@@ -409,11 +414,13 @@ async fn serving(settings: Settings, args: Args) -> Result<ExitCode, Box<dyn std
     let door = Door::open(clients_file, &metrics.door)?;
     hangup.watch(door.clone(), reload::EVERY);
     // before the pipeline: a wrong setting ends the start, not the first call
-    let vision = Vision::from_settings(&settings, &|name| std::env::var(name).ok())?;
-    let doorway = Doorway {
+    let process = |name: &str| std::env::var(name).ok();
+    let vision = Vision::from_settings(&settings, &process)?;
+    let mut doorway = Doorway {
         door,
         published,
         vision: Arc::new(vision),
+        spool: ClipSpool::from_settings(&process)?,
     };
     if matches!(args.pipeline, Some(PipelineChoice::Gpu)) {
         return run_gpu(settings, metrics, doorway).await;
@@ -431,7 +438,12 @@ async fn serving(settings: Settings, args: Args) -> Result<ExitCode, Box<dyn std
     if args.stub_decode {
         stub = stub.with_decode();
     }
-    run(settings, metrics, doorway, Arc::new(stub), None, None).await
+    let looks = || Arc::new(StubClips::new(settings.native.model_dir.clone()));
+    let beside = Beside {
+        desk: doorway.spool.take().map(|spool| Desk::new(looks(), spool)),
+        ..Beside::default()
+    };
+    run(settings, metrics, doorway, Arc::new(stub), beside).await
 }
 
 /// The GPU pipeline: waits out the back-off of the last failed run, starts, and serves. A start that is
@@ -439,7 +451,7 @@ async fn serving(settings: Settings, args: Args) -> Result<ExitCode, Box<dyn std
 async fn run_gpu(
     settings: Settings,
     metrics: Arc<Metrics>,
-    doorway: Doorway,
+    mut doorway: Doorway,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let ledger = Ledger::at(restart::RECORD_PATH);
     if wait_out_backoff(&settings, &doorway, &ledger).await? == Held::Stopped {
@@ -454,7 +466,52 @@ async fn run_gpu(
         }
     };
     let video = video::spawn(&settings, &pipeline, &metrics.video, &doorway.door).await?;
-    run(settings, metrics, doorway, pipeline, video, Some(ledger)).await
+    let spool = doorway.spool.take();
+    let desk = spool.and_then(|spool| {
+        let serving = VideoClips::serving(spool.root());
+        let service =
+            video::for_clips(&settings, &pipeline, serving, video.as_ref(), &doorway.door);
+        clip_desk(service, spool)
+    });
+    let beside = Beside {
+        video,
+        desk,
+        ledger: Some(ledger),
+    };
+    run(settings, metrics, doorway, pipeline, beside).await
+}
+
+/// The desk of the clips on the card. Where it cannot start, the engine serves everything else and its
+/// `Capabilities` say that it takes no clips.
+fn clip_desk(service: Result<VideoService, String>, spool: ClipSpool) -> Option<Desk> {
+    match service {
+        Ok(service) => Some(Desk::new(Arc::new(VideoClips::new(service)), spool)),
+        Err(why) => {
+            tracing::error!("OP_FRAME_ENGINE_CLIPS: this engine takes no clips: {why}");
+            None
+        }
+    }
+}
+
+/// What runs beside the photos of a serving engine.
+#[derive(Default)]
+struct Beside {
+    /// The product's video service, where it has a port.
+    video: Option<VideoTask>,
+    /// The clips of the task layer, where the engine takes any.
+    desk: Option<Desk>,
+    /// The restart record (`restart.rs`).
+    ledger: Option<Ledger>,
+}
+
+/// Waits until no clip and no video runs any more: the card is closed after it.
+async fn drained(desk: Option<Arc<Desk>>, video: Option<VideoTask>) {
+    if let Some(desk) = desk {
+        desk.finished().await;
+    }
+    if let Some(video) = video {
+        video.finished().await;
+    }
 }
 
 /// Clears the restart record once the run has stayed up for [`restart::HEALTHY_AFTER`]; the task is
@@ -528,18 +585,22 @@ async fn wait_out_backoff(
     .await?)
 }
 
-/// Serves until SIGTERM or SIGINT (exit 0) or a lost CUDA context (exit 1). `video` is the video
-/// service that runs beside the photos; it drains on the same signal and the card is closed after.
-/// `ledger` keeps the restart record (`restart.rs`): a lost context is written to it, and a run that
-/// stays up for ten minutes, or stops cleanly, clears it.
+/// Serves until SIGTERM or SIGINT (exit 0) or a lost CUDA context (exit 1). The videos and the clips that
+/// run `beside` the photos drain on the same signal and the card is closed after. A lost context is
+/// written to the restart record, and a run that stays up for ten minutes, or stops cleanly, clears it.
 async fn run<P: Pipeline>(
     settings: Settings,
     metrics: Arc<Metrics>,
     doorway: Doorway,
     pipeline: Arc<P>,
-    video: Option<VideoTask>,
-    ledger: Option<Ledger>,
+    beside: Beside,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let Beside {
+        video,
+        desk,
+        ledger,
+    } = beside;
+    let desk = desk.map(Arc::new);
     let scrape = TcpListener::bind(("0.0.0.0", settings.metrics_port)).await?;
     let ports = doorway.listen(settings.port).await?;
     let mut term = signal(SignalKind::terminate())?;
@@ -565,7 +626,9 @@ async fn run<P: Pipeline>(
         ),
         None => Front::new(Arc::clone(&pipeline), Arc::clone(&metrics), config),
     };
-    let front = front.with_vision(Arc::clone(&doorway.vision));
+    let front = front
+        .with_vision(Arc::clone(&doorway.vision))
+        .with_clips(desk.clone());
     // the health tick and the signals both end the serving: one stop for the front
     let (stop, stopped) = tokio::sync::oneshot::channel::<bool>();
     let tick = tokio::spawn({
@@ -592,9 +655,7 @@ async fn run<P: Pipeline>(
     let config = serve_config(&settings);
     serve(ports, &doorway.door, front, handle, config, shutdown).await?;
     healthy.iter().for_each(tokio::task::JoinHandle::abort);
-    if let Some(video) = video {
-        video.finished().await;
-    }
+    drained(desk, video).await;
     tick.abort();
     // the tick holds the pipeline: wait for its end so the close below can own it
     let _ = tick.await;

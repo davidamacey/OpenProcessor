@@ -165,6 +165,9 @@ services:
     # fails every time; the engine waits 10 s doubling to 5 minutes itself and says why in /ready
     # (docs-site operations/frame-engine.mdx, "Restart back-off").
     restart: always
+    # Longer than OP_FRAME_ENGINE_DRAIN_SECONDS (30) and the end of the clips after it (10): Docker's own 10 s
+    # would kill the engine in the middle of both. The chart gives the same.
+    stop_grace_period: 60s
     init: true
     ports:
       # Prometheus metrics (stage timing, overloads, model loads and memory); the gRPC
@@ -184,6 +187,10 @@ services:
       - OP_FRAME_ENGINE_WORKERS=${OP_FRAME_ENGINE_WORKERS:-16}
       - OP_FRAME_ENGINE_BUDGET_MIB=${OP_FRAME_ENGINE_BUDGET_MIB:-2048}
       - OP_FRAME_ENGINE_MAX_IN_FLIGHT=${OP_FRAME_ENGINE_MAX_IN_FLIGHT:-128}
+      # Video clips of other apps (AnalyzeVideo). NVDEC is behind the `video` driver capability, apart from compute.
+      - OP_FRAME_ENGINE_CLIPS=${OP_FRAME_ENGINE_CLIPS:-false}
+      - OP_FRAME_ENGINE_CLIP_DIR=${OP_FRAME_ENGINE_CLIP_DIR:-}
+      - NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       # off: no app of the task layer gets a plate either (SECURITY.md, "Privacy: plate text").
       - OP_PLATE_TEXT_MAX_MODE=${OP_PLATE_TEXT_MAX_MODE:-}

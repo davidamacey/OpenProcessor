@@ -1,7 +1,9 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use super::Shelf;
+use gpu_frame::{CallTurn, TurnClass};
+
+use super::{Shelf, VIDEO_CALL_DELAY, queued};
 use crate::video::stage::{Halt, StopCause};
 
 fn shelf(limit: usize) -> Shelf<u32> {
@@ -143,4 +145,24 @@ fn a_caller_waiting_for_a_value_leaves_within_a_poll_of_a_halt() {
         });
         assert_eq!(waiter.join().expect("waiter"), Ok(()));
     });
+}
+
+#[test]
+fn the_calls_of_a_clip_are_its_callers_and_those_of_a_product_video_its_own() {
+    let caller = CallTurn {
+        owner: Some([7; 16]),
+        class: TurnClass::Backfill,
+        delay: None,
+    };
+    let unasked = || panic!("a clip takes no key of the product's videos");
+    let clip = queued(Some(caller), unasked);
+    assert_eq!((clip.owner, clip.class), (caller.owner, caller.class));
+    assert_eq!(clip.delay, Some(VIDEO_CALL_DELAY));
+    let product = queued(None, || [3; 16]);
+    let own = CallTurn {
+        owner: Some([3; 16]),
+        class: TurnClass::Bulk,
+        delay: Some(VIDEO_CALL_DELAY),
+    };
+    assert_eq!(product, own);
 }

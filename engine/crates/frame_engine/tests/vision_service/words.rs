@@ -8,7 +8,7 @@ use op_vision_proto::v1beta1::{
 use tonic::{Code, Status};
 
 use crate::door_host::{LIMIT, PRODUCT, signed, within};
-use crate::host::{Engine, KEY, PHOTO, app, bytes, key, reason, refusal};
+use crate::host::{Engine, KEY, PHOTO, app, bytes, key, out_of_time, reason, refusal};
 
 /// The space of boxes alone: words are in it, whole pictures are not.
 const BOXES: &str = "pe_core_l14_crop224_v1";
@@ -236,10 +236,12 @@ async fn a_score_is_the_cosine_of_the_vectors_the_other_methods_give() {
 async fn words_that_wait_for_their_tower_end_at_the_callers_deadline() {
     let engine = Engine::start().await;
     let held = engine.pipeline.hold_tensors().await;
-    let mut client = engine.client().await;
-    let mut request = app(words(&["a car"]));
-    request.set_timeout(Duration::from_secs(1));
-    let status = client.embed_text(request).await.expect_err("out of time");
+    let status = out_of_time(async || {
+        let mut request = app(words(&["a car"]));
+        request.set_timeout(Duration::from_secs(1));
+        engine.client().await.embed_text(request).await
+    })
+    .await;
     assert_eq!(status.code(), Code::DeadlineExceeded);
     assert_eq!(reason(&status), "DEADLINE");
     assert!(within(LIMIT, || engine.held() == (0, 0)).await);

@@ -35,7 +35,7 @@ installed.
 | `Oriented` | rotated boxes | | no |
 | `Segment` | instance masks | | no |
 | `SegmentPrompt` | masks of what a text names | | no |
-| `AnalyzeVideo` | results frame by frame of one video | | no |
+| `AnalyzeVideo` | what is on each sampled frame of one video clip, in time order: objects, faces, text, number plates, a vector, and each track when it ends | the models of what you ask | where clips are on |
 
 A method that is not built answers `UNIMPLEMENTED` with the reason `TASK_NOT_BUILT`. A method whose model is not
 installed answers `FAILED_PRECONDITION` with `MODEL_NOT_INSTALLED`, and one whose model is switched off answers

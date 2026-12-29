@@ -9,6 +9,14 @@ fn req(video_ref: &str, priority: Priority, solo: bool) -> AdmissionRequest {
         video_ref: video_ref.to_owned(),
         priority,
         solo,
+        client: String::new(),
+    }
+}
+
+fn clip(client: &str, n: u32) -> AdmissionRequest {
+    AdmissionRequest {
+        client: client.to_owned(),
+        ..backlog(&n.to_string())
     }
 }
 
@@ -174,4 +182,118 @@ async fn a_dropped_waiting_future_leaves_the_line() {
     }
     assert_eq!(adm.snapshot().waiting, 0, "the client went away");
     assert!(matches!(adm.cancel("gone"), CancelWhere::Unknown));
+}
+
+#[tokio::test(start_paused = true)]
+async fn clips_and_videos_share_the_slots_and_a_video_does_not_wait_behind_clips() {
+    let videos = Admission::new(4, 0).unwrap();
+    let clips = videos.clips();
+    let one = slot(clips.acquire(clip("a", 1)).await);
+    let _two = slot(clips.acquire(clip("b", 2)).await);
+    // the half of the slots clips may hold is taken: the third waits beside two free ones
+    let mut third = pin!(clips.acquire(clip("c", 3)));
+    assert!(settled!(third).is_none(), "more clips than their share run");
+    let _v1 = slot(videos.acquire(backlog("v1")).await);
+    let _v2 = slot(videos.acquire(backlog("v2")).await);
+    assert_eq!(videos.snapshot().running, 4, "clips add no slot");
+    // full: the video that comes last starts first
+    let mut v3 = pin!(videos.acquire(backlog("v3")));
+    assert!(settled!(v3).is_none());
+    drop(one);
+    let _v3 = slot(settled!(v3).expect("before the clip that waited longer"));
+    assert!(settled!(third).is_none());
+    assert_eq!(
+        (videos.snapshot().waiting, clips.snapshot().waiting),
+        (0, 1)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_app_leaves_a_slot_to_another() {
+    let clips = Admission::new(8, 0).unwrap().clips();
+    let _held = [
+        slot(clips.acquire(clip("a", 1)).await),
+        slot(clips.acquire(clip("a", 2)).await),
+    ];
+    let mut third = pin!(clips.acquire(clip("a", 3)));
+    assert!(
+        settled!(third).is_none(),
+        "half of the clips' four is the most"
+    );
+    let other = slot(clips.acquire(clip("b", 4)).await);
+    drop(other);
+    assert!(settled!(third).is_none(), "the slot was not its own");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_line_of_clips_is_no_full_line_for_a_video() {
+    let videos = Admission::new(1, 0).unwrap();
+    let clips = videos.clips();
+    let running = slot(clips.acquire(clip("a", 1)).await);
+    let mut waits = pin!(clips.acquire(clip("a", 2)));
+    assert!(settled!(waits).is_none());
+    assert_eq!(clips.clip_places(), 2);
+    let mut last = pin!(clips.acquire(clip("b", 3)));
+    assert!(settled!(last).is_none());
+    assert!(matches!(clips.acquire(clip("b", 4)).await, Admit::Full));
+    let mut video = pin!(videos.acquire(backlog("v")));
+    assert!(settled!(video).is_none(), "it waits, it is not refused");
+    drop(running);
+    assert!(matches!(settled!(video), Some(Admit::Admitted(_))));
+}
+
+#[tokio::test(start_paused = true)]
+async fn clips_leave_the_slots_held_for_fresh_videos_and_run_where_all_are() {
+    let videos = Admission::new(4, 1).unwrap();
+    let clips = videos.clips();
+    let _backlog = [
+        slot(videos.acquire(backlog("v1")).await),
+        slot(videos.acquire(backlog("v2")).await),
+        slot(videos.acquire(backlog("v3")).await),
+    ];
+    let mut live = pin!(clips.acquire(AdmissionRequest {
+        priority: Priority::Fresh,
+        ..clip("a", 1)
+    }));
+    assert!(
+        settled!(live).is_none(),
+        "the last slot is for a fresh video"
+    );
+    let _fresh = slot(videos.acquire(fresh("v4")).await);
+    let all_held = Admission::new(2, 2).unwrap().clips();
+    let _one = slot(all_held.acquire(clip("a", 1)).await);
+    let mut second = pin!(all_held.acquire(clip("b", 2)));
+    assert!(settled!(second).is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_clip_and_a_video_of_one_name_are_two_and_end_apart() {
+    let videos = Admission::new(4, 0).unwrap();
+    let clips = videos.clips();
+    let video = slot(videos.acquire(backlog("1")).await);
+    let running = slot(clips.acquire(clip("a", 1)).await);
+    assert_eq!(videos.cancel("1"), CancelWhere::Running);
+    assert!(video.cancelled() && !running.cancelled());
+    clips.begin_drain();
+    assert!(clips.draining() && !videos.draining());
+    assert!(matches!(clips.acquire(clip("a", 2)).await, Admit::Draining));
+    let _other = slot(videos.acquire(backlog("2")).await);
+    assert!(!clips.wait_idle(Duration::from_secs(1)).await);
+    drop(running);
+    assert!(clips.wait_idle(Duration::from_secs(1)).await);
+    assert!(!videos.wait_idle(Duration::from_secs(1)).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_engine_of_clips_alone_gives_them_every_slot() {
+    assert_eq!(
+        Admission::of_clips(0).unwrap_err(),
+        SlotConfigError::NoSlots
+    );
+    let clips = Admission::of_clips(3).unwrap();
+    let mut held = Vec::new();
+    for (n, client) in ["a", "a", "b"].into_iter().enumerate() {
+        held.push(slot(clips.acquire(clip(client, n as u32)).await));
+    }
+    assert_eq!(clips.snapshot().running, 3);
 }

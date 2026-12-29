@@ -48,8 +48,7 @@ async fn an_invalid_request_is_invalid_argument_and_a_not_ready_engine_is_unavai
 
     let down = VideoService::new(
         ServiceConfig {
-            slots: 1,
-            fresh_slots: 0,
+            admission: Admission::new(1, 0).expect("slot counts"),
             media_roots: vec![ROOT.into()],
             idle: Duration::from_secs(1),
             queue: 4,
@@ -61,8 +60,7 @@ async fn an_invalid_request_is_invalid_argument_and_a_not_ready_engine_is_unavai
             not_ready_reason: "engine for yolo26s is not built".into(),
             ..Facts::default()
         }),
-    )
-    .expect("slots");
+    );
     let status = VideoEngine::status(&down, Request::new(StatusRequest {}))
         .await
         .expect("status")
@@ -142,6 +140,7 @@ async fn cancel_of_an_unknown_video_is_not_found_and_of_a_running_one_ends_its_s
     assert!(
         rig.service
             .shared
+            .config
             .admission
             .wait_idle(Duration::from_secs(5))
             .await
@@ -410,7 +409,7 @@ async fn a_model_that_cannot_run_is_refused_before_a_slot_while_another_video_ru
         .into_inner();
     let first = stream.next().await.expect("an event").expect("ok");
     assert!(first.event.is_some());
-    let busy = rig.service.shared.admission.snapshot();
+    let busy = rig.service.slots().snapshot();
     assert_eq!(busy.running, 1);
     let opened = rig.opens.load(Ordering::SeqCst);
 
@@ -429,7 +428,7 @@ async fn a_model_that_cannot_run_is_refused_before_a_slot_while_another_video_ru
     let unstated = refused_call(&rig, &|r| r.tasks_version = 0).await;
     assert_eq!(unstated.code(), Code::InvalidArgument);
 
-    let after = rig.service.shared.admission.snapshot();
+    let after = rig.service.slots().snapshot();
     assert_eq!(
         (after.running, after.waiting),
         (1, 0),

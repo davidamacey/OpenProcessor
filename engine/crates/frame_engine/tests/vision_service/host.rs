@@ -12,8 +12,9 @@ use frame_engine::engine::native::stub_repository;
 use frame_engine::engine::read_roots;
 use frame_engine::front::Front;
 use frame_engine::front::vision::Vision;
+use frame_engine::front::vision::clips::{ClipSpool, Clips, Desk};
 use frame_engine::pipeline::{
-    CardFacts, Photo, PhotoAnswer, Pipeline, PipelineError, RequestState, TensorCall,
+    CardFacts, ImageInput, Photo, PhotoAnswer, Pipeline, PipelineError, RequestState, TensorCall,
 };
 use frame_engine::repository::ModelRepository;
 use frame_engine::settings::Settings;
@@ -28,9 +29,9 @@ use op_vision_proto::v1beta1::vision_service_client::VisionServiceClient;
 use op_vision_proto::v1beta1::{self as pb, FileKey, ImageSource};
 use serde_json::Value;
 use tempfile::TempDir;
-use tokio::sync::{Notify, OwnedMutexGuard};
+use tokio::sync::{Notify, OwnedMutexGuard, Semaphore};
 use tonic::transport::Channel;
-use tonic::{Request, Status};
+use tonic::{Code, Request, Status};
 use tonic_types::StatusExt;
 
 use crate::door_host::{APP, Files, Host, PATIENT, signed};
@@ -68,7 +69,12 @@ pub struct Steered {
     turns: Arc<tokio::sync::Mutex<()>>,
     waiting: AtomicUsize,
     tensors: Mutex<Vec<SentTensors>>,
+    /// The photos that begin with [`HELD`] wait here.
+    gate: Semaphore,
 }
+
+/// What a photo begins with that is not answered before [`Steered::let_go`].
+pub const HELD: &[u8] = b"held";
 
 /// What the engine keeps of a tensor call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +124,11 @@ impl Steered {
     /// The most photos that were in the pipeline at once.
     pub fn peak(&self) -> usize {
         self.peak.load(Ordering::SeqCst)
+    }
+
+    /// Answers the photos that are held.
+    pub fn let_go(&self) {
+        self.gate.close();
     }
 
     /// Stops every tensor call until the guard is dropped.
@@ -175,6 +186,10 @@ impl Pipeline for Steered {
         let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
         self.peak.fetch_max(now, Ordering::SeqCst);
         let _running = Running(&self.running);
+        if matches!(&photo.image, ImageInput::Bytes(bytes) if bytes.starts_with(HELD)) {
+            // closed: it is let go
+            let _ = self.gate.acquire().await;
+        }
         let failing = *held(&self.failing);
         let mut answer = self.stub.process(photo).await?;
         if let Some(state) = failing.and_then(|branch| answer.branches.get_mut(branch)) {
@@ -216,6 +231,8 @@ pub struct Setup {
     pub repository: Option<Wrap>,
     /// Photos the engine admits at once.
     pub max_in_flight: u32,
+    /// What looks at the frames of a clip; with it the engine takes clips.
+    pub clips: Option<Arc<dyn Clips>>,
 }
 
 impl Default for Setup {
@@ -225,6 +242,7 @@ impl Default for Setup {
             env: &[],
             repository: None,
             max_in_flight: 16,
+            clips: None,
         }
     }
 }
@@ -234,6 +252,7 @@ pub struct Engine {
     pub host: Host,
     pub pipeline: Arc<Steered>,
     pub vision: Arc<Vision>,
+    pub desk: Option<Arc<Desk>>,
     pub folder: TempDir,
 }
 
@@ -324,6 +343,8 @@ impl Engine {
             "OP_FRAME_ENGINE_LANDING_ROOT" => Some(at("landing")),
             // the size the host serves with (`door_host::config`)
             "OP_FRAME_ENGINE_MAX_MESSAGE_MIB" => Some("8".to_owned()),
+            "OP_FRAME_ENGINE_CLIPS" => setup.clips.is_some().then(|| "1".to_owned()),
+            "OP_FRAME_ENGINE_CLIP_DIR" => Some(at("clips")),
             "OP_FRAME_ENGINE_PRELOAD" => Some(setup.preload.to_owned()),
             _ => {
                 let set = setup.env.iter().find(|(key, _)| *key == name);
@@ -343,7 +364,12 @@ impl Engine {
             turns: Arc::default(),
             waiting: AtomicUsize::new(0),
             tensors: Mutex::default(),
+            gate: Semaphore::new(0),
         });
+        let spool = ClipSpool::from_settings(&lookup).expect("the scratch folder");
+        let desk = spool.zip(setup.clips.clone());
+        let desk = desk.map(|(spool, clips)| Arc::new(Desk::new(clips, spool)));
+        let taken = desk.clone();
         let engine = Arc::clone(&pipeline);
         let layer = Arc::clone(&vision);
         let files = Files::mounting("[\"landing/open\", \"source\"]");
@@ -356,13 +382,14 @@ impl Engine {
                 repository = wrap(repository);
             }
             let (front, handle) = Front::with_repository(engine, metrics, config, repository);
-            (front.with_vision(layer), handle)
+            (front.with_vision(layer).with_clips(taken), handle)
         })
         .await;
         Self {
             host,
             pipeline,
             vision,
+            desk,
             folder,
         }
     }
@@ -442,6 +469,20 @@ pub fn refusal(status: &Status) -> (String, String, Option<Duration>) {
         .map_or_else(String::new, |violation| violation.field.clone());
     let retry = details.retry_info().and_then(|info| info.retry_delay);
     (info.reason.clone(), field, retry)
+}
+
+/// The status of a `call` that runs out of time, in the engine's words. The engine ends a call 50 ms before
+/// the caller's deadline, and on a busy host the client library's own clock can still be first (`CANCELLED`).
+/// That says nothing of the engine, so the call is made again.
+pub async fn out_of_time<T>(call: impl AsyncFn() -> Result<T, Status>) -> Status {
+    for _ in 0..5 {
+        match call().await {
+            Ok(_) => panic!("a call that never ends was answered"),
+            Err(status) if status.code() == Code::Cancelled => {}
+            Err(status) => return status,
+        }
+    }
+    panic!("the client's own clock was first five times");
 }
 
 /// The reason of a refusal alone.

@@ -12,7 +12,8 @@ use tonic::Code;
 
 use crate::door_host::{LIMIT, within};
 use crate::host::{
-    ABSENT, CLOSED, ENDLESS, Engine, KEY, PHOTO, Setup, app, bytes, key, reason, refusal,
+    ABSENT, CLOSED, ENDLESS, Engine, KEY, PHOTO, Setup, app, bytes, key, out_of_time, reason,
+    refusal,
 };
 
 fn of(image: Option<ImageSource>) -> DetectRequest {
@@ -381,11 +382,13 @@ async fn a_cancelled_call_leaves_the_cap_and_the_slot_empty() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_callers_deadline_ends_a_photo_in_the_middle() {
     let engine = Engine::start().await;
-    let mut client = engine.client().await;
-    let mut request = app(of(Some(bytes(ENDLESS))));
-    request.set_timeout(Duration::from_secs(1));
     let sent = Instant::now();
-    let status = client.detect(request).await.expect_err("out of time");
+    let status = out_of_time(async || {
+        let mut request = app(of(Some(bytes(ENDLESS))));
+        request.set_timeout(Duration::from_secs(1));
+        engine.client().await.detect(request).await
+    })
+    .await;
     assert_eq!(status.code(), Code::DeadlineExceeded);
     // the engine's own answer, with its stage, and not the client library's
     assert_eq!(reason(&status), "DEADLINE");
@@ -401,8 +404,9 @@ async fn the_callers_deadline_ends_a_photo_in_the_middle() {
     );
     let text = engine.host.metrics.render();
     assert!(engine.pipeline.last().request.cancelled());
-    let counted = "op_frame_engine_request_deadlines_total{stage=\"detect\"} 1";
-    assert!(text.contains(counted), "{text}");
+    let counted = "op_frame_engine_request_deadlines_total{stage=\"detect\"} ";
+    let count = text.lines().find_map(|line| line.strip_prefix(counted));
+    assert!(count.is_some_and(|count| count != "0"), "{text}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

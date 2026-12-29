@@ -55,25 +55,17 @@ APP = App('app', 'interactive', 'interactive', ('landing/open',))
 #: None of them is an operator. A backfill-only client is refused unless it says it is one.
 APPS = (APP, App('bulk-app', 'bulk'), App('backfill-app', 'backfill', 'backfill'))
 
-#: The methods the engine does not serve yet, by their task. One that joins or leaves is an edit here.
+#: The methods the engine does not serve yet, by their task. One that joins or leaves is an edit here. The kit has no
+#: check of their own: ``test_a_method_the_engine_does_not_serve_refuses`` holds them.
 NOT_SERVED = {
     'TASK_ORIENTED': 'its branch is not merged (card svc-oriented turns it on)',
     'TASK_SEGMENT': 'its kernel and branch are not built',
     'TASK_SEGMENT_PROMPT': 'it needs a second service',
-    'TASK_ANALYZE_VIDEO': 'second step: it needs a rotation reader, scratch files and card memory',
 }
-#: The kit's checks that look at nothing but one of those methods. The other three have no check of
-#: their own: ``test_a_method_the_engine_does_not_serve_refuses`` holds them.
-SKIPPED_CHECKS = dict.fromkeys(
-    ('V1', 'V2', 'V3', 'V4', 'V5', 'P1', 'M1', 'M2', 'M3'), 'AnalyzeVideo is not served'
-)
-#: And those a client without a mount gives the kit no file for.
+#: Frames that do not last equally long, stored in another order than they are shown in.
+CLIP = ROOT / 'engine' / 'crates' / 'gpu_video' / 'tests' / 'fixtures' / 'vfr_bframes.mp4'
+#: The kit's checks a client without a mount gives it no file for.
 MOUNT_CHECKS = dict.fromkeys(('K1', 'K2'), 'the client has no mount')
-
-
-def _video_refused(stub: Any) -> None:
-    start = pb.VideoStart(upload=pb.ClipUpload(size_bytes=1, sha256='0' * 64))
-    list(stub.AnalyzeVideo(iter([pb.AnalyzeVideoRequest(start=start)]), timeout=10))
 
 
 #: A call of each method of ``NOT_SERVED``.
@@ -81,7 +73,6 @@ CALLS: dict[str, Callable[[Any], None]] = {
     'TASK_ORIENTED': lambda stub: stub.Oriented(pb.OrientedRequest(), timeout=10),
     'TASK_SEGMENT': lambda stub: stub.Segment(pb.SegmentRequest(), timeout=10),
     'TASK_SEGMENT_PROMPT': lambda stub: stub.SegmentPrompt(pb.SegmentPromptRequest(), timeout=10),
-    'TASK_ANALYZE_VIDEO': _video_refused,
 }
 
 
@@ -184,6 +175,8 @@ def world(tmp_path: Path) -> World:
         'OP_FRAME_ENGINE_MODEL_DIR': str(_repository(tmp_path / 'models')),
         'OP_FRAME_ENGINE_LANDING_ROOT': str(landing.parent),
         'OP_FRAME_ENGINE_PRELOAD': '',
+        'OP_FRAME_ENGINE_CLIPS': 'true',
+        'OP_FRAME_ENGINE_CLIP_DIR': str(tmp_path / 'clips'),
         'OP_FRAME_ENGINE_PUBLISHED_PORT': str(published),
         'OP_FRAME_ENGINE_TLS_CERT_FILE': str(_private(tmp_path / 'tls.crt', certificate)),
         'OP_FRAME_ENGINE_TLS_KEY_FILE': str(_private(tmp_path / 'tls.key', key)),
@@ -218,7 +211,7 @@ async def test_the_engine_passes_the_conformance_kit(
     command = [
         str(kit), '--address', f'http://{engine.target}', '--client', app.name,
         '--secret-file', str(world.secrets[app.name]), '--image', str(world.photo),
-        '--json', str(report),
+        '--clip', str(CLIP), '--json', str(report),
     ]  # fmt: skip
     if app.queue_class:
         command += ['--queue-class', app.queue_class]
@@ -230,9 +223,10 @@ async def test_the_engine_passes_the_conformance_kit(
     assert report.is_file(), f'the kit did not run: {done.stderr}\n{engine.output()}'
     outcomes = {r['id']: r['outcome']['status'] for r in json.loads(report.read_text())['results']}
     assert 'failed' not in outcomes.values(), done.stdout
-    expected = SKIPPED_CHECKS | ({} if app.mounts else MOUNT_CHECKS)
+    expected = {} if app.mounts else MOUNT_CHECKS
     skipped = {check for check, status in outcomes.items() if status == 'not_served'}
     assert skipped == set(expected), done.stdout
+    assert not list(Path(world.env['OP_FRAME_ENGINE_CLIP_DIR']).iterdir()), 'a clip was kept'
     assert done.returncode == 0, done.stderr
 
 

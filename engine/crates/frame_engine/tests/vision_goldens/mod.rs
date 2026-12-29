@@ -1,6 +1,8 @@
 //! The card's engine behind the door, and layer 1 of it: `ModelInfer` with the product's own plan,
 //! which is what the product's routes send (`contracts/json/vision_spaces.json`, `defaults`).
 
+pub mod clips;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -157,13 +159,18 @@ impl Card {
     /// The engine over the repository at `models`, `preload` loaded at its start, under the
     /// settings an install has (executor `auto`).
     pub async fn start(models: &Path, preload: &[String]) -> Self {
+        Self::open(models, preload, None).await
+    }
+
+    /// [`Card::start`], and the clips of `clips` taken where it is given.
+    async fn open(models: &Path, preload: &[String], clips: Option<&clips::Taken>) -> Self {
         let models = models.to_str().expect("a UTF-8 path").to_owned();
         let trt = gpu_parity::inputs::optional("OP_TRT_LIB_DIR");
         let settings = Settings::from_lookup(&|name| match name {
             "OP_FRAME_ENGINE_MODEL_DIR" => Some(models.clone()),
             "OP_FRAME_ENGINE_PRELOAD" => Some(preload.join(",")),
             "OP_FRAME_ENGINE_TRT_LIB_DIR" => trt.clone(),
-            _ => None,
+            name => clips.and_then(|clips| clips.setting(name)),
         })
         .expect("the settings");
         let dictionary = repository_root().join("models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt");
@@ -175,9 +182,11 @@ impl Card {
             let pipeline = Arc::new(pipeline);
             let repository = pipeline.repository().expect("a model repository");
             made = Some((Arc::clone(&pipeline), Arc::clone(&repository)));
-            let vision = Vision::from_settings(&settings, &|_| None).expect("the task layer");
+            let desk = clips.map(|clips| Arc::new(clips.desk(&settings, &pipeline)));
+            let lookup = |name: &str| clips.and_then(|clips| clips.setting(name));
+            let vision = Vision::from_settings(&settings, &lookup).expect("the task layer");
             let (front, handle) = Front::with_repository(pipeline, metrics, config, repository);
-            (front.with_vision(Arc::new(vision)), handle)
+            (front.with_vision(Arc::new(vision)).with_clips(desk), handle)
         })
         .await;
         let (pipeline, repository) = made.expect("the front was built");

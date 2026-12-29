@@ -118,6 +118,8 @@ regex = { version = "=1.13.2", default-features = false, features = ["std", "per
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+# The scratch file of a clip: a random name, mode 600, gone with its value (`front/vision/clips/spool.rs`).
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 # The photo placeholder (`branches/derivatives.rs`): Evan Wallace's ThumbHash encoder, the reference
 # implementation's own Rust port (MIT; https://evanw.github.io/thumbhash/).
@@ -165,7 +167,6 @@ object_store = { workspace = true, features = ["fs"] }
 proptest = { workspace = true }
 # A self-signed certificate for the published port (`tests/door.rs`).
 rcgen = { workspace = true, features = ["crypto", "pem", "ring"] }
-tempfile = { workspace = true }
 # The reason and the retry hint of a refusal, read as a client reads them (`tests/vision_host/`).
 tonic-types = { workspace = true }
 # A clock the tests of a call's time limits hold still (`models/tests/call_limit.rs`).

@@ -8,7 +8,10 @@
 //! Inputs: `OP_TRT_TEST_MODELS` (the model repository with built engines), `OP_TRT_TEST_PHOTOS`
 //! (public `.jpg` photos that show people and faces), `OP_TRT_LIB_DIR` optional; the classifier test
 //! also `OP_CLS_TEST_MODEL_DIR`. Lines of text are read from the tracked
-//! `tests/fixtures/vision/text_card.png` (made with Pillow's default font). Needs a card:
+//! `tests/fixtures/vision/text_card.png` (made with Pillow's default font). The frames of a clip are held
+//! against layer 1 over the same decoded frame: `OP_VIDEO_TEST_CLIPS` (a TSV of clip paths, H.264, that
+//! show faces) and the tracked `text_card_turned.mp4` (the same card, stored a quarter turned with
+//! ffmpeg, `transpose=clock` then `-display_rotation 90`). Needs a card:
 //! `CUDA_VISIBLE_DEVICES=2 cargo test -p frame_engine --features gpu-tests --test vision_goldens_device`.
 
 #![cfg(feature = "gpu-tests")]
@@ -33,7 +36,7 @@ use yolors::arch::{Spec, Task};
 use yolors::manifest::Manifest;
 
 use self::vision_goldens::{
-    Card, Outputs, call, content, default_of, embed_specs, repository_root,
+    Card, Outputs, call, clips, content, default_of, embed_specs, repository_root,
 };
 use self::yolo_card::classifier_repository;
 
@@ -47,6 +50,8 @@ const COSINE: f32 = 0.9999;
 
 /// The photos read of `OP_TRT_TEST_PHOTOS`.
 const PHOTOS: usize = 32;
+/// The frames answered of one clip, one a second.
+const FRAMES: i32 = 8;
 /// The text tower's batch limit (`models/pe_text_encoder/config.pbtxt`).
 const TEXT_BATCH: usize = 8;
 
@@ -792,6 +797,58 @@ async fn each_method_answers_what_the_product_plan_answers_over_the_tensor_route
             && seen.lines > 0
             && seen.filtered_out > 0,
         "the pictures must show objects of two classes, people, faces and text: {seen:?}"
+    );
+}
+
+/// Faces, text and vector of each frame of a clip, against layer 1 over the picture of that frame.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+async fn a_frame_of_a_clip_has_what_the_product_plan_finds_on_the_same_decoded_frame() {
+    gpu_parity::inputs::require_gpu_switch();
+    let max_lines = default_of("text")["max_lines"].as_i64().expect("a limit");
+    let max_lines = i32::try_from(max_lines).expect("small");
+    let taken = clips::Taken::new();
+    let card = Card::with_clips(&models(), &start_list(), &taken).await;
+    // the faces of all the clips, and the lines of the last one, the card
+    let (mut faces, mut lines) = (0, 0);
+    for path in clips::clips() {
+        let asked = pb::VideoStart {
+            sampling: Some(pb::Sampling {
+                max_frames: FRAMES,
+                ..Default::default()
+            }),
+            faces: Some(faces_spec()),
+            text: Some(text_spec(Some(max_lines))),
+            embed_frame: Some(pb::EmbedImageSpec::default()),
+            ..Default::default()
+        };
+        let frames = taken.frames(&card, &path, asked).await;
+        assert!(!frames.is_empty(), "{}: no frame", path.display());
+        lines = 0;
+        for (frame, picture) in frames {
+            let what = format!("{} at {:?}", path.display(), frame.time_offset);
+            let failed = |o: &pb::TaskOutcome| o.state() != pb::TaskState::Ok;
+            assert!(
+                !frame.outcomes.iter().any(failed),
+                "{what}: {:?}",
+                frame.outcomes
+            );
+            let outputs = card.photo(&picture, &product_plan(), None).await;
+            let size = frame.image.as_ref().expect("the picture's facts");
+            let size = (size.width_px as f32, size.height_px as f32);
+            assert_eq!(size, size_of(&outputs), "{what}");
+            faces += check_faces(&what, &frame.faces.expect("faces"), &outputs);
+            lines += check_text(&what, &frame.text.expect("text"), &outputs);
+            let vector = frame.embed_frame.expect("a vector").vector;
+            let whole = outputs.f32s("whole_embedding");
+            assert_same_vector(&what, &vector.expect("a vector").values, &whole);
+        }
+    }
+    card.close().await;
+    assert!(faces > 0, "the clips of the list must show faces");
+    assert!(
+        lines > 0,
+        "the turned card of lines is read: it was shown upright"
     );
 }
 

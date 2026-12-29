@@ -33,6 +33,7 @@ pub mod scale;
 pub mod self_check;
 pub mod settings;
 pub mod stub;
+pub mod stub_clips;
 pub mod stub_picture;
 pub mod video;
 pub mod wire;

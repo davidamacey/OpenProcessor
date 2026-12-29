@@ -8,11 +8,12 @@ new service of the main file without a profile is red here until the overlay or 
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
 
-from compose._helpers import render
+from compose._helpers import catalog_rows, render
 
 
 BASE = 'docker-compose.yml'
@@ -58,6 +59,25 @@ def test_the_engine_alone_keeps_both_networks() -> None:
     """`engine_net` is where other apps reach it; `op_net` is what the installer's network check requires."""
     engine = _engine_only('installed')['frame-engine']
     assert sorted(engine['networks']) == ['engine_net', 'op_net']
+
+
+def test_only_the_engine_alone_takes_clips_unless_the_owner_says_otherwise() -> None:
+    for files, own in (((BASE,), 'false'), ((BASE, ENGINE_ONLY), 'true')):
+        for said, wanted in ({}, own), ({'OP_FRAME_ENGINE_CLIPS': '0'}, '0'):
+            engine = render(said, *files, profiles=())['frame-engine']['environment']
+            assert engine['OP_FRAME_ENGINE_CLIPS'] == wanted
+            assert 'video' in engine['NVIDIA_DRIVER_CAPABILITIES'].split(',')
+
+
+@pytest.mark.parametrize('files', [(BASE,), (BASE, ENGINE_ONLY)])
+def test_the_engine_may_end_its_calls_before_docker_kills_it(files: tuple[str, ...]) -> None:
+    drain = catalog_rows()['OP_FRAME_ENGINE_DRAIN_SECONDS']['default']
+    ends = 10  # STOP_WAIT of engine/crates/frame_engine/src/front/vision/clips/mod.rs
+    grace = render({}, *files, profiles=())['frame-engine']['stop_grace_period']
+    parts = re.fullmatch(r'(?:(\d+)m)?(?:(\d+)s)?', grace)
+    assert parts is not None, grace
+    minutes, seconds = parts.groups()
+    assert int(minutes or 0) * 60 + int(seconds or 0) > int(drain) + ends
 
 
 def test_the_product_is_unchanged_without_the_overlay() -> None:

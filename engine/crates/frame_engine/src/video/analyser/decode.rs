@@ -11,6 +11,7 @@ use gpu_video::session::{DecodedFrame, FrameSink, Picture, ReadsDone};
 
 use super::{ActiveVideos, AnalyserConfig, DeviceCall, FrontCard, face_calls, object_canvas};
 use crate::branches::{detect, faces};
+use crate::video::clip::ClipFrames;
 use crate::video::metrics::{DecodeTotals, StageClock, StageName};
 use crate::video::ring::{
     HostContract, Lease, Progress, Release, Ring, RingCloser, RingError, SlotMemory,
@@ -21,6 +22,50 @@ use crate::video::stage::{
     Shown, StageError, Ticket, cause_of, lookahead, retry_busy, ring_target, surface_bytes,
 };
 use crate::video::stills;
+
+/// Which frames get a still.
+pub(super) enum Stills {
+    /// By a rate, as the product's videos take them.
+    Rate(StillSchedule),
+    /// The frames of a clip that were picked before the run, which analyses no others outside their range.
+    Picked(Arc<ClipFrames>),
+}
+
+impl Stills {
+    /// Whether the run looks at the frame at `at_us`.
+    fn holds(&self, at_us: i64) -> bool {
+        match self {
+            Self::Rate(_) => true,
+            Self::Picked(frames) => frames.holds(at_us),
+        }
+    }
+
+    /// Whether the frame is answered whatever the detectors' cadence: they run on it then, so every box
+    /// it is answered with is a detection.
+    fn picks(&self, at_us: i64) -> bool {
+        match self {
+            Self::Rate(_) => false,
+            Self::Picked(frames) => frames.picks(at_us),
+        }
+    }
+
+    /// Whether a still is due on the frame at `at_us`, which the detectors ran on or not (`run`).
+    fn due(&self, at_us: i64, run: bool) -> bool {
+        match self {
+            Self::Rate(schedule) => schedule.due(seconds(at_us), run),
+            Self::Picked(frames) => frames.picks(at_us),
+        }
+    }
+
+    /// What became of the still that was due at `at_us`.
+    fn settled(&mut self, at_us: i64, still: StillOutcome) {
+        let Self::Rate(schedule) = self else { return };
+        match still {
+            StillOutcome::Encoded => schedule.taken(seconds(at_us)),
+            StillOutcome::Skipped | StillOutcome::None => schedule.skipped(seconds(at_us)),
+        }
+    }
+}
 
 /// The decode side over a card.
 pub(super) struct DecodeHalf<F: FrontCard> {
@@ -33,7 +78,7 @@ pub(super) struct DecodeHalf<F: FrontCard> {
     pub(super) hold: Hold,
     pub(super) container: FrameSize,
     pub(super) rotation: i32,
-    pub(super) schedule: StillSchedule,
+    pub(super) stills: Stills,
     pub(super) ring: Ring<F::Memory>,
     pub(super) tickets: Sender<Flow<F::Memory>>,
     pub(super) progress: Arc<Progress>,
@@ -121,9 +166,9 @@ impl<C> Charged<C> {
     }
 }
 
-/// The presentation time of a picture, in seconds.
-fn seconds(picture: &Picture) -> f64 {
-    picture.pts_us as f64 / 1e6
+/// A presentation time in seconds.
+fn seconds(at_us: i64) -> f64 {
+    at_us as f64 / 1e6
 }
 
 impl<F: FrontCard> DecodeHalf<F> {
@@ -136,10 +181,16 @@ impl<F: FrontCard> DecodeHalf<F> {
         if picture.pts_us < 0 {
             return Ok(false); // before the presentation start: decoded to feed the reorder buffer
         }
+        if !self.stills.holds(picture.pts_us) {
+            return Ok(false); // outside the range of a clip: decoded for the frames in it
+        }
         self.halt.check()?;
         // a video with no detector reads a frame only for a still that is due on it
-        let t_s = seconds(picture);
-        if self.cadence().any() || self.hold == Hold::EveryFrame || self.schedule.due(t_s, false) {
+        let at_us = picture.pts_us;
+        if self.cadence(at_us).any()
+            || self.hold == Hold::EveryFrame
+            || self.stills.due(at_us, false)
+        {
             return Ok(true);
         }
         let shown = self.number(picture);
@@ -153,9 +204,10 @@ impl<F: FrontCard> DecodeHalf<F> {
         Ok(false)
     }
 
-    /// The detectors due on the next shown frame.
-    fn cadence(&self) -> Ran {
-        let due = |interval: u32| self.frame_no.is_multiple_of(u64::from(interval) + 1);
+    /// The detectors due on the next shown frame, which is at `at_us`.
+    fn cadence(&self, at_us: i64) -> Ran {
+        let picked = self.stills.picks(at_us);
+        let due = |interval: u32| picked || self.frame_no.is_multiple_of(u64::from(interval) + 1);
         Ran {
             objects: self.config.objects.is_some() && due(self.config.interval),
             faces: self.want_faces && due(self.config.faces_interval),
@@ -164,13 +216,13 @@ impl<F: FrontCard> DecodeHalf<F> {
 
     /// The next shown frame: its number, its geometry and the detectors due on it.
     fn number(&mut self, picture: &Picture) -> Shown {
-        let ran = self.cadence();
+        let ran = self.cadence(picture.pts_us);
         let seq = self.frame_no;
         self.frame_no += 1;
         let d = picture.display;
         Shown {
             seq,
-            t_s: seconds(picture),
+            t_s: seconds(picture.pts_us),
             geometry: frame_geometry(
                 (d.left, d.top, d.right, d.bottom),
                 self.container,
@@ -194,7 +246,7 @@ impl<F: FrontCard> DecodeHalf<F> {
             return Ok(());
         }
         let shown = self.number(&picture);
-        let (t_s, ran) = (shown.t_s, shown.ran);
+        let ran = shown.ran;
         if ran.any() {
             self.detector_frames += 1;
             let w = lookahead((self.active_videos)());
@@ -212,7 +264,7 @@ impl<F: FrontCard> DecodeHalf<F> {
         } else {
             None
         };
-        let (still, jpeg) = self.still(&mut slot, t_s, ran.any());
+        let (still, jpeg) = self.still(&mut slot, picture.pts_us, ran.any());
         let slot = if self.keeps(ran) {
             Some(slot)
         } else {
@@ -347,16 +399,16 @@ impl<F: FrontCard> DecodeHalf<F> {
         Ok(Answers { objects, faces })
     }
 
-    /// The still of a frame at `t_s` when one is due (only frames a detector ran on qualify, any
+    /// The still of a frame at `at_us` when one is due (only frames a detector ran on qualify, any
     /// frame of a video that runs none): encoded from the frame's slot, and the schedule told the
     /// outcome at once.
     fn still(
         &mut self,
         slot: &mut Lease<F::Memory>,
-        t_s: f64,
+        at_us: i64,
         run: bool,
     ) -> (StillOutcome, Vec<u8>) {
-        if !self.schedule.due(t_s, run) {
+        if !self.stills.due(at_us, run) {
             return (StillOutcome::None, Vec::new());
         }
         let started = Instant::now();
@@ -364,14 +416,11 @@ impl<F: FrontCard> DecodeHalf<F> {
         self.clock.add(StageName::Still, started.elapsed());
         self.clock.blocking();
         if let Err(e) = &encoded {
-            tracing::warn!(t_s, error = %e, "the still of a due frame was skipped");
+            tracing::warn!(t_s = seconds(at_us), error = %e, "the still of a due frame was skipped");
         }
         let settled = stills::settle(encoded);
         slot.add_reader(Release::HostComplete(HostContract::StillEncodeReturned));
-        match settled.0 {
-            StillOutcome::Encoded => self.schedule.taken(t_s),
-            StillOutcome::Skipped | StillOutcome::None => self.schedule.skipped(t_s),
-        }
+        self.stills.settled(at_us, settled.0);
         settled
     }
 

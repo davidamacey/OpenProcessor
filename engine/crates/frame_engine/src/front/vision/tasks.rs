@@ -740,6 +740,13 @@ impl Asked {
         }
     }
 
+    /// Looks for the plates of named classes in `rows`, which `detect` gave before this picture is run.
+    pub(super) fn plates_in(&mut self, rows: &[pb::TrackedDetection]) {
+        if let Some(Ok(task)) = &mut self.plates {
+            task.look_in(rows);
+        }
+    }
+
     /// Whether any task is left to run.
     pub(super) fn any(&self) -> bool {
         self.models().next().is_some()

@@ -1047,6 +1047,35 @@ the API's 120 s call timeout.
 service = "engine"
 
 [[setting]]
+name = "OP_FRAME_ENGINE_CLIPS"
+class = "B"
+group = "Frame engine"
+kind = "tuning"
+default = "false"
+summary = "Whether other apps may send the engine video clips (the AnalyzeVideo method)."
+detail = """
+On in an install of the engine alone (`--tiers engine`), off beside the product: a clip takes a video decoder
+and memory of the card that the library's own videos use too. Off, the method answers `TASK_DISABLED`. A clip is
+at most 200 MB and one hour, and is deleted when its call ends. Clips run on the slots of the library's videos,
+behind them.
+"""
+service = "engine"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_CLIP_DIR"
+class = "B"
+group = "Frame engine"
+kind = "wiring"
+default = "/var/tmp/op-frame-engine-clips"
+summary = "Scratch folder of the clips inside the engine's container, at most 2 GiB at once."
+detail = """
+An absolute path the engine may write; it is made when it is missing, and clips an earlier run left there are
+deleted at the start. A folder that cannot be made or written turns the clips off, and the log says so once; the
+engine serves everything else. Two engines may not share one folder.
+"""
+service = "engine"
+
+[[setting]]
 name = "OP_FRAME_ENGINE_COLOUR_TABLES"
 class = "B"
 group = "Frame engine"

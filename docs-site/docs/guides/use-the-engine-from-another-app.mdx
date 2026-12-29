@@ -375,7 +375,43 @@ takes `queue_class='interactive'`; set it in the sign-in entry if you call witho
   default and longest deadline. Every call should set a deadline.
 - **Result ceilings of the interface:** 1000 detections, 512 faces, 4096 lines of text, 1000 boxes in one request,
   64 images and 256 texts of at most 2048 bytes in one batch.
-- `client_ref` (at most 64 bytes) is echoed in the answer. The engine does not log it.
+- `client_ref` (at most 64 bytes) is echoed in the answer, except by `AnalyzeVideo`, whose events have no field for it.
+  The engine does not log it.
+
+## Send a video clip
+
+`AnalyzeVideo` takes a clip of at most 200 MB and one hour (MP4, MOV, WebM or Matroska; H.264, HEVC, VP9 or AV1)
+and answers what is on each sampled frame. It is on in an install of the engine alone. Beside the product it is off
+until you set `OP_FRAME_ENGINE_CLIPS=true` in `.env` and restart the engine, because a clip takes a decoder and card
+memory that your own videos use too. Off, it answers `TASK_DISABLED`.
+
+1. Send `start`: the size and the SHA-256 of the whole clip, which frames you want (`sampling`: every second when you
+   say nothing) and the tasks. `tracks` follows the objects of `detect` from frame to frame.
+2. Send the bytes as chunks of at most 1 MiB, in order, then `end`. No result comes before the checksum holds.
+3. Read the frames in time order, and each track when it ended. `done` is the last event. A stream that ends without
+   it failed, and its status says why; the frames before it are right.
+
+- One call answers at most 10,000 frames. `done.truncated` says there are more, and `done.next_offset` is the
+  `start_offset` of the call that goes on.
+- `done.cut_short` says that the file breaks off, and when. The frames before the break are answered. A fragmented MP4 that
+  ends exactly between two fragments looks whole, so it is answered as a shorter clip.
+- Times are those a player shows: a clip that a phone trimmed without encoding it again begins and ends at the trim. A
+  clip whose edit list joins several parts is refused with `VIDEO_CODEC`: encode it again first.
+- A clip waits for a video slot, and the product's own videos go first. Clips hold at most half of the slots that are not
+  kept for new videos, and one app at most half of those. Where no place is left, the call is refused with `QUEUE_FULL` or
+  `CLIENT_IN_FLIGHT_LIMIT` before you send a chunk: wait as long as the refusal says.
+- The model calls of a clip are yours: they run in your queue class and count in your share, as your pictures do.
+- `plates` reads number plates on each frame: in the whole frame, in `vehicle_boxes`, or in the frame's own objects of
+  the `vehicle_classes` you name. Each plate then says which object of the frame it is on.
+- A task that fails on one frame is that frame's outcome. The other frames go on.
+- The deadline covers the whole call, the upload included. A pause of 30 seconds between two chunks ends the call, and
+  so does a caller that reads nothing for a minute.
+- `detect.filter` keeps classes, a lowest score and a most of results on each frame. The detector of a clip has fixed
+  settings for the rest: `iou`, `class_agnostic` and a `score_min` under 0.25 are refused with `TASK_NOT_BUILT`, the field
+  named. The lowest score and the most of results do not apply to the tracks that ended.
+- `track_space` asks for a vector of each track that ended, and needs `tracks`. A space whose model is not installed is
+  refused with `MODEL_NOT_INSTALLED`. A clip shown mirrored has these vectors made from pictures that are not mirrored.
+- The engine keeps no clip: its scratch file is deleted when the call ends.
 
 ## What is not served yet
 
@@ -384,7 +420,7 @@ takes `queue_class='interactive'`; set it in the sign-in entry if you call witho
 | `Oriented` | the engine loads oriented-box models, but this method is not built |
 | `Segment` | instance masks are not built |
 | `SegmentPrompt` | masks from a text prompt need the separate segmenter service, which this method does not use yet |
-| `AnalyzeVideo` | not built yet; send frames as pictures |
+| `AnalyzeVideo` of a file under a mount | not built yet; send the clip as bytes |
 | An HTTP form, mask prompts, masks over video | not part of the interface |
 | Raw model calls (the tensor service on the same port) | running, loading and unloading models there is for operators only |
 
