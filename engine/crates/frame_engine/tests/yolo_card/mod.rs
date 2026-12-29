@@ -43,7 +43,18 @@ pub fn card(root: &Path, precision: Precision) -> Card {
         precision,
         metrics.models.clone(),
     ));
-    let cfg = NativeConfig {
+    let cfg = config(root);
+    let probes = Probes {
+        vram: dev.clone(),
+        pool: Arc::new(Declared),
+    };
+    let native = Native::start(dev, probes, &cfg, sessions, &metrics.models).expect("native start");
+    over(native, metrics)
+}
+
+/// The engine's settings these tests start it with, over the repository at `root`.
+pub fn config(root: &Path) -> NativeConfig {
+    NativeConfig {
         pool_bytes: 256 * MIB,
         reserve_bytes: 1024 * MIB,
         model_dir: root.to_path_buf(),
@@ -52,12 +63,11 @@ pub fn card(root: &Path, precision: Precision) -> Card {
         preload: Vec::new(),
         // as with video served: a classifier still has its one shape
         rect_shapes: true,
-    };
-    let probes = Probes {
-        vram: dev.clone(),
-        pool: Arc::new(Declared),
-    };
-    let native = Native::start(dev, probes, &cfg, sessions, &metrics.models).expect("native start");
+    }
+}
+
+/// The card side over an engine that has started on card 0.
+pub fn over(native: Native<CudaDevice>, metrics: Arc<Metrics>) -> Card {
     let ctx = Context::new(0).expect("context");
     let frames = FramePool::new(&ctx, Arc::clone(&native.frame_pool.cap)).expect("pool");
     let arena = InputArena::new(&ctx, 16 << 20).expect("arena");

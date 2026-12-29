@@ -280,6 +280,15 @@ pub fn native_on_tensorrt(
     cfg: &NativeConfig,
     vram: Option<Arc<dyn VramProbe>>,
 ) -> Result<(Native<CudaDevice>, Arc<CudaDevice>), String> {
+    native_on_tensorrt_at(cfg, vram, Precision::Fp32)
+}
+
+/// [`native_on_tensorrt`] with the detector family's precision at `precision`: the engine it takes.
+pub fn native_on_tensorrt_at(
+    cfg: &NativeConfig,
+    vram: Option<Arc<dyn VramProbe>>,
+    precision: Precision,
+) -> Result<(Native<CudaDevice>, Arc<CudaDevice>), String> {
     let metrics = Metrics::new();
     let selected = DeviceSelection::new(0)
         .resolve_system()
@@ -292,7 +301,7 @@ pub fn native_on_tensorrt(
     let capability = runtime.gpu().compute_capability();
     let rust = Arc::new(CudaSessions::new(
         Arc::clone(&runtime),
-        Precision::Fp32,
+        precision,
         metrics.models.clone(),
     ));
     let lib_dir = gpu_parity::inputs::optional("OP_TRT_LIB_DIR")
