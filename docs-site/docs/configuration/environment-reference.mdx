@@ -722,7 +722,7 @@ Rust server only (engine/crates/op_ingest): the upload receiver's bounds. Photos
 | `SEGMENTER_PRECISION` | `bf16` | tuning | front | Segmenter precision: bf16, tf32 or fp32. |
 | `SEGMENTER_LOAD` | `start` | tuning | front | When the segmenter loads its model: start or on_demand. |
 | `SEGMENTER_IDLE_UNLOAD_S` | `0` | tuning | front | Seconds without work after which an on-demand segmenter gives its card memory back; 0 never. |
-| `SEGMENTER_NEED_MIB` | `2881` | tuning | front | Card memory in MiB that one load of the segmenter's model is booked with. |
+| `SEGMENTER_NEED_MIB` | `3096` | tuning | front | Card memory in MiB that one load of the segmenter's model is booked with. |
 | `VLM_DTYPE` | `bfloat16` | tuning | compose | Data type the in-compose vLLM loads the model in. |
 
 **`OP_VLM_CROP_MAX_SIDE`**
@@ -755,7 +755,7 @@ Only with SEGMENTER_LOAD=on_demand. The model is never given back while it works
 
 **`SEGMENTER_NEED_MIB`**
 
-An on-demand load needs this much card memory free, and 1,024 MiB more. The default is the most that is safe beside the photo library on a 12 GB card; it is not a measurement of the model.
+An on-demand load needs this much card memory free, and 1,024 MiB more. The default is the most the segmenter's process took of an RTX A6000 at the default precision, with 32 words or 32 clicked objects in one request.
 
 ### Video and media
 

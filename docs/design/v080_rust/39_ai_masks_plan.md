@@ -1227,7 +1227,7 @@ answers' form on purpose: 6 runs on every push, 13 only with a card.
 | `SEGMENTER_GRPC_PORT` | 8001 | `msk-segmenter` |
 | `SEGMENTER_LOAD` | `start` | `msk-load` |
 | `SEGMENTER_IDLE_UNLOAD_S` | 0 | `msk-load` |
-| `SEGMENTER_NEED_MIB` | 2,881 **[WD]** until row 15 has measured it: the most that is safe beside the library on 12 GB | `msk-load` |
+| `SEGMENTER_NEED_MIB` | 3,096, measured on card 0 on 29 Dec (row 15): 2,514 loaded, 2,936 after a word, 3,096 after 32 words; 3,448 with 16 shapes in one call of the model, so a call takes 8 | `msk-load` |
 
 **Docs.** `vision-methods.mdx` (the method, the meaning of the scores, which mask comes back, the edge error with its
 three examples, no hole filling); `use-the-engine-from-another-app.mdx` (a click to a mask in ten lines of Python,

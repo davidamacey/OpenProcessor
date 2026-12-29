@@ -2936,7 +2936,7 @@ services:
       - SEGMENTER_PRECISION=${SEGMENTER_PRECISION:-bf16}
       - SEGMENTER_LOAD=${SEGMENTER_LOAD:-start}
       - SEGMENTER_IDLE_UNLOAD_S=${SEGMENTER_IDLE_UNLOAD_S:-0}
-      - SEGMENTER_NEED_MIB=${SEGMENTER_NEED_MIB:-2881}
+      - SEGMENTER_NEED_MIB=${SEGMENTER_NEED_MIB:-3096}
       - CUDA_CACHE_PATH=/var/cache/op-segmenter/cuda
     healthcheck:
       # `op-segmenter health` asks GET /health and succeeds when the model is loaded, or loads when needed.

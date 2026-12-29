@@ -302,10 +302,12 @@ An unloaded model gives its share back to the engine at once, but the process ca
 
 ## Segmenter
 
-The optional `segmenter` (`--profile segmenter`) is the Rust `op-segmenter`: one SAM 3 model,
-about 2 GB, so it fits a 12 GB card next to the frame engine only when little else is loaded.
-`SEGMENTER_PRECISION` (`bf16`, `tf32` or `fp32`) sets its precision. Measure with `nvidia-smi` once the service's
-`/health` reports `"loaded":true`.
+The optional `segmenter` (`--profile segmenter`) is the Rust `op-segmenter`: one SAM 3 model.
+At the default precision its process took 2,514 MiB of an RTX A6000 once loaded, and 3,096 MiB at its peak (32 words
+in one request). That is 215 MiB more than the library ingest set leaves of a 12 GB card, so there it uses part of
+the 1,536 MiB margin above; load it on demand (`SEGMENTER_LOAD=on_demand`) on such a card.
+`SEGMENTER_PRECISION` (`bf16`, `tf32` or `fp32`) sets its precision. For another card or precision, measure
+with `nvidia-smi` once the service's `/health` reports `"loaded":true`.
 
 ## GPU ids
 

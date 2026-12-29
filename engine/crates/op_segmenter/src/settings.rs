@@ -91,9 +91,9 @@ impl Settings {
     pub const DEFAULT_GRPC_PORT: u16 = 8001;
     /// The weights directory of a service that is not told one.
     pub const DEFAULT_MODEL_DIR: &'static str = "/models/sam3";
-    /// The card memory of a load where none is stated: the most that is safe beside the photo library's
-    /// models on a 12 GB card (plan 39 section D3).
-    pub const DEFAULT_NEED_MIB: u64 = 2881;
+    /// The card memory of a load where none is stated: the most the process took of an RTX A6000, with 32
+    /// words or 32 clicked objects in one job (plan 39 section D3).
+    pub const DEFAULT_NEED_MIB: u64 = 3096;
 
     /// Read the settings; defaults as the constants say.
     ///
@@ -149,7 +149,7 @@ mod tests {
         let settings = read(&[]).unwrap();
         assert_eq!(settings.load, LoadMode::Start);
         assert_eq!(settings.idle_unload, None);
-        assert_eq!(settings.need_bytes, 2881 << 20);
+        assert_eq!(settings.need_bytes, 3096 << 20);
         let set = [(LOAD, "on_demand"), (IDLE_UNLOAD_S, "300"), (NEED_MIB, "2")];
         let settings = read(&set).unwrap();
         assert_eq!(settings.load, LoadMode::OnDemand);

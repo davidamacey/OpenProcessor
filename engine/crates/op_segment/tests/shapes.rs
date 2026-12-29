@@ -333,7 +333,7 @@ fn the_objects_of_one_click_are_asked_together_in_one_pass_and_the_others_from_t
     // nothing but single clicks: the picture is not encoded for the next job, which may never come
     run(&stub, job(vec![one_click(); 17], display)).unwrap();
     let sizes: Vec<usize> = stub.unfilled.borrow().iter().map(Vec::len).collect();
-    assert_eq!(sizes, [16, 1]);
+    assert_eq!(sizes, [8, 8, 1]);
     assert!(stub.encoded.borrow().is_empty() && stub.clicked.borrow().is_empty());
 
     stub.unfilled.borrow_mut().clear();
@@ -352,7 +352,7 @@ fn the_objects_of_one_click_are_asked_together_in_one_pass_and_the_others_from_t
 }
 
 #[test]
-fn seventeen_shapes_make_two_calls_and_words_between_them_keep_their_place() {
+fn seventeen_shapes_make_three_calls_and_words_between_them_keep_their_place() {
     let overlap = |i: u8| f32::from(i) / 32.0;
     let stub = Stub {
         shapes: (0..17).map(|i| (RECT, overlap(i))).collect(),
@@ -365,7 +365,7 @@ fn seventeen_shapes_make_two_calls_and_words_between_them_keep_their_place() {
     prompts.push(words("last"));
     let answers = run(&stub, job(prompts, (64, 48))).unwrap();
     let sizes: Vec<usize> = stub.clicked.borrow().iter().map(Vec::len).collect();
-    assert_eq!(sizes, [16, 1]);
+    assert_eq!(sizes, [8, 8, 1]);
     assert_eq!(*stub.asked.borrow(), ["first", "in the middle", "last"]);
     let scores: Vec<f32> = answers.iter().map(|a| found(a).score).collect();
     let mut expected: Vec<f32> = (0..17).map(overlap).collect();

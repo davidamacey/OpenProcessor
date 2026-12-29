@@ -16,8 +16,10 @@ use sam3rs::{Detection, Detections, MaskBuffer, PointMasks, PointPrompt, RgbImag
 pub const SQUARE_SIDE: usize = 1008;
 /// The side of the grid the model draws a mask on.
 pub const LOW_RES_SIDE: usize = 288;
-/// The most shapes of one call of the model, which bounds its full-size byte masks.
-pub const SHAPES_PER_CALL: usize = sam3rs::POINT_BATCH;
+/// The most shapes of one call of the model, which bounds its full-size masks. The crate takes twice
+/// as many ([`sam3rs::POINT_BATCH`]), but that takes 352 MiB more of the card than 32 words do.
+pub const SHAPES_PER_CALL: usize = 8;
+const _: () = assert!(SHAPES_PER_CALL <= sam3rs::POINT_BATCH);
 /// The most points of one shape, include and exclude together. Following an object through a video takes
 /// 16 at most and a box counts as two, so prompts that work on a picture work on a video.
 pub const MAX_SHAPE_POINTS: usize = 14;

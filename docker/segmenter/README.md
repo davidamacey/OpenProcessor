@@ -139,7 +139,7 @@ The weights are three files in one directory, mounted read-only at `SEGMENTER_MO
 | `SEGMENTER_PRECISION` | `bf16` | `bf16`, `tf32` or `fp32`. |
 | `SEGMENTER_LOAD` | `start` | `start` or `on_demand` (see [Loading on demand](#loading-on-demand)). |
 | `SEGMENTER_IDLE_UNLOAD_S` | `0` | Seconds without work after which an on-demand model is given back; `0` never. |
-| `SEGMENTER_NEED_MIB` | `2881` | Card memory one on-demand load is booked with. |
+| `SEGMENTER_NEED_MIB` | `3096` | Card memory one on-demand load is booked with. |
 | `CUDA_CACHE_PATH`, `CUDA_CACHE_MAXSIZE` | `/var/cache/op-segmenter/cuda`, 2 GiB | The driver's compiled-kernel cache: sam3rs ships PTX for compute 8.0 and 12.0, so other cards compile it once; a volume here keeps the result across restarts. |
 
 The pool and device settings of the Python service (`SEGMENTER_INSTANCES`, `SEGMENTER_SHARED_WEIGHTS`,

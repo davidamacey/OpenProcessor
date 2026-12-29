@@ -19,7 +19,7 @@ use tokio::sync::oneshot;
 const PATIENCE: Duration = Duration::from_secs(20);
 /// Long enough for the model thread to have looked at the clock again (it naps 250 ms at most).
 const SETTLE: Duration = Duration::from_millis(700);
-const NEED: u64 = 2881 << 20;
+const NEED: u64 = 3096 << 20;
 
 fn job() -> Job {
     Job {

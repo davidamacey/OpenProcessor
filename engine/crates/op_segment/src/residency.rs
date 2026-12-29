@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn a_load_must_leave_a_gibibyte_of_the_card_free() {
-        let need = 2881 << 20;
+        let need = 3096 << 20;
         assert_eq!(room(&Free(Ok(need + KEEP_FREE_BYTES)), need), Ok(()));
         let short = room(&Free(Ok(need + KEEP_FREE_BYTES - 1)), need).unwrap_err();
         assert!(short.contains("MiB free"), "{short}");

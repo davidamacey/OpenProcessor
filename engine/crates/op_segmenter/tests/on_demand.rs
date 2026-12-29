@@ -26,7 +26,7 @@ use tokio::task::JoinHandle;
 use tonic::{Code, Request, Status};
 
 const PATIENCE: Duration = Duration::from_secs(20);
-const NEED: u64 = 2881 << 20;
+const NEED: u64 = 3096 << 20;
 const CARD: &str = "GPU-0000";
 const WAITING: &str = "The segmenter is waiting for memory on the graphics card.";
 

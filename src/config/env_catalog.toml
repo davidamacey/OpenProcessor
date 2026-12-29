@@ -2425,11 +2425,11 @@ name = "SEGMENTER_NEED_MIB"
 class = "B"
 group = "VLM and segmenter"
 kind = "tuning"
-default = "2881"
+default = "3096"
 summary = "Card memory in MiB that one load of the segmenter's model is booked with."
 detail = """
-An on-demand load needs this much card memory free, and 1,024 MiB more. The default is the most that is safe
-beside the photo library on a 12 GB card; it is not a measurement of the model.
+An on-demand load needs this much card memory free, and 1,024 MiB more. The default is the most the segmenter's
+process took of an RTX A6000 at the default precision, with 32 words or 32 clicked objects in one request.
 """
 service = "front"
 
