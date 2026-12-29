@@ -90,6 +90,15 @@ SIGMOID_ROLES = frozenset({'cls'})
 SIGMOID_ATOL = 4 * float(np.finfo(np.float32).eps)
 
 
+#: The bar of an oriented head's raw angle maps, where every other map is held to ``reference.RTOL``. A figure is
+#: relative to the map's largest value, which the angle branch keeps near 1, so the float32 rounding of the network
+#: alone passes 1e-4 there. Measured on yolo26s-obb at 1024 px on the CPU over 18 public photos (the gate's two,
+#: DOTA v1.5 val, COCO val2017), each the largest: PyTorch float32 against float64 1.7e-4, the cut graph against
+#: PyTorch float64 2.0e-4, and what this gate holds (ONNX Runtime against the NumPy float32 forward) 3.0e-4. The bar is
+#: twice the last.
+ANGLE_RTOL = 6e-4
+
+
 class IdentityError(CutError):
     """The cut graph does not carry the weights of ``model.safetensors``."""
 
@@ -281,6 +290,23 @@ def _compared(
     return forward_map, buffer[:, 0, :classes]
 
 
+def _held_to_bars(
+    expected: dict[str, np.ndarray], actual: dict[str, np.ndarray]
+) -> dict[str, float]:
+    """``reference.compare_final_outputs``, the angle maps against :data:`ANGLE_RTOL` and every other map against
+    ``reference.RTOL``."""
+    angle = {name for name in expected if name.endswith('.angle')}
+    errors = reference.compare_final_outputs(
+        {n: v for n, v in expected.items() if n not in angle},
+        {n: v for n, v in actual.items() if n not in angle},
+    )
+    if angle:
+        errors |= reference.compare_final_outputs(
+            {n: expected[n] for n in angle}, {n: actual[n] for n in angle}, rtol=ANGLE_RTOL
+        )
+    return errors
+
+
 def prove_identity(
     cut_path: Path, cuts: Sequence[CutTensor], folder: Path, spec: dict[str, Any], size: int
 ) -> dict[str, float]:
@@ -294,12 +320,12 @@ def prove_identity(
     transposed the same way. A wrong level order or a missing transpose changes the numbers, and this is where it
     is caught. A classifier's buffer is its one row of logits (:func:`_compared`).
 
-    The raw values are held to ``reference.RTOL``, the bar the converter held the same weights to; the class buffer is
-    then held to the sigmoid of the graph's own raw values (``SIGMOID_ATOL``). Both run on the CPU before any TensorRT
+    The raw values are held to ``reference.RTOL``, the bar the converter held the same weights to, the angle maps to
+    :data:`ANGLE_RTOL`; the class buffer is then held to the sigmoid of the graph's own raw values (``SIGMOID_ATOL``). Both run on the CPU before any TensorRT
     build: this says which weights the graph carries, not how precise an engine is.
 
     Raises:
-        IdentityError: A raw map differs from the NumPy forward by more than ``reference.RTOL``, the class buffer is
+        IdentityError: A raw map differs from the NumPy forward by more than its bar, the class buffer is
             not the sigmoid of its raw maps, or a classifier's padding is not ``LOGITS_PADDING``.
     """
     import onnxruntime as ort
@@ -339,7 +365,7 @@ def prove_identity(
                         f'the sigmoid of its raw maps, above {SIGMOID_ATOL:.3g}'
                     )
     try:
-        return reference.compare_final_outputs(expected, actual)
+        return _held_to_bars(expected, actual)
     except reference.ReferenceMismatchError as exc:
         raise IdentityError(
             f'{cut_path}: the cut graph is not the weights of {folder}: {exc}'

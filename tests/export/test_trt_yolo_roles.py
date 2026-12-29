@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'export'))
 from trt import onnx_cut
 from trt.sources import yolo as yolo_source
 from weights import common
+from weights.reference import ReferenceMismatchError
 
 
 SIZE = 32
@@ -597,6 +598,25 @@ def test_the_identity_proof_refuses_an_angle_map_of_other_weights(
 
     assert 'one.angle' in str(refused.value)
     assert 'one.cls' not in str(refused.value)
+
+
+def test_the_angle_maps_alone_have_the_wider_bar() -> None:
+    clean = {
+        f'{photo}.{role}': np.ones(4, np.float32)
+        for photo in ('one', 'two')
+        for role in ('angle', 'box')
+    }
+
+    def off(name: str, by: float) -> dict[str, np.ndarray]:
+        return {**clean, name: clean[name] * np.float32(1 + by)}
+
+    # the float32 rounding of a real angle branch
+    held = yolo_source._held_to_bars(clean, off('one.angle', 3e-4))
+    assert held['one.angle'] > 1e-4
+    with pytest.raises(ReferenceMismatchError, match=r'two\.box'):
+        yolo_source._held_to_bars(clean, off('two.box', 3e-4))
+    with pytest.raises(ReferenceMismatchError, match=r'one\.angle'):
+        yolo_source._held_to_bars(clean, off('one.angle', 1e-3))
 
 
 # -------------------------------------------------------------------------------------------- segmentation
