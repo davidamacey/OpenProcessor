@@ -4,7 +4,9 @@
 use super::*;
 use crate::models::config::NativeSettings;
 use crate::models::executor::{ExecutorChoice, ExecutorChoices};
+use crate::models::trt::engine_json::ShapeRange;
 use crate::models::trt::needed::needed_for;
+use gpu_nn::net::fp16::Precision;
 
 #[test]
 fn a_classifier_manifest_is_served_with_one_probability_per_class() {
@@ -129,13 +131,11 @@ fn a_classifiers_pack_refuses_another_tasks_answer_and_another_class_count() {
 }
 
 #[test]
-fn only_box_detectors_pose_and_oriented_box_models_have_a_tensorrt_form() {
-    for task in [Task::Detect, Task::Pose, Task::Obb] {
+fn every_task_but_segmentation_has_a_tensorrt_form() {
+    for task in [Task::Detect, Task::Pose, Task::Obb, Task::Classify] {
         assert!(has_tensorrt_form(task), "{task:?}");
     }
-    for task in [Task::Segment, Task::Classify] {
-        assert!(!has_tensorrt_form(task), "{task:?}");
-    }
+    assert!(!has_tensorrt_form(Task::Segment));
 }
 
 #[test]
@@ -155,7 +155,7 @@ fn a_classifier_has_one_shape_when_the_video_rectangles_are_asked_for() {
 }
 
 #[test]
-fn no_engine_is_asked_for_a_classifier_even_when_the_settings_name_tensorrt() {
+fn a_classifier_needs_engines_at_its_one_shape() {
     let root = tempfile::tempdir().expect("a repository");
     let version = root.path().join("cls").join("1");
     std::fs::create_dir_all(&version).expect("a version");
@@ -180,5 +180,12 @@ output [ { name: "output0" data_type: TYPE_FP32 dims: [ 5 ] } ]
         ..NativeSettings::default()
     };
     let wanted = needed_for(root.path(), "cls", &settings).expect("listed");
-    assert!(wanted.is_empty(), "{wanted:?}");
+    assert_eq!(
+        wanted.iter().map(|n| n.precision).collect::<Vec<_>>(),
+        [Precision::Fp16, Precision::Fp32]
+    );
+    for engine in &wanted {
+        assert_eq!(engine.profiles, [ShapeRange::fixed((64, 64))]);
+        assert!(engine.required, "the settings name tensorrt");
+    }
 }

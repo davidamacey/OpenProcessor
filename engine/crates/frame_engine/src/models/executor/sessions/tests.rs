@@ -31,6 +31,7 @@ use crate::models::trt::trunk::TrunkTails;
 use crate::models::wired::test_support::rows_of_run;
 
 mod accuracy;
+mod classify;
 mod no_tensorrt_form;
 mod oriented;
 mod pose;
@@ -207,8 +208,14 @@ fn write_tail_engine(at: &Folder, card: &str, tails: &DetectorTails, roles: &[&s
     };
     let output = |role: &str| {
         let (_, c) = size(role);
+        // a classifier's one row is the one level; a head's maps have the tail's strides
+        let levels = if role == "logits" {
+            vec![1]
+        } else {
+            tails.strides.clone()
+        };
         json!({"name": format!("{role}_rows"), "dtype": "float32", "layout": "nrc",
-               "role": role, "shape": [-1, -1, c], "levels": tails.strides,
+               "role": role, "shape": [-1, -1, c], "levels": levels,
                "sources": ["/model.23/x"]})
     };
     let sha = "0".repeat(64);
@@ -281,19 +288,22 @@ fn task_version(name: &str) -> (tempfile::TempDir, Folder) {
     (root, at)
 }
 
+/// A version folder of the fixture model `name` with a current engine that fills `roles`.
+fn task_engine(name: &str, roles: &[&str]) -> (tempfile::TempDir, Folder) {
+    let tails = DetectorTails::of(&task_spec(name), &[HW]).expect("tails");
+    let (root, at) = task_version(name);
+    write_tail_engine(&at, "NVIDIA RTX A6000", &tails, roles);
+    (root, at)
+}
+
 /// A current engine that fills `roles` runs the fixture model `name` on TensorRT with the lease of
-/// its record; one that lacks `missing` is refused by that name.
-fn runs_on_tensorrt_and_is_refused_without(name: &str, roles: &[&str], missing: &str) {
+/// its record.
+fn a_current_engine_runs_on_tensorrt(name: &str, roles: &[&str]) {
     let spec = task_spec(name);
     let tails = DetectorTails::of(&spec, &[HW]).expect("tails");
-    let engine = |roles: &[&str]| {
-        let (root, at) = task_version(name);
-        write_tail_engine(&at, "NVIDIA RTX A6000", &tails, roles);
-        (root, at)
-    };
     let f = fixture_card();
     let (s, trt) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
-    let (_current, at) = engine(roles);
+    let (_current, at) = task_engine(name, roles);
     let placement = s
         .place_yolo("det", &at, &spec, &[HW], &f.governor)
         .expect("placed");
@@ -319,14 +329,46 @@ fn runs_on_tensorrt_and_is_refused_without(name: &str, roles: &[&str], missing: 
         std::slice::from_ref(&p.engine.dir),
         "{name}"
     );
+}
 
+/// An engine of the fixture model `name` that fills `roles` but for `missing` is refused by that
+/// name.
+fn an_engine_without_a_map_is_refused(name: &str, roles: &[&str], missing: &str) {
     let short: Vec<&str> = roles.iter().copied().filter(|r| *r != missing).collect();
-    let (_short, at) = engine(&short);
+    let (_short, at) = task_engine(name, &short);
+    let f = fixture_card();
+    let (s, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
     let why = s
-        .place_yolo("det", &at, &spec, &[HW], &f.governor)
+        .place_yolo("det", &at, &task_spec(name), &[HW], &f.governor)
         .expect_err("a map is missing")
         .to_string();
     assert!(why.contains(&format!("\"{missing}\"")), "{name}: {why}");
+}
+
+/// With no engine the fixture model `name` is refused under `tensorrt`, and under `auto` it is
+/// placed on `rust` for the reason `engine_missing`.
+fn with_no_engine_it_is_missing(name: &str) {
+    let spec = task_spec(name);
+    let (_root, at) = task_version(name);
+    let f = fixture_card();
+    let (s, _) = sessions(&f, Ok(host()), every(ExecutorChoice::TensorRt));
+    let why = s
+        .place_yolo("det", &at, &spec, &[HW], &f.governor)
+        .expect_err("no engine")
+        .to_string();
+    assert!(why.contains("found none"), "{name}: {why}");
+
+    let (s, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    let placement = s
+        .place_yolo("det", &at, &spec, &[HW], &f.governor)
+        .expect("placed on rust");
+    assert_eq!(placement.resolution.executor, Executor::Rust, "{name}");
+    assert_eq!(
+        placement.resolution.reason.name(),
+        "engine_missing",
+        "{name}"
+    );
+    assert!(placement.trt.is_none() && placement.lease().is_none());
 }
 
 struct Fixture {

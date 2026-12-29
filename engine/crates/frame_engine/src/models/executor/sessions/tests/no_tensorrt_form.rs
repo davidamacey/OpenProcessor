@@ -1,6 +1,6 @@
-//! Models that have no TensorRT form (a text tower, a YOLO classifier or segmentation network, the face
-//! landmarker pair) run on the `rust` executor under every executor setting (plan 09 section 4.4, plan 13
-//! section 4.6). A pose model and an oriented-box model have one and are placed as a detector is.
+//! Models that have no TensorRT form (a text tower, a YOLO segmentation network, the face landmarker pair)
+//! run on the `rust` executor under every executor setting (plan 09 section 4.4, plan 13 section 4.6). A
+//! pose model, an oriented-box model and a classifier have one and are placed as a detector is.
 
 use super::*;
 
@@ -67,32 +67,31 @@ fn a_pose_network_with_no_engine_is_refused_under_tensorrt_and_under_auto_says_i
 }
 
 #[test]
-fn a_classifier_and_a_segmentation_network_run_on_rust_under_every_setting() {
-    // their heads are not read by the detector tail and the export builds no engine of them: a setting of
-    // `tensorrt` must neither refuse the load for a missing engine nor look for one
-    for name in ["tiny_cls26", "tiny_seg26"] {
-        let dir = task_fixture(name);
-        let manifest = yolors::manifest::Manifest::read(&dir).expect("the manifest");
-        let spec = task_spec(name);
-        let hw = manifest.input_hw().expect("a size");
-        let at = Folder {
-            dir,
-            max_batch: MAX_BATCH,
-        };
-        for (choices, reason) in [
-            (every(ExecutorChoice::TensorRt), "task_head"),
-            (every(ExecutorChoice::Auto), "task_head"),
-            (every(ExecutorChoice::Rust), "chosen"),
-        ] {
-            let f = fixture_card();
-            let (s, _) = sessions(&f, Ok(host()), choices);
-            let placement = s
-                .place_yolo(name, &at, &spec, &[hw], &f.governor)
-                .expect("placed on rust");
-            assert_eq!(placement.resolution.executor, Executor::Rust, "{name}");
-            assert_eq!(placement.resolution.reason.name(), reason, "{name}");
-            assert!(placement.trt.is_none() && placement.lease().is_none());
-        }
+fn a_segmentation_network_runs_on_rust_under_every_setting() {
+    // its head is not read by the YOLO tail and the export builds no engine of it: a setting of `tensorrt`
+    // must neither refuse the load for a missing engine nor look for one
+    let name = "tiny_seg26";
+    let dir = task_fixture(name);
+    let manifest = yolors::manifest::Manifest::read(&dir).expect("the manifest");
+    let spec = task_spec(name);
+    let hw = manifest.input_hw().expect("a size");
+    let at = Folder {
+        dir,
+        max_batch: MAX_BATCH,
+    };
+    for (choices, reason) in [
+        (every(ExecutorChoice::TensorRt), "task_head"),
+        (every(ExecutorChoice::Auto), "task_head"),
+        (every(ExecutorChoice::Rust), "chosen"),
+    ] {
+        let f = fixture_card();
+        let (s, _) = sessions(&f, Ok(host()), choices);
+        let placement = s
+            .place_yolo(name, &at, &spec, &[hw], &f.governor)
+            .expect("placed on rust");
+        assert_eq!(placement.resolution.executor, Executor::Rust);
+        assert_eq!(placement.resolution.reason.name(), reason);
+        assert!(placement.trt.is_none() && placement.lease().is_none());
     }
 }
 

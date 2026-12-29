@@ -89,8 +89,8 @@ The two text towers (`pe_text_encoder` and `mobileclip2_s2_text_encoder`, which 
 no TensorRT engine and the install builds none: they stay FP32 and run on the `rust` executor under every
 setting, `tensorrt` included. The log says so once at each load, and the gauge reason is `text_tower`.
 The two face landmarker models (`facemesh_v2` and `blendshape_v2`, reason `landmark_model`) have none either and
-run on `rust` the same way. So does every YOLO model that is neither a box detector, a pose model nor an
-oriented-box model, such as a classification model (reason `task_head`).
+run on `rust` the same way. So does a YOLO segmentation model (reason `task_head`): box detectors, pose,
+oriented-box and classification models have engines.
 
 The OCR networks (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`) run on TensorRT under `auto`, each
 from one FP32 engine with one range of input sizes (detector sides 32 to 1920 in steps of 32, recognizer widths

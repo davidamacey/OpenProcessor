@@ -86,11 +86,11 @@ pub const KEYPOINT_VALUES: usize = 3;
 
 /// Whether the TensorRT executor can serve a network of `task`: its tail reads the box and class
 /// maps of a box head and, for a pose head, the key-point maps or, for an oriented-box head, the
-/// angle maps, and the export cuts an engine of those three tasks only. A classifier and a
-/// segmentation network run on the `rust` executor only.
+/// angle maps, or a classifier's logits, and the export cuts an engine of those four tasks only. A
+/// segmentation network runs on the `rust` executor only.
 #[must_use]
 pub fn has_tensorrt_form(task: Task) -> bool {
-    matches!(task, Task::Detect | Task::Pose | Task::Obb)
+    matches!(task, Task::Detect | Task::Pose | Task::Obb | Task::Classify)
 }
 
 impl RowKind {

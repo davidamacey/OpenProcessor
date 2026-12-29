@@ -1,11 +1,13 @@
-//! The box detectors, pose and oriented-box models on the TensorRT executor (plan 09 sections 3.2
-//! to 3.4): the engine runs the trunk up to the head's maps (box, class and, for a pose head, key
-//! points or, for an oriented-box head, angles), the tail lowered from the same program (`yolors::arch::lower_tail`) runs the decode, top-k and
+//! The box detectors, pose, oriented-box and classification models on the TensorRT executor (plan
+//! 09 sections 3.2 to 3.4): the engine runs the trunk up to the head's maps (box, class and, for a
+//! pose head, key points or, for an oriented-box head, angles; a classifier's logits), the tail
+//! lowered from the same program (`yolors::arch::lower_tail`) runs the decode, top-k and
 //! suppression on our kernels, so the rows are the `rust` executor's given the same maps.
 //!
 //! - [`DetectorTails`]: the tail of each served shape, and the map each role of `engine.json`
-//!   (`box`, `cls`, `kpt`, `angle`) fills, found in the tail's own steps; the level strides of each output
-//!   are the tail's or the engine is refused.
+//!   (`box`, `cls`, `kpt`, `angle`, `logits`) fills, found in the tail's own steps; the level strides
+//!   of each output are the tail's (a classifier's `logits` has the one level of its one row) or the
+//!   engine is refused.
 //! - [`detector_lease`]: the bytes of the session (arena, input, guard flags) from `engine.json`
 //!   alone, leased before the engine is deserialized.
 //! - [`TrtDetect`]: the [`DetectRun`] of a loaded engine. An FP16 engine's guard flags an image
@@ -29,7 +31,7 @@ use crate::models::rows::BestRows;
 use crate::models::yolo::{DetectRun, has_tensorrt_form};
 use gpu_nn::shape::SuppressParams;
 
-/// The tails of a detector, pose or oriented-box model at each shape it serves, and the maps its engine's roles
+/// The tails of a detector, pose, oriented-box or classification model at each shape it serves, and the maps its engine's roles
 /// fill.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DetectorTails {
@@ -46,14 +48,15 @@ pub struct DetectorTails {
 }
 
 /// The role of each map `tail` is fed, named by the step that reads it, in the order `box`, `cls`,
-/// `kpt`, `angle`, and the strides of the levels. Every fed map has a role, and the roles are
-/// exactly the ones a head of `task` has: a pose head adds `kpt` to a detector's two, an
-/// oriented-box head adds `angle`.
+/// `kpt`, `angle`, `logits`, and the strides of the levels (none for a classifier). Every fed map
+/// has a role, and the roles are exactly the ones a head of `task` has: a pose head adds `kpt` to a
+/// detector's two, an oriented-box head adds `angle`, a classifier's is `logits` alone.
 fn roles_of(tail: &Program, task: Task) -> Result<(RoleMaps, Vec<i64>), String> {
     let mut boxes = None;
     let mut classes = None;
     let mut keypoints = None;
     let mut angles = None;
+    let mut logits = None;
     let mut strides = Vec::new();
     for step in &tail.steps {
         match step {
@@ -87,8 +90,11 @@ fn roles_of(tail: &Program, task: Task) -> Result<(RoleMaps, Vec<i64>), String> 
                     strides = o.levels.strides.iter().map(|s| *s as i64).collect();
                 }
             }
-            Step::ObbNms(n) => {
-                classes.get_or_insert(n.cls);
+            Step::ObbNms(o) => {
+                classes.get_or_insert(o.cls);
+            }
+            Step::Softmax(s) => {
+                logits.get_or_insert(s.src.buf);
             }
             _ => {}
         }
@@ -103,6 +109,7 @@ fn roles_of(tail: &Program, task: Task) -> Result<(RoleMaps, Vec<i64>), String> 
         ("cls", classes),
         ("kpt", keypoints),
         ("angle", angles),
+        ("logits", logits),
     ]
     .into_iter()
     .filter_map(|(role, map)| map.filter(|m| fed.contains(m)).map(|m| (role, m)))
@@ -115,6 +122,7 @@ fn roles_of(tail: &Program, task: Task) -> Result<(RoleMaps, Vec<i64>), String> 
     let wanted: &[&str] = match task {
         Task::Pose => &["box", "cls", "kpt"],
         Task::Obb => &["box", "cls", "angle"],
+        Task::Classify => &["logits"],
         _ => &["box", "cls"],
     };
     if !roles
@@ -129,15 +137,15 @@ fn roles_of(tail: &Program, task: Task) -> Result<(RoleMaps, Vec<i64>), String> 
     Ok((roles, strides))
 }
 
-/// `tail` without its weight list: a detection tail reads none (the anchor head of the original
-/// `YOLOv5` reads its anchors and has no TensorRT engine; it is refused here).
+/// `tail` without its weight list: a tail reads none (the anchor head of the original `YOLOv5`
+/// reads its anchors and has no TensorRT engine; it is refused here).
 fn weightless(mut tail: Program) -> Result<Program, String> {
-    let reads_weights = tail
+    if tail
         .steps
         .iter()
-        .any(|s| matches!(s, Step::AnchorDecode(_) | Step::Linear(_)));
-    if reads_weights {
-        return Err("the tail reads weights (an anchor or classifier head)".to_owned());
+        .any(|s| matches!(s, Step::AnchorDecode(_)))
+    {
+        return Err("the tail reads weights (an anchor head)".to_owned());
     }
     tail.weights.clear();
     tail.validate().map_err(|e| e.to_string())?;
@@ -145,7 +153,7 @@ fn weightless(mut tail: Program) -> Result<Program, String> {
 }
 
 impl DetectorTails {
-    /// The tails of the detector, pose or oriented-box model `spec` at each of `hw`.
+    /// The tails of the detector, pose, oriented-box or classification model `spec` at each of `hw`.
     ///
     /// # Errors
     ///
@@ -181,19 +189,27 @@ impl DetectorTails {
         Ok(out)
     }
 
-    /// Refuses a record whose outputs are not this detector's levels.
+    /// Refuses a record whose outputs are not this model's levels: the strides of the tail's maps,
+    /// and for a classifier's `logits`, one row of one cell, the one level `1`.
     ///
     /// # Errors
     ///
     /// The text of the refusal, naming both.
     pub fn check_levels(&self, record: &EngineRecord) -> Result<(), String> {
-        match record.outputs.iter().find(|o| o.levels != self.strides) {
-            Some(o) => Err(format!(
-                "output {} holds the levels of strides {:?}, the model's are {:?}",
-                o.name, o.levels, self.strides
-            )),
-            None => Ok(()),
+        for output in &record.outputs {
+            let want: &[i64] = if output.role == "logits" {
+                &[1]
+            } else {
+                &self.strides
+            };
+            if output.levels != want {
+                return Err(format!(
+                    "output {} holds the levels of strides {:?}, the model's are {want:?}",
+                    output.name, output.levels
+                ));
+            }
         }
+        Ok(())
     }
 }
 

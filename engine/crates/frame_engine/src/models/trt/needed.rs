@@ -126,9 +126,9 @@ type Served = (Vec<ShapeRange>, PrecisionChoice, Option<Rows>);
 /// `architecture`, `config` its serving config) is served by, and the precision setting that
 /// chooses its engines: one fixed profile per input shape (photos and video share the detectors'
 /// shape set, which a YOLO network has only for the tasks of [`planned_shapes`]; an oriented-box
-/// model and the face recogniser serve their one), one range for each OCR network. The encoders and the OCR networks take the precision of their own
+/// model, a classifier and the face recogniser serve their one), one range for each OCR network. The encoders and the OCR networks take the precision of their own
 /// settings, as the detectors and the face networks do. `None` for a model the executor builds no
-/// engine of (a text tower, a YOLO classifier or segmentation network, a landmark model).
+/// engine of (a text tower, a YOLO segmentation network, a landmark model).
 fn served_shapes(
     family: Family,
     (architecture, manifest): (&str, &str),

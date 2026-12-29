@@ -3,10 +3,10 @@
 //! A `TensorRT` engine runs the trunk (the convolutions and attention) and writes the head's maps;
 //! these steps run on `gpu_nn`'s own kernels, the same ones the `rust` executor runs, so decode,
 //! top-k and suppression are bit-identical in both executors given the same maps. The cut is the
-//! first step of a head: a decode, a suppression, a distribution-focal decode, a pool or softmax of
-//! a classification head, or one of the extras (keypoints, mask rows) that read them. Every step
-//! from there on must itself be a head step or the classifier's linear layer; a convolution after
-//! the cut is refused, so no network compute is ever run twice or skipped.
+//! first step of a head: a decode, a suppression, a distribution-focal decode, the softmax of a
+//! classification head (its pool and linear layer are the trunk's), or one of the extras
+//! (keypoints, mask rows) that read them. Every step from there on must itself be a head step; a
+//! convolution after the cut is refused, so no network compute is ever run twice or skipped.
 //!
 //! The tail keeps the buffer and weight ids of the program it was cut from (nothing is
 //! renumbered): the buffers both halves touch are the maps the trunk fills
@@ -82,8 +82,6 @@ impl Tail {
 enum Role {
     /// Starts the tail and may follow it.
     Head,
-    /// Only after the tail began: the classifier's linear layer.
-    AfterHead,
     /// Network compute: the trunk's.
     Network,
 }
@@ -94,7 +92,7 @@ enum Role {
 /// tails differ (plan 09 section 3.2): their final `L2Norm` is a tail step, and the families that
 /// cut them (`vit_rs`, `faces_rs`) must class it so in their own cut, not reuse this table.
 fn role(step: &Step) -> (Role, &'static str) {
-    use Role::{AfterHead, Head, Network};
+    use Role::{Head, Network};
     match step {
         Step::Dfl(_) => (Head, "dfl"),
         Step::BoxDecode(_) => (Head, "box decode"),
@@ -103,12 +101,10 @@ fn role(step: &Step) -> (Role, &'static str) {
         Step::Nms(_) => (Head, "nms"),
         Step::ObbDecode(_) => (Head, "oriented decode"),
         Step::ObbNms(_) => (Head, "oriented nms"),
-        Step::GlobalPool(_) => (Head, "global pool"),
         Step::Softmax(_) => (Head, "softmax"),
         Step::RowsExtra(_) => (Head, "rows extra"),
         Step::Keypoints(_) => (Head, "keypoints"),
         Step::Masks(_) => (Head, "masks"),
-        Step::Linear(_) => (AfterHead, "linear"),
         Step::First(_) => (Network, "first conv"),
         Step::Conv(_) => (Network, "conv"),
         Step::MaxPool5(_) => (Network, "max pool"),
@@ -130,6 +126,8 @@ fn role(step: &Step) -> (Role, &'static str) {
         Step::PoolEot(_) => (Network, "pool eot"),
         Step::Prelu(_) => (Network, "prelu"),
         Step::MapLinear(_) => (Network, "map linear"),
+        Step::GlobalPool(_) => (Network, "global pool"),
+        Step::Linear(_) => (Network, "linear"),
         Step::LoadValues(_) => (Network, "load values"),
     }
 }
@@ -137,7 +135,6 @@ fn role(step: &Step) -> (Role, &'static str) {
 /// The weights a tail step reads: the closed set of steps [`role`] lets into a tail.
 fn weights_of(step: &Step) -> Vec<WeightId> {
     match step {
-        Step::Linear(l) => vec![l.weight, l.bias],
         Step::AnchorDecode(a) => vec![a.anchors],
         _ => Vec::new(),
     }

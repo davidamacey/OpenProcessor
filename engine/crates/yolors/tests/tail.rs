@@ -72,6 +72,8 @@ fn is_network(step: &Step) -> bool {
             | Step::Upsample2(_)
             | Step::Attn(_)
             | Step::ConvT2(_)
+            | Step::GlobalPool(_)
+            | Step::Linear(_)
     )
 }
 
@@ -269,6 +271,72 @@ fn an_oriented_tail_makes_its_answers_from_the_angle_map() {
             *value += 1.0;
         }
         assert_ne!(run_tail(&c, &tail, &maps), want, "{name}");
+    }
+}
+
+const CLASSIFIERS: [&str; 2] = ["tiny_cls26", "tiny_cls11"];
+
+/// A classifier's pool and linear layer are the trunk's (an engine runs them), so its tail is the
+/// softmax alone, fed the logits. The padding columns of its probabilities are exactly zero.
+#[test]
+fn a_classifier_tail_is_one_softmax_over_its_logits() {
+    for name in CLASSIFIERS {
+        let c = case(name);
+        let tail = lower_tail(&c.program).expect(name);
+        assert!(
+            matches!(tail.program.steps[..], [Step::Softmax(_)]),
+            "{name}: {:?}",
+            tail.program.steps
+        );
+        assert!(tail.program.weights.iter().all(|w| w.len == 0), "{name}");
+        assert_eq!(tail.maps.len(), 1, "{name}");
+        let classes = task_model(name).1.class_names.len();
+        let got = run_tail(&c, &tail, &trunk_maps(&c, &tail));
+        for image in got.chunks(got.len() / BATCH) {
+            assert!(image.len() > classes, "{name}: the logits are padded");
+            assert!(
+                image[classes..].iter().all(|v| v.to_bits() == 0),
+                "{name}: {image:?}"
+            );
+        }
+    }
+}
+
+/// An engine's graph cannot carry the minus infinity of the program's padding bias: it pads the
+/// logits with the lowest finite FP16 value, and the softmax makes the same probabilities of them.
+#[test]
+fn a_classifier_tail_gives_the_finite_padding_of_an_engine_no_probability() {
+    for name in CLASSIFIERS {
+        let c = case(name);
+        let tail = lower_tail(&c.program).expect(name);
+        let classes = task_model(name).1.class_names.len();
+        let width = tail.program.buffers[tail.maps[0].0 as usize].c;
+        // logits of at most zero, so a padding value that is merely small would still show
+        let logits = |padding: f32| -> Vec<f32> {
+            (0..BATCH)
+                .flat_map(|image| {
+                    (0..width).map(move |i| {
+                        if i < classes {
+                            ((i + image) % 3) as f32 * 0.25 - 0.5
+                        } else {
+                            padding
+                        }
+                    })
+                })
+                .collect()
+        };
+        let infinite = run_tail(&c, &tail, &[logits(f32::NEG_INFINITY)]);
+        let finite = run_tail(&c, &tail, &[logits(-65504.0)]);
+        assert_eq!(finite.len(), infinite.len(), "{name}");
+        for (i, (f, n)) in finite.iter().zip(&infinite).enumerate() {
+            assert_eq!(f.to_bits(), n.to_bits(), "{name}: value {i}");
+        }
+        for image in finite.chunks(width) {
+            assert!(
+                image[classes..].iter().all(|v| v.to_bits() == 0),
+                "{name}: {image:?}"
+            );
+        }
     }
 }
 

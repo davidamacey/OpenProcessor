@@ -24,6 +24,7 @@ use crate::models::trt::engine_json::{
 use crate::models::trt::trunk::{TrtTrunk, load_error};
 use crate::models::wired::test_support::{governor, governor_over};
 
+mod classify;
 mod oriented;
 mod pose;
 
@@ -85,7 +86,12 @@ fn record_for<const N: usize>(tails: &DetectorTails, order: [&str; N]) -> Engine
             dtype: "float32".to_owned(),
             shape: vec![-1, -1, c],
             role: role.to_owned(),
-            levels: tails.strides.clone(),
+            // a classifier's one row is the one level; a head's maps have the tail's strides
+            levels: if role == "logits" {
+                vec![1]
+            } else {
+                tails.strides.clone()
+            },
         }
     };
     let profiles = tails

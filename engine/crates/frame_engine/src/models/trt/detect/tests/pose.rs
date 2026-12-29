@@ -82,9 +82,7 @@ fn an_engine_that_lacks_a_role_is_refused_by_the_roles_name_before_the_layout() 
 }
 
 #[test]
-fn a_classifier_and_a_segmentation_network_have_no_tails() {
-    for name in ["tiny_cls26", "tiny_seg26"] {
-        let why = DetectorTails::of(&task_model(name), &[HW]).expect_err(name);
-        assert!(why.ends_with("has no TensorRT form"), "{name}: {why}");
-    }
+fn a_segmentation_network_has_no_tails() {
+    let why = DetectorTails::of(&task_model("tiny_seg26"), &[HW]).expect_err("no form");
+    assert!(why.ends_with("has no TensorRT form"), "{why}");
 }
