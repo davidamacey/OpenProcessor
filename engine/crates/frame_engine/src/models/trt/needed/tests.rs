@@ -732,8 +732,8 @@ fn a_model_made_on_this_install_is_listed_like_a_shipped_detector() {
 
 #[test]
 fn an_oriented_box_network_needs_engines_at_its_one_shape() {
-    // no plan branch reads an oriented model, so it is planned at its own shape alone: an engine
-    // built for a detector's shape set would hold two profiles nothing runs
+    // no video branch reads an oriented model and the photo plan's `obb` branch letterboxes to its
+    // one shape: an engine built for a detector's shape set would hold two profiles nothing runs
     let repo = repository_with_a_users_model("parts_obb");
     fs::copy(
         root().join("engine/crates/yolors/tests/fixtures/tiny_obb26/model.json"),
