@@ -3651,6 +3651,7 @@ version = "0.8.0"
 dependencies = [
  "clap",
  "http",
+ "mask_outline",
  "op_vision_fake",
  "op_vision_proto",
  "prost",

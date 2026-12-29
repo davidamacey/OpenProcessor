@@ -66,6 +66,10 @@ NOT_SERVED = {
 CLIP = ROOT / 'engine' / 'crates' / 'gpu_video' / 'tests' / 'fixtures' / 'vfr_bframes.mp4'
 #: The kit's checks a client without a mount gives it no file for.
 MOUNT_CHECKS = dict.fromkeys(('K1', 'K2'), 'the client has no mount')
+#: The kit's checks of a method that the engine does not serve yet.
+UNSERVED_CHECKS = dict.fromkeys(
+    ('MK1', 'MK2', 'MK3', 'MK4', 'MK5', 'MK6'), NOT_SERVED['TASK_SEGMENT_PROMPT']
+)
 
 
 #: A call of each method of ``NOT_SERVED``.
@@ -223,7 +227,7 @@ async def test_the_engine_passes_the_conformance_kit(
     assert report.is_file(), f'the kit did not run: {done.stderr}\n{engine.output()}'
     outcomes = {r['id']: r['outcome']['status'] for r in json.loads(report.read_text())['results']}
     assert 'failed' not in outcomes.values(), done.stdout
-    expected = {} if app.mounts else MOUNT_CHECKS
+    expected = UNSERVED_CHECKS | ({} if app.mounts else MOUNT_CHECKS)
     skipped = {check for check, status in outcomes.items() if status == 'not_served'}
     assert skipped == set(expected), done.stdout
     assert not list(Path(world.env['OP_FRAME_ENGINE_CLIP_DIR']).iterdir()), 'a clip was kept'

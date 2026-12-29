@@ -5,9 +5,10 @@ use std::collections::BTreeSet;
 use std::sync::atomic::AtomicU64;
 
 use op_vision_proto::v1beta1::{
-    AnalyzeRequest, ClassifyRequest, DetectRequest, EmbedBoxesRequest, EmbedImageRequest,
-    EmbedTextRequest, FacesRequest, OrientedRequest, PlatesRequest, PoseRequest, Sampling,
-    ScoreRequest, SegmentPromptRequest, SegmentRequest, TextRequest, VideoChunk, VideoStart,
+    AnalyzeRequest, Box as Rect, ClassifyRequest, DetectRequest, EmbedBoxesRequest,
+    EmbedImageRequest, EmbedTextRequest, FacesRequest, OrientedRequest, PlatesRequest, Point,
+    PoseRequest, Prompt, Sampling, ScoreRequest, SegmentPromptRequest, SegmentRequest, TextRequest,
+    VideoChunk, VideoStart,
 };
 use prost::Message;
 use prost::bytes::Bytes;
@@ -322,6 +323,74 @@ fn the_live_ceilings_are_read_from_the_limits() {
     assert_eq!(walk.ceiling(Ceiling::TextImages), 3);
     assert_eq!(walk.ceiling(Ceiling::Texts), 4);
     assert_eq!(walk.ceiling(Ceiling::ScoreImages), 5);
+    assert_eq!(walk.ceiling(Ceiling::PromptPoints), 14);
+}
+
+#[test]
+fn a_shape_the_model_cannot_be_given_is_refused_and_names_its_field() {
+    let state = state();
+    let at = |x, y| Point { x, y };
+    let prompted = |prompt: Prompt| {
+        let request = SegmentPromptRequest {
+            prompts: vec![prompt],
+            ..SegmentPromptRequest::default()
+        };
+        check(&request, &state)
+    };
+    let fine = Prompt {
+        include: vec![at(1.0, 0.0); 7],
+        exclude: vec![at(0.5, 0.5); 7],
+        max_candidates: Some(1),
+        ..Prompt::default()
+    };
+    prompted(fine.clone()).unwrap();
+    let cases = [
+        (
+            Prompt {
+                include: vec![at(0.5, 0.5); 8],
+                ..fine.clone()
+            },
+            "prompts.exclude",
+        ),
+        (
+            Prompt {
+                include: vec![at(f32::NAN, 0.5)],
+                ..Prompt::default()
+            },
+            "prompts.include.x",
+        ),
+        (
+            Prompt {
+                exclude: vec![at(0.5, 1.2)],
+                ..Prompt::default()
+            },
+            "prompts.exclude.y",
+        ),
+        (
+            Prompt {
+                r#box: Some(Rect {
+                    x1: 0.5,
+                    y1: 0.1,
+                    x2: 0.5,
+                    y2: 0.9,
+                }),
+                ..Prompt::default()
+            },
+            "prompts.box",
+        ),
+        (
+            Prompt {
+                max_candidates: Some(2),
+                ..fine
+            },
+            "prompts.max_candidates",
+        ),
+    ];
+    for (prompt, field) in cases {
+        let status = prompted(prompt).expect_err(field);
+        let bad = status.get_details_bad_request().unwrap();
+        assert_eq!(bad.field_violations[0].field, field);
+    }
 }
 
 #[test]

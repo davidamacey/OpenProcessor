@@ -78,6 +78,7 @@
 //     MODEL_NOT_INSTALLED: the task's model is not installed.
 //     SOURCE_CHANGED: the file is not the one the key claims.
 //     SOURCE_UNREADABLE: the file cannot be read where it lies.
+//     PROMPT_NOT_SUPPORTED: a box in a prompt, for a model that takes none.
 //     DEPENDENCY_FAILED: only inside an answer: the task this one feeds from failed.
 //   RESOURCE_EXHAUSTED with RetryInfo
 //     QUEUE_FULL: the engine's queue is full.
@@ -118,6 +119,9 @@ service VisionService {
   rpc Faces(FacesRequest) returns (FacesResponse);
   rpc EmbedImage(EmbedImageRequest) returns (EmbedImageResponse);
   rpc EmbedBoxes(EmbedBoxesRequest) returns (EmbedBoxesResponse);
+  // Masks of what the prompts name or point at; each prompt is answered on its own. To correct a mask,
+  // send all its points again. No input and no answer is kept, but a model may hold what it made of the
+  // last picture it saw: sending the same picture again is cheap when only the prompts change.
   rpc SegmentPrompt(SegmentPromptRequest) returns (SegmentPromptResponse);
 
   // A batch in, one result per item, in request order.
@@ -773,22 +777,72 @@ message ScoreResponse {
 // Prompt segmentation
 // ---------------------------------------------------------------------------------------------
 
+// What to find: words, or one object that is pointed at. Exactly one of the two: `text` is set, or at
+// least one of `include` and `box`. REQUEST_MALFORMED: both, neither, or `exclude` alone.
+//
+// A point or a box corner outside 0.0 to 1.0, or not finite, is REQUEST_MALFORMED, and so is a box
+// with no area. Points that contradict each other (an exclude on an include, an include outside the
+// box) are legal: the model decides. The shapes of one call are independent objects, and their masks
+// may overlap.
+//
+// Which mask comes back for points: with one include point and nothing else, the best of the model's
+// three answers for an unclear click; with two points or more, or a box, its single answer, or the
+// best of the three when the single one is unstable.
 message Prompt {
   string text = 1; // max 512 bytes
+  // With words: the most candidates. With points or a box: unset or 1, there is at most one.
   optional int32 max_candidates = 2; // 1 to 128
+  // Unset: 0.5 with words, 0.0 with points or a box.
   optional float score_min = 3; // 0.0 to 1.0
+  // Points on the object. One point alone can mean a part or the whole; a second one, or a box,
+  // settles it. `include` and `exclude` together hold at most limits.max_prompt_points (ceiling 14):
+  // one more is refused, never dropped.
+  repeated Point include = 4; // max 14
+  // Points that are not on the object.
+  repeated Point exclude = 5; // max 14
+  // A box around the object. It means this one object, never "all that look like it". A model that
+  // takes no box refuses the whole call: PROMPT_NOT_SUPPORTED, naming `prompts[i].box`. See
+  // Limits.max_prompt_boxes.
+  Box box = 6;
+}
+
+// A mask as run lengths, the uncompressed form of COCO ({"size": [height_px, width_px], "counts": runs}):
+// the pixels are read down each column, columns from left to right, and the runs alternate, the first
+// one background (0 when the first pixel is in the mask); no other run is 0. The runs add up to
+// height_px * width_px. pycocotools reads it with `mask.frPyObjects(...)`.
+//
+// How exact an edge is: a model draws on a coarse grid over the whole picture, and the mask is that grid
+// scaled up smoothly. The grid of sam3 has 288 x 288 cells, so one cell is width_px / 288 by
+// height_px / 288 pixels: 6.7 x 3.8 at 1920x1080, 13.3 x 7.5 at 3840x2160, 13.9 x 10.4 at 4000x3000.
+// Expect an edge to be off by up to about one cell, and a detail smaller than a cell to be missing. For
+// a small object send a crop around it. Holes are not filled: a client that wants none fills them.
+message MaskRuns {
+  // The size of the displayed picture, equal to its ImageInfo.
+  int32 height_px = 1;
+  int32 width_px = 2;
+  repeated uint32 runs = 3; // max 262144
 }
 
 message PromptCandidate {
+  // Words: the detector's own box, which can differ from the mask's edge by a few pixels. Points or a
+  // box: the smallest box around the mask.
   Box box = 1;
+  // Words: how sure the detector is, never below 0.5 with sam3, which gives none lower. Points or a
+  // box: the model's own estimate of how well the mask fits (predicted overlap). The two are not
+  // comparable.
   float score = 2;
   // The outline of the mask. Empty without want_outlines, or when the outline degenerates.
   repeated Point outline = 3; // max 4096
+  // Set with want_masks.
+  MaskRuns mask = 4;
 }
 
 message PromptResult {
+  // None is an answer, not an error: the object is not there, its mask is empty or its score is below
+  // score_min.
   repeated PromptCandidate candidates = 1; // max 128
-  // One prompt can fail while the others succeed.
+  // One prompt can fail while the others succeed. MESSAGE_TOO_LARGE: a mask of it needs more than
+  // 262144 runs, or the masks of the answer together would need more than 2097152.
   ItemStatus status = 2;
 }
 
@@ -797,6 +851,12 @@ message SegmentPromptRequest {
   ImageSource image = 2;
   repeated Prompt prompts = 3; // max 32
   bool want_outlines = 4;
+  // Also answer each candidate's mask. A picture with a side above 16384 pixels is then refused:
+  // IMAGE_TOO_LARGE.
+  bool want_masks = 5;
+  // The model. Empty: the engine's default. A name that is not one of the task's models in Capabilities
+  // is refused: MODEL_UNKNOWN, and the message lists the names that are served.
+  string model = 6;
 }
 
 message SegmentPromptResponse {
@@ -1107,6 +1167,11 @@ message Limits {
   // The most rows Detect or Pose answers for one image, never above 1000. More objects than this in a
   // picture: the best by score are answered.
   int32 max_detections = 15;
+  // The most points of one prompt of SegmentPrompt, include and exclude together, never above 14.
+  int32 max_prompt_points = 16;
+  // The most boxes of one prompt: 1 as soon as one served model takes a box, else 0. The one limit whose
+  // zero has a meaning: with 0 a prompt with a box is refused, PROMPT_NOT_SUPPORTED.
+  int32 max_prompt_boxes = 17;
 }
 
 // What the engine knows of the caller.

@@ -169,7 +169,8 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     # The shared engine service (plan 37): the contract is a leaf; the fake engine implements it; the
     # conformance kit speaks it, and tests itself against the fake (a dev-dependency).
     'op_vision_proto': frozenset(),
-    'op_vision_fake': frozenset({'op_vision_proto'}),
+    # `mask_outline`, a leaf, so that the fake's masks are written by the one writer.
+    'op_vision_fake': frozenset({'op_vision_proto', 'mask_outline'}),
     'op_vision_conformance': frozenset({'op_vision_proto', 'op_vision_fake'}),
     # The engine's side of the contract (plan 38); the engine alone uses it.
     'op_vision_server': frozenset({'op_vision_proto'}),

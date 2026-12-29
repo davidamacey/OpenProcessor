@@ -23,6 +23,10 @@ struct Args {
     /// A caller: its name, the file that holds its secret and its most urgent queue class.
     #[arg(long = "client", value_name = "NAME:SECRET_FILE[:MAX_CLASS]")]
     clients: Vec<String>,
+    /// Take a box in a prompt of `SegmentPrompt`. Without it a box is refused, as by the engine's
+    /// first model, and the capabilities say so.
+    #[arg(long)]
+    prompt_boxes: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -93,7 +97,9 @@ async fn run(args: Args) -> Result<(), StartError> {
             std::future::pending::<()>().await;
         }
     };
-    serve(FakeConfig::new(clients), listener, interrupted).await?;
+    let mut config = FakeConfig::new(clients);
+    config.limits.max_prompt_boxes = i32::from(args.prompt_boxes);
+    serve(config, listener, interrupted).await?;
     Ok(())
 }
 

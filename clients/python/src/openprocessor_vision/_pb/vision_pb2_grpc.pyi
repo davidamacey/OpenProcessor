@@ -81,6 +81,7 @@ same words are the `reason` of an item, a task, a capability and a video that wa
     MODEL_NOT_INSTALLED: the task's model is not installed.
     SOURCE_CHANGED: the file is not the one the key claims.
     SOURCE_UNREADABLE: the file cannot be read where it lies.
+    PROMPT_NOT_SUPPORTED: a box in a prompt, for a model that takes none.
     DEPENDENCY_FAILED: only inside an answer: the task this one feeds from failed.
   RESOURCE_EXHAUSTED with RetryInfo
     QUEUE_FULL: the engine's queue is full.
@@ -144,6 +145,10 @@ class VisionServiceStub:
     EmbedImage: _grpc.UnaryUnaryMultiCallable[_vision_pb2.EmbedImageRequest, _vision_pb2.EmbedImageResponse]
     EmbedBoxes: _grpc.UnaryUnaryMultiCallable[_vision_pb2.EmbedBoxesRequest, _vision_pb2.EmbedBoxesResponse]
     SegmentPrompt: _grpc.UnaryUnaryMultiCallable[_vision_pb2.SegmentPromptRequest, _vision_pb2.SegmentPromptResponse]
+    """Masks of what the prompts name or point at; each prompt is answered on its own. To correct a mask,
+    send all its points again. No input and no answer is kept, but a model may hold what it made of the
+    last picture it saw: sending the same picture again is cheap when only the prompts change.
+    """
     Text: _grpc.UnaryUnaryMultiCallable[_vision_pb2.TextRequest, _vision_pb2.TextResponse]
     """A batch in, one result per item, in request order."""
     EmbedText: _grpc.UnaryUnaryMultiCallable[_vision_pb2.EmbedTextRequest, _vision_pb2.EmbedTextResponse]
@@ -175,6 +180,10 @@ class VisionServiceAsyncStub(VisionServiceStub):
     EmbedImage: _aio.UnaryUnaryMultiCallable[_vision_pb2.EmbedImageRequest, _vision_pb2.EmbedImageResponse]  # type: ignore[assignment]
     EmbedBoxes: _aio.UnaryUnaryMultiCallable[_vision_pb2.EmbedBoxesRequest, _vision_pb2.EmbedBoxesResponse]  # type: ignore[assignment]
     SegmentPrompt: _aio.UnaryUnaryMultiCallable[_vision_pb2.SegmentPromptRequest, _vision_pb2.SegmentPromptResponse]  # type: ignore[assignment]
+    """Masks of what the prompts name or point at; each prompt is answered on its own. To correct a mask,
+    send all its points again. No input and no answer is kept, but a model may hold what it made of the
+    last picture it saw: sending the same picture again is cheap when only the prompts change.
+    """
     Text: _aio.UnaryUnaryMultiCallable[_vision_pb2.TextRequest, _vision_pb2.TextResponse]  # type: ignore[assignment]
     """A batch in, one result per item, in request order."""
     EmbedText: _aio.UnaryUnaryMultiCallable[_vision_pb2.EmbedTextRequest, _vision_pb2.EmbedTextResponse]  # type: ignore[assignment]
@@ -268,7 +277,11 @@ class VisionServiceServicer(metaclass=_abc_1.ABCMeta):
         self,
         request: _vision_pb2.SegmentPromptRequest,
         context: _ServicerContext,
-    ) -> _typing.Union[_vision_pb2.SegmentPromptResponse, _abc.Awaitable[_vision_pb2.SegmentPromptResponse]]: ...
+    ) -> _typing.Union[_vision_pb2.SegmentPromptResponse, _abc.Awaitable[_vision_pb2.SegmentPromptResponse]]:
+        """Masks of what the prompts name or point at; each prompt is answered on its own. To correct a mask,
+        send all its points again. No input and no answer is kept, but a model may hold what it made of the
+        last picture it saw: sending the same picture again is cheap when only the prompts change.
+        """
 
     @_abc_1.abstractmethod
     def Text(

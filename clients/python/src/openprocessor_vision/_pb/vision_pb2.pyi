@@ -81,6 +81,7 @@ same words are the `reason` of an item, a task, a capability and a video that wa
     MODEL_NOT_INSTALLED: the task's model is not installed.
     SOURCE_CHANGED: the file is not the one the key claims.
     SOURCE_UNREADABLE: the file cannot be read where it lies.
+    PROMPT_NOT_SUPPORTED: a box in a prompt, for a model that takes none.
     DEPENDENCY_FAILED: only inside an answer: the task this one feeds from failed.
   RESOURCE_EXHAUSTED with RetryInfo
     QUEUE_FULL: the engine's queue is full.
@@ -2519,6 +2520,18 @@ class Prompt(_message.Message):
     """---------------------------------------------------------------------------------------------
     Prompt segmentation
     ---------------------------------------------------------------------------------------------
+
+    What to find: words, or one object that is pointed at. Exactly one of the two: `text` is set, or at
+    least one of `include` and `box`. REQUEST_MALFORMED: both, neither, or `exclude` alone.
+
+    A point or a box corner outside 0.0 to 1.0, or not finite, is REQUEST_MALFORMED, and so is a box
+    with no area. Points that contradict each other (an exclude on an include, an include outside the
+    box) are legal: the model decides. The shapes of one call are independent objects, and their masks
+    may overlap.
+
+    Which mask comes back for points: with one include point and nothing else, the best of the model's
+    three answers for an unclear click; with two points or more, or a box, its single answer, or the
+    best of the three when the single one is unstable.
     """
 
     DESCRIPTOR: _descriptor.Descriptor
@@ -2526,22 +2539,53 @@ class Prompt(_message.Message):
     TEXT_FIELD_NUMBER: _builtins.int
     MAX_CANDIDATES_FIELD_NUMBER: _builtins.int
     SCORE_MIN_FIELD_NUMBER: _builtins.int
+    INCLUDE_FIELD_NUMBER: _builtins.int
+    EXCLUDE_FIELD_NUMBER: _builtins.int
+    BOX_FIELD_NUMBER: _builtins.int
     text: _builtins.str
     """max 512 bytes"""
     max_candidates: _builtins.int
-    """1 to 128"""
+    """With words: the most candidates. With points or a box: unset or 1, there is at most one.
+    1 to 128
+    """
     score_min: _builtins.float
-    """0.0 to 1.0"""
+    """Unset: 0.5 with words, 0.0 with points or a box.
+    0.0 to 1.0
+    """
+    @_builtins.property
+    def include(self) -> _containers.RepeatedCompositeFieldContainer[Global___Point]:
+        """Points on the object. One point alone can mean a part or the whole; a second one, or a box,
+        settles it. `include` and `exclude` together hold at most limits.max_prompt_points (ceiling 14):
+        one more is refused, never dropped.
+        max 14
+        """
+
+    @_builtins.property
+    def exclude(self) -> _containers.RepeatedCompositeFieldContainer[Global___Point]:
+        """Points that are not on the object.
+        max 14
+        """
+
+    @_builtins.property
+    def box(self) -> Global___Box:
+        """A box around the object. It means this one object, never "all that look like it". A model that
+        takes no box refuses the whole call: PROMPT_NOT_SUPPORTED, naming `prompts[i].box`. See
+        Limits.max_prompt_boxes.
+        """
+
     def __init__(
         self,
         *,
         text: _builtins.str = ...,
         max_candidates: _builtins.int | None = ...,
         score_min: _builtins.float | None = ...,
+        include: _abc.Iterable[Global___Point] | None = ...,
+        exclude: _abc.Iterable[Global___Point] | None = ...,
+        box: Global___Box | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["_max_candidates", b"_max_candidates", "_score_min", b"_score_min", "max_candidates", b"max_candidates", "score_min", b"score_min"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["_max_candidates", b"_max_candidates", "_score_min", b"_score_min", "box", b"box", "max_candidates", b"max_candidates", "score_min", b"score_min"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["_max_candidates", b"_max_candidates", "_score_min", b"_score_min", "max_candidates", b"max_candidates", "score_min", b"score_min", "text", b"text"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["_max_candidates", b"_max_candidates", "_score_min", b"_score_min", "box", b"box", "exclude", b"exclude", "include", b"include", "max_candidates", b"max_candidates", "score_min", b"score_min", "text", b"text"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     _WhichOneofReturnType__max_candidates: _TypeAlias = _typing.Literal["max_candidates"]  # noqa: Y015
     _WhichOneofArgType__max_candidates: _TypeAlias = _typing.Literal["_max_candidates", b"_max_candidates"]  # noqa: Y015
@@ -2555,20 +2599,74 @@ class Prompt(_message.Message):
 Global___Prompt: _TypeAlias = Prompt  # noqa: Y015
 
 @_typing.final
+class MaskRuns(_message.Message):
+    """A mask as run lengths, the uncompressed form of COCO ({"size": [height_px, width_px], "counts": runs}):
+    the pixels are read down each column, columns from left to right, and the runs alternate, the first
+    one background (0 when the first pixel is in the mask); no other run is 0. The runs add up to
+    height_px * width_px. pycocotools reads it with `mask.frPyObjects(...)`.
+
+    How exact an edge is: a model draws on a coarse grid over the whole picture, and the mask is that grid
+    scaled up smoothly. The grid of sam3 has 288 x 288 cells, so one cell is width_px / 288 by
+    height_px / 288 pixels: 6.7 x 3.8 at 1920x1080, 13.3 x 7.5 at 3840x2160, 13.9 x 10.4 at 4000x3000.
+    Expect an edge to be off by up to about one cell, and a detail smaller than a cell to be missing. For
+    a small object send a crop around it. Holes are not filled: a client that wants none fills them.
+    """
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    HEIGHT_PX_FIELD_NUMBER: _builtins.int
+    WIDTH_PX_FIELD_NUMBER: _builtins.int
+    RUNS_FIELD_NUMBER: _builtins.int
+    height_px: _builtins.int
+    """The size of the displayed picture, equal to its ImageInfo."""
+    width_px: _builtins.int
+    @_builtins.property
+    def runs(self) -> _containers.RepeatedScalarFieldContainer[_builtins.int]:
+        """max 262144"""
+
+    def __init__(
+        self,
+        *,
+        height_px: _builtins.int = ...,
+        width_px: _builtins.int = ...,
+        runs: _abc.Iterable[_builtins.int] | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["height_px", b"height_px", "runs", b"runs", "width_px", b"width_px"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___MaskRuns: _TypeAlias = MaskRuns  # noqa: Y015
+
+@_typing.final
 class PromptCandidate(_message.Message):
     DESCRIPTOR: _descriptor.Descriptor
 
     BOX_FIELD_NUMBER: _builtins.int
     SCORE_FIELD_NUMBER: _builtins.int
     OUTLINE_FIELD_NUMBER: _builtins.int
+    MASK_FIELD_NUMBER: _builtins.int
     score: _builtins.float
+    """Words: how sure the detector is, never below 0.5 with sam3, which gives none lower. Points or a
+    box: the model's own estimate of how well the mask fits (predicted overlap). The two are not
+    comparable.
+    """
     @_builtins.property
-    def box(self) -> Global___Box: ...
+    def box(self) -> Global___Box:
+        """Words: the detector's own box, which can differ from the mask's edge by a few pixels. Points or a
+        box: the smallest box around the mask.
+        """
+
     @_builtins.property
     def outline(self) -> _containers.RepeatedCompositeFieldContainer[Global___Point]:
         """The outline of the mask. Empty without want_outlines, or when the outline degenerates.
         max 4096
         """
+
+    @_builtins.property
+    def mask(self) -> Global___MaskRuns:
+        """Set with want_masks."""
 
     def __init__(
         self,
@@ -2576,10 +2674,11 @@ class PromptCandidate(_message.Message):
         box: Global___Box | None = ...,
         score: _builtins.float = ...,
         outline: _abc.Iterable[Global___Point] | None = ...,
+        mask: Global___MaskRuns | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["box", b"box"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["box", b"box", "mask", b"mask"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["box", b"box", "outline", b"outline", "score", b"score"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["box", b"box", "mask", b"mask", "outline", b"outline", "score", b"score"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
@@ -2593,11 +2692,16 @@ class PromptResult(_message.Message):
     STATUS_FIELD_NUMBER: _builtins.int
     @_builtins.property
     def candidates(self) -> _containers.RepeatedCompositeFieldContainer[Global___PromptCandidate]:
-        """max 128"""
+        """None is an answer, not an error: the object is not there, its mask is empty or its score is below
+        score_min.
+        max 128
+        """
 
     @_builtins.property
     def status(self) -> Global___ItemStatus:
-        """One prompt can fail while the others succeed."""
+        """One prompt can fail while the others succeed. MESSAGE_TOO_LARGE: a mask of it needs more than
+        262144 runs, or the masks of the answer together would need more than 2097152.
+        """
 
     def __init__(
         self,
@@ -2621,8 +2725,18 @@ class SegmentPromptRequest(_message.Message):
     IMAGE_FIELD_NUMBER: _builtins.int
     PROMPTS_FIELD_NUMBER: _builtins.int
     WANT_OUTLINES_FIELD_NUMBER: _builtins.int
+    WANT_MASKS_FIELD_NUMBER: _builtins.int
+    MODEL_FIELD_NUMBER: _builtins.int
     client_ref: _builtins.str
     want_outlines: _builtins.bool
+    want_masks: _builtins.bool
+    """Also answer each candidate's mask. A picture with a side above 16384 pixels is then refused:
+    IMAGE_TOO_LARGE.
+    """
+    model: _builtins.str
+    """The model. Empty: the engine's default. A name that is not one of the task's models in Capabilities
+    is refused: MODEL_UNKNOWN, and the message lists the names that are served.
+    """
     @_builtins.property
     def image(self) -> Global___ImageSource: ...
     @_builtins.property
@@ -2636,10 +2750,12 @@ class SegmentPromptRequest(_message.Message):
         image: Global___ImageSource | None = ...,
         prompts: _abc.Iterable[Global___Prompt] | None = ...,
         want_outlines: _builtins.bool = ...,
+        want_masks: _builtins.bool = ...,
+        model: _builtins.str = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["image", b"image"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["client_ref", b"client_ref", "image", b"image", "prompts", b"prompts", "want_outlines", b"want_outlines"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["client_ref", b"client_ref", "image", b"image", "model", b"model", "prompts", b"prompts", "want_masks", b"want_masks", "want_outlines", b"want_outlines"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
@@ -3489,6 +3605,8 @@ class Limits(_message.Message):
     VIDEO_CONTAINERS_FIELD_NUMBER: _builtins.int
     VIDEO_CODECS_FIELD_NUMBER: _builtins.int
     MAX_DETECTIONS_FIELD_NUMBER: _builtins.int
+    MAX_PROMPT_POINTS_FIELD_NUMBER: _builtins.int
+    MAX_PROMPT_BOXES_FIELD_NUMBER: _builtins.int
     max_message_bytes: _builtins.int
     """The largest request or response message."""
     max_image_bytes: _builtins.int
@@ -3506,6 +3624,12 @@ class Limits(_message.Message):
     max_detections: _builtins.int
     """The most rows Detect or Pose answers for one image, never above 1000. More objects than this in a
     picture: the best by score are answered.
+    """
+    max_prompt_points: _builtins.int
+    """The most points of one prompt of SegmentPrompt, include and exclude together, never above 14."""
+    max_prompt_boxes: _builtins.int
+    """The most boxes of one prompt: 1 as soon as one served model takes a box, else 0. The one limit whose
+    zero has a meaning: with 0 a prompt with a box is refused, PROMPT_NOT_SUPPORTED.
     """
     @_builtins.property
     def default_deadline(self) -> _duration_pb2.Duration:
@@ -3552,10 +3676,12 @@ class Limits(_message.Message):
         video_containers: _abc.Iterable[_builtins.str] | None = ...,
         video_codecs: _abc.Iterable[_builtins.str] | None = ...,
         max_detections: _builtins.int = ...,
+        max_prompt_points: _builtins.int = ...,
+        max_prompt_boxes: _builtins.int = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["default_deadline", b"default_deadline", "max_deadline", b"max_deadline"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["default_deadline", b"default_deadline", "image_formats", b"image_formats", "max_chunk_bytes", b"max_chunk_bytes", "max_clip_bytes", b"max_clip_bytes", "max_deadline", b"max_deadline", "max_detections", b"max_detections", "max_image_bytes", b"max_image_bytes", "max_image_pixels", b"max_image_pixels", "max_message_bytes", b"max_message_bytes", "max_score_images", b"max_score_images", "max_text_images", b"max_text_images", "max_texts", b"max_texts", "max_video_frames", b"max_video_frames", "video_codecs", b"video_codecs", "video_containers", b"video_containers"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["default_deadline", b"default_deadline", "image_formats", b"image_formats", "max_chunk_bytes", b"max_chunk_bytes", "max_clip_bytes", b"max_clip_bytes", "max_deadline", b"max_deadline", "max_detections", b"max_detections", "max_image_bytes", b"max_image_bytes", "max_image_pixels", b"max_image_pixels", "max_message_bytes", b"max_message_bytes", "max_prompt_boxes", b"max_prompt_boxes", "max_prompt_points", b"max_prompt_points", "max_score_images", b"max_score_images", "max_text_images", b"max_text_images", "max_texts", b"max_texts", "max_video_frames", b"max_video_frames", "video_codecs", b"video_codecs", "video_containers", b"video_containers"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 

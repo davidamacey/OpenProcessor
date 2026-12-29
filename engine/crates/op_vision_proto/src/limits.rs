@@ -31,6 +31,17 @@ pub const MAX_PROMPTS: usize = 32;
 pub const MAX_PROMPT_BYTES: usize = 512;
 /// Candidates of one prompt.
 pub const MAX_CANDIDATES: usize = 128;
+/// Points of one prompt, include and exclude together. Following an object through a video takes 16 at
+/// most in the first model and a box counts as two, so prompts that hold on a picture hold on a video.
+pub const MAX_PROMPT_POINTS: usize = 14;
+/// Boxes of one prompt.
+pub const MAX_PROMPT_BOXES: usize = 1;
+/// Runs of one mask.
+pub const MAX_MASK_RUNS: usize = 262_144;
+/// Runs of all the masks of one answer, which keeps it below the message limit.
+pub const MAX_ANSWER_MASK_RUNS: usize = 2_097_152;
+/// A side of a picture that masks are asked of, in pixels.
+pub const MAX_MASK_SIDE: u32 = 16_384;
 /// Boxes of a vehicle given to `Plates`.
 pub const MAX_VEHICLE_BOXES: usize = 256;
 /// Vehicle class names given to `Plates`.

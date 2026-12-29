@@ -5,14 +5,14 @@ use op_vision_proto::reason::Reason;
 use op_vision_proto::v1beta1::{
     AnalyzeRequest, Box as Rect, BoxFilter, ClassifyRequest, DetectRequest, EmbedBoxesRequest,
     EmbedImageRequest, EmbedTextRequest, FacesRequest, ImageSource, OrientedRequest, PlatesRequest,
-    PlatesSpec, PoseRequest, ScoreRequest, SegmentPromptRequest, SegmentRequest, Task, TextRequest,
-    VideoStart, video_start,
+    PlatesSpec, PoseRequest, Prompt, ScoreRequest, SegmentPromptRequest, SegmentRequest, Task,
+    TextRequest, VideoStart, video_start,
 };
 use tonic::Status;
 
 use crate::State;
 use crate::bounds::Bounded;
-use crate::errors::refuse_field;
+use crate::errors::{refuse_field, refuse_saying};
 use crate::models::{CLASSES, IMAGE_SPACE, model_names};
 
 /// The images a request works on.
@@ -198,13 +198,57 @@ impl Checked for ScoreRequest {
     }
 }
 
+/// A prompt is words or a shape: a point on the object or a box, with points that are not on it beside
+/// them or not.
+fn one_kind(prompt: &Prompt) -> bool {
+    let words = !prompt.text.is_empty();
+    let shape = !prompt.include.is_empty() || prompt.r#box.is_some();
+    if words {
+        !shape && prompt.exclude.is_empty()
+    } else {
+        shape
+    }
+}
+
+/// The named model is one of the task's, and the refusal of another says which are.
+fn prompt_model(state: &State, name: &str) -> Result<(), Status> {
+    let served = model_names(Task::SegmentPrompt);
+    if name.is_empty() || served.contains(&name) || planted!(state, UnknownModelAccepted) {
+        return Ok(());
+    }
+    let message = if planted!(state, ModelNamesNotListed) {
+        Reason::ModelUnknown.as_str().to_owned()
+    } else {
+        format!("the models served are: {}", served.join(", "))
+    };
+    Err(refuse_saying(Reason::ModelUnknown, "model", message))
+}
+
+/// A box is refused where no model takes one: never answered as words or as points.
+fn prompt_boxes(state: &State, prompts: &[Prompt]) -> Result<(), Status> {
+    if state.limits.max_prompt_boxes > 0 || planted!(state, BoxAnsweredAtZero) {
+        return Ok(());
+    }
+    let Some(index) = prompts.iter().position(|prompt| prompt.r#box.is_some()) else {
+        return Ok(());
+    };
+    let models = model_names(Task::SegmentPrompt).join(", ");
+    Err(refuse_saying(
+        Reason::PromptNotSupported,
+        &format!("prompts[{index}].box"),
+        format!("the model {models} takes points and words, not a box"),
+    ))
+}
+
 impl Checked for SegmentPromptRequest {
-    fn check(&self, _state: &State) -> Result<(), Status> {
+    fn check(&self, state: &State) -> Result<(), Status> {
         require(!self.prompts.is_empty(), "prompts")?;
         require(
-            self.prompts.iter().all(|p| !p.text.is_empty()),
+            self.prompts.iter().all(one_kind) || planted!(state, PromptKindsMixed),
             "prompts.text",
-        )
+        )?;
+        prompt_model(state, &self.model)?;
+        prompt_boxes(state, &self.prompts)
     }
     fn images(&self) -> Images<'_> {
         Images::One(self.image.as_ref())

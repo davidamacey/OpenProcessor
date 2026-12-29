@@ -34,8 +34,8 @@ installed.
 | `Score` | the similarity of each picture to each text | an image encoder and its text tower | yes |
 | `Oriented` | rotated boxes | | no |
 | `Segment` | instance masks | | no |
-| `SegmentPrompt` | masks of what a text names | | no |
 | `AnalyzeVideo` | what is on each sampled frame of one video clip, in time order: objects, faces, text, number plates, a vector, and each track when it ends | the models of what you ask | where clips are on |
+| `SegmentPrompt` | masks of what words name, or of the one object that points or a box point at | | no |
 
 A method that is not built answers `UNIMPLEMENTED` with the reason `TASK_NOT_BUILT`. A method whose model is not
 installed answers `FAILED_PRECONDITION` with `MODEL_NOT_INSTALLED`, and one whose model is switched off answers
@@ -51,6 +51,42 @@ call; boxes of your own beside those two are refused, so send them in a call of 
 alone; the app's own library reads each plate with the page text reader too and keeps what both agree on, so its text can
 differ. A text is empty when the plate is lower than 32 pixels, when 16 better plates of the picture were read, or
 when the reading is no plate (too short or too long, a run such as `123`, or a mean confidence under 0.6).
+
+## Prompts and masks
+
+No engine of 0.8.0 serves `SegmentPrompt` yet. The contract is complete, and the fake engine of the crate
+`op_vision_fake` answers it, so an app can be written against it now.
+
+A call holds one picture and up to 32 prompts, each answered on its own. A prompt is one of two kinds, never both:
+
+- **Words** (`text`): every object the words name, as candidates, best first.
+- **A shape**: `include` points on the object, a `box` around it, or both, with `exclude` points that are not on
+  it. It means this one object, so there is at most one candidate. `include` and `exclude` together hold at most
+  `limits.max_prompt_points` points (14). A 15th is refused, never dropped.
+
+To correct a mask, send all its points again. Sending the same picture again is cheap when only the prompts
+change. A model that takes no box says so with `limits.max_prompt_boxes` 0, and a prompt with a box is then
+refused, `PROMPT_NOT_SUPPORTED`. The first model, `sam3`, takes points and words and no box.
+
+**Which mask comes back.** With one include point and nothing else, the model gives three answers for an unclear
+click (a part, a thing, the whole) and you get the best one. With two points or more, or a box, you get its
+single answer, or the best of the three when the single one is unstable.
+
+**The mask** (`want_masks`) is run lengths in COCO's uncompressed form, at the size of the displayed picture:
+pixels read down each column, columns left to right, the runs alternate and the first is background. The Python
+client has `mask_to_coco` and `mask_to_array`; pycocotools reads the runs with `mask.frPyObjects`.
+
+**How exact an edge is.** `sam3` draws on a grid of 288 x 288 cells over the whole picture, and the mask is that
+grid scaled up smoothly. One cell is 6.7 x 3.8 pixels of a 1920x1080 picture, 13.3 x 7.5 of 3840x2160 and
+13.9 x 10.4 of 4000x3000. Expect an edge to be off by up to about a cell, and a smaller detail to be missing. For
+a small object, send a crop around it. Holes are not filled.
+
+**The score** of a candidate means two things. For words it is how sure the detector is, never below 0.5. For a
+shape it is the model's own estimate of how well the mask fits. Do not compare them. `score_min` unset is 0.5 for
+words and 0.0 for a shape.
+
+**No candidate is an answer**, not an error: the object is not there, its mask is empty or its score is below
+`score_min`.
 
 ## Rules of every answer
 
@@ -103,6 +139,7 @@ network. Decide on the code and the reason, not on the message.
 | `FAILED_PRECONDITION` | `MODEL_NOT_INSTALLED`, `TASK_DISABLED` | no | the model is not installed or is switched off |
 | `FAILED_PRECONDITION` | `SOURCE_CHANGED`, `SOURCE_UNREADABLE` | no | the file is not the one the key claims, or cannot be read |
 | `FAILED_PRECONDITION` | `DEPENDENCY_FAILED` | no | only inside an answer: the task this one feeds from failed |
+| `FAILED_PRECONDITION` | `PROMPT_NOT_SUPPORTED` | no | a box in a prompt, for a model that takes none |
 | `RESOURCE_EXHAUSTED` | `QUEUE_FULL`, `CLIENT_IN_FLIGHT_LIMIT`, `MEMORY_BUDGET` | yes | the queue, the client's limit or the card's memory is full now |
 | `RESOURCE_EXHAUSTED` | `MESSAGE_TOO_LARGE` | no | a message above the limit |
 | `UNAVAILABLE` | `ENGINE_NOT_READY`, `ENGINE_DRAINING`, `ENGINE_RESTARTING`, `MODEL_LOADING` | yes | the engine is starting, stopping, recovering or loading a model |

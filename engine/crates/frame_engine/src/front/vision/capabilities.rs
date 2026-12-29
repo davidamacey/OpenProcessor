@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use op_vision_proto::limits::{
-    MAX_CHUNK_BYTES, MAX_RESULTS_PER_IMAGE, MAX_SCORE_IMAGES, MAX_TEXTS,
+    MAX_CHUNK_BYTES, MAX_PROMPT_POINTS, MAX_RESULTS_PER_IMAGE, MAX_SCORE_IMAGES, MAX_TEXTS,
 };
 use op_vision_proto::metadata::QueueClass;
 use op_vision_proto::reason::Reason;
@@ -93,6 +93,9 @@ pub(super) fn limits(settings: &Settings) -> pb::Limits {
         video_containers: Vec::new(),
         video_codecs: Vec::new(),
         max_detections: i32::try_from(most_rows()).unwrap_or(i32::MAX),
+        max_prompt_points: MAX_PROMPT_POINTS as i32,
+        // no served model takes a box
+        max_prompt_boxes: 0,
     }
 }
 
@@ -131,7 +134,7 @@ pub(super) async fn of<P: Pipeline>(
         .map_while(|number| Task::try_from(number).ok())
         .map(|task| view.task(task))
         .collect();
-    view.fill_analyze(&mut tasks);
+    fill_analyze(view.asleep.is_some(), &mut tasks);
     let mut limits = vision.limits.clone();
     if vision.clips_on {
         limits.video_containers = CONTAINERS.map(str::to_owned).into();
@@ -319,44 +322,6 @@ impl View<'_> {
         }
     }
 
-    /// `Analyze` is served while any task it can ask is, by the models of those, and a clip while any
-    /// task on a frame is.
-    fn fill_analyze(&self, tasks: &mut [TaskCapability]) {
-        let on_a_frame = [Task::Detect, Task::Faces, Task::Text, Task::EmbedImage];
-        self.fill(tasks, Task::AnalyzeVideo, |task| on_a_frame.contains(&task));
-        // the methods over words are no part of `Analyze`, nor are their towers
-        let words = [Task::EmbedText, Task::Score, Task::AnalyzeVideo];
-        self.fill(tasks, Task::Analyze, |task| !words.contains(&task));
-    }
-
-    /// `method` by the models of the served tasks it is `made_of`.
-    fn fill(&self, tasks: &mut [TaskCapability], method: Task, made_of: impl Fn(Task) -> bool) {
-        let mut models: Vec<ModelCapability> = Vec::new();
-        let asked = |task: &&TaskCapability| task.served && made_of(task.task());
-        for served in tasks.iter().filter(asked) {
-            for model in &served.models {
-                if !models.iter().any(|held| held.model == model.model) {
-                    models.push(ModelCapability {
-                        default_model: false,
-                        class_names: Vec::new(),
-                        keypoint_names: Vec::new(),
-                        ..model.clone()
-                    });
-                }
-            }
-        }
-        models.truncate(MAX_MODELS);
-        let off = Reason::TaskDisabled.as_str();
-        let method = tasks.iter_mut().find(|task| task.task() == method);
-        if let Some(method) = method.filter(|method| self.asleep.is_none() && method.reason != off)
-            && models.iter().any(answers)
-        {
-            method.served = true;
-            method.reason.clear();
-            method.models = models;
-        }
-    }
-
     fn model(&self, name: &str, default_model: bool) -> ModelCapability {
         let held = self.models.get(name);
         let labels = held.and_then(|held| held.labels.as_ref());
@@ -448,6 +413,51 @@ impl View<'_> {
     }
 }
 
+/// `Analyze` is served while any task it can ask is, by the models of those, and a clip while any
+/// task on a frame is. Neither while the engine takes no work (`asleep`).
+fn fill_analyze(asleep: bool, tasks: &mut [TaskCapability]) {
+    let on_a_frame = [Task::Detect, Task::Faces, Task::Text, Task::EmbedImage];
+    fill(asleep, tasks, Task::AnalyzeVideo, |task| {
+        on_a_frame.contains(&task)
+    });
+    // the methods over words and over prompts are no part of `Analyze`, nor are their models
+    let apart = [
+        Task::EmbedText,
+        Task::Score,
+        Task::SegmentPrompt,
+        Task::AnalyzeVideo,
+    ];
+    fill(asleep, tasks, Task::Analyze, |task| !apart.contains(&task));
+}
+
+/// `method` by the models of the served tasks it is `made_of`.
+fn fill(asleep: bool, tasks: &mut [TaskCapability], method: Task, made_of: impl Fn(Task) -> bool) {
+    let mut models: Vec<ModelCapability> = Vec::new();
+    let asked = |task: &&TaskCapability| task.served && made_of(task.task());
+    for served in tasks.iter().filter(asked) {
+        for model in &served.models {
+            if !models.iter().any(|held| held.model == model.model) {
+                models.push(ModelCapability {
+                    default_model: false,
+                    class_names: Vec::new(),
+                    keypoint_names: Vec::new(),
+                    ..model.clone()
+                });
+            }
+        }
+    }
+    models.truncate(MAX_MODELS);
+    let off = Reason::TaskDisabled.as_str();
+    let method = tasks.iter_mut().find(|task| task.task() == method);
+    if let Some(method) = method.filter(|method| !asleep && method.reason != off)
+        && models.iter().any(answers)
+    {
+        method.served = true;
+        method.reason.clear();
+        method.models = models;
+    }
+}
+
 /// Whether a call can be answered by the model.
 fn answers(model: &ModelCapability) -> bool {
     matches!(model.state(), ModelState::Loaded | ModelState::OnDemand)
@@ -467,6 +477,40 @@ mod tests {
         };
         assert_eq!(of("100"), (16, 15 * MIB));
         assert_eq!(of("8"), (8, 15 * MIB / 2));
+    }
+
+    /// The tasks of the contract with `served` answered by a loaded model of its own, and no other.
+    fn only(served: Task) -> Vec<TaskCapability> {
+        let model = ModelCapability {
+            model: Some(nameless("the-model".to_owned())),
+            state: ModelState::Loaded.into(),
+            ..ModelCapability::default()
+        };
+        (1..)
+            .map_while(|number| Task::try_from(number).ok())
+            .map(|task| TaskCapability {
+                task: task.into(),
+                served: task == served,
+                models: if task == served {
+                    vec![model.clone()]
+                } else {
+                    Vec::new()
+                },
+                ..TaskCapability::default()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_prompt_segmenter_alone_does_not_make_analyze() {
+        let analyze = |alone: Task| {
+            let mut tasks = only(alone);
+            fill_analyze(false, &mut tasks);
+            let found = tasks.iter().find(|task| task.task() == Task::Analyze);
+            found.expect("Analyze").served
+        };
+        assert!(!analyze(Task::SegmentPrompt));
+        assert!(analyze(Task::Detect));
     }
 
     #[test]

@@ -261,6 +261,7 @@ pub(crate) fn sample(task: Task, image: &[u8], served: impl Fn(Task) -> bool) ->
             image: source,
             prompts,
             want_outlines: true,
+            want_masks: true,
             ..SegmentPromptRequest::default()
         })),
         Task::Analyze => Call::Analyze(Box::new(every_task(image, served))),

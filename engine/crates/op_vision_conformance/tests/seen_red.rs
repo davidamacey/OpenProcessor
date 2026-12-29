@@ -15,7 +15,7 @@ use op_vision_fake::Defect;
 const AT_ONCE: usize = 4;
 
 /// Each defect and the checks that must fail.
-const EXPECTED: [(Defect, &[&str]); 37] = [
+const EXPECTED: [(Defect, &[&str]); 44] = [
     (Defect::BoxAboveOne, &["G1"]),
     (Defect::FacePointOutOfRange, &["G2"]),
     (Defect::OrientedBoundsWrong, &["G2"]),
@@ -26,7 +26,7 @@ const EXPECTED: [(Defect, &[&str]); 37] = [
     (Defect::ReferenceNotEchoed, &["R1"]),
     (Defect::NoSecretAccepted, &["I1"]),
     (Defect::ClassRankIgnored, &["I2"]),
-    (Defect::UnknownModelAccepted, &["E2"]),
+    (Defect::UnknownModelAccepted, &["E2", "MK6"]),
     (Defect::CorruptAccepted, &["E3"]),
     (Defect::BoundNotEnforced, &["B1"]),
     (Defect::NegativeTimeAccepted, &["B1"]),
@@ -55,6 +55,13 @@ const EXPECTED: [(Defect, &[&str]); 37] = [
     (Defect::GridFromZero, &["M1"]),
     (Defect::EveryZeroIsDefault, &["M2"]),
     (Defect::NextOffsetMissing, &["M3"]),
+    (Defect::MaskInRowOrder, &["MK4"]),
+    (Defect::MaskFirstRunSet, &["MK4"]),
+    (Defect::MaskOfCodedSize, &["MK1"]),
+    (Defect::ExcludeIgnored, &["MK2"]),
+    (Defect::PromptKindsMixed, &["MK3"]),
+    (Defect::BoxAnsweredAtZero, &["MK5"]),
+    (Defect::ModelNamesNotListed, &["MK6"]),
 ];
 
 /// The checks the fake cannot be made to fail, and why.

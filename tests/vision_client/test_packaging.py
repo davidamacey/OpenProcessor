@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import tomllib
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,7 +23,8 @@ PROJECT = tomllib.loads((PACKAGE / 'pyproject.toml').read_text(encoding='utf-8')
 DEPENDENCIES = {
     requirement.name: requirement
     for requirement in map(
-        Requirement, [*PROJECT['dependencies'], *PROJECT['optional-dependencies']['pages']]
+        Requirement,
+        [*PROJECT['dependencies'], *chain.from_iterable(PROJECT['optional-dependencies'].values())],
     )
 }
 

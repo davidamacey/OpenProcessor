@@ -21,3 +21,5 @@ dependencies = [
 [project.optional-dependencies]
 # openprocessor_vision.pages: cutting a large page into strips
 pages = ["pillow>=10.1"]
+# openprocessor_vision.masks.mask_to_array: a mask as an array
+masks = ["numpy>=2.0"]

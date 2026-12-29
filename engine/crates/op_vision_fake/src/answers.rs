@@ -7,13 +7,12 @@ use op_vision_proto::v1beta1::{
     Box as Rect, BoxFilter, BoxOrigin, BoxVector, ClassScore, ClassifiedRegion, ClassifyResult,
     DetectResult, DetectSpec, Detection, EmbedImageResult, Expressions, Face, FacesResult,
     FacesSpec, Keypoint, MaskGrid, OrientedBox, OrientedResult, OrientedSpec, Person, Plate,
-    PlatesResult, Point, PoseResult, PoseSpec, Prompt, PromptCandidate, PromptResult, Quad,
-    SegmentResult, SegmentSpec, SegmentedObject, Task, TextLine, TextResult, Vector,
+    PlatesResult, Point, PoseResult, PoseSpec, Quad, SegmentResult, SegmentSpec, SegmentedObject,
+    Task, TextLine, TextResult, Vector,
 };
 use sha2::{Digest, Sha256};
 
 use crate::State;
-use crate::errors::item_status;
 use crate::models::{
     CLASSES, DIMENSION, IMAGE, KEYPOINTS, identity_space, image_space, model_refs, primary,
 };
@@ -24,7 +23,7 @@ const FACES: usize = 2;
 const TEXT_LINES: usize = 2;
 
 /// A number in 0 to 1 (1 excluded) for one named value of one seed.
-fn unit(seed: &Seed, tag: &str, index: usize) -> f32 {
+pub(crate) fn unit(seed: &Seed, tag: &str, index: usize) -> f32 {
     let mut hash = Sha256::new();
     hash.update(seed);
     hash.update(tag.as_bytes());
@@ -34,7 +33,7 @@ fn unit(seed: &Seed, tag: &str, index: usize) -> f32 {
 }
 
 /// A box with area, inside the image.
-fn rect(seed: &Seed, tag: &str, index: usize) -> Rect {
+pub(crate) fn rect(seed: &Seed, tag: &str, index: usize) -> Rect {
     let x1 = unit(seed, tag, index * 4) * 0.5;
     let y1 = unit(seed, tag, index * 4 + 1) * 0.5;
     Rect {
@@ -53,7 +52,7 @@ fn at(area: &Rect, u: f32, v: f32) -> Point {
     }
 }
 
-fn score(seed: &Seed, tag: &str, index: usize) -> f32 {
+pub(crate) fn score(seed: &Seed, tag: &str, index: usize) -> f32 {
     0.5 + unit(seed, tag, index) * 0.49
 }
 
@@ -502,40 +501,5 @@ pub(crate) fn plates(
         models: model_refs(Task::Plates),
         plates,
         truncated: false,
-    }
-}
-
-/// The candidates of one prompt over one image.
-pub(crate) fn prompted(seed: &Seed, prompt: &Prompt, outlines: bool) -> PromptResult {
-    let mut hash = Sha256::new();
-    hash.update(seed);
-    hash.update(prompt.text.as_bytes());
-    let seed: Seed = hash.finalize().into();
-    let most = prompt
-        .max_candidates
-        .map_or(2, |n| usize::try_from(n).unwrap_or(0));
-    let floor = prompt.score_min.unwrap_or(0.0);
-    let candidates = (0..2)
-        .map(|i| {
-            let area = rect(&seed, "prompt", i);
-            PromptCandidate {
-                r#box: Some(area),
-                score: score(&seed, "prompt", i),
-                outline: if outlines {
-                    [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
-                        .iter()
-                        .map(|(u, v)| at(&area, *u, *v))
-                        .collect()
-                } else {
-                    Vec::new()
-                },
-            }
-        })
-        .filter(|candidate| candidate.score >= floor)
-        .take(most)
-        .collect();
-    PromptResult {
-        candidates,
-        status: Some(item_status(None)),
     }
 }

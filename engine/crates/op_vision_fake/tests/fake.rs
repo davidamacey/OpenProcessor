@@ -19,10 +19,10 @@ use op_vision_proto::v1beta1::vision_service_client::VisionServiceClient;
 use op_vision_proto::v1beta1::{
     AnalyzeRequest, AnalyzeVideoRequest, Box as Rect, CapabilitiesRequest, ClassifyRequest,
     ClassifySpec, ClipUpload, DetectRequest, DetectSpec, EmbedBoxesRequest, EmbedBoxesSpec,
-    EmbedImageRequest, EmbedTextRequest, FacesRequest, FacesSpec, ImageSource, OrientedRequest,
-    PlatesRequest, PlatesSpec, PoseRequest, Prompt, Sampling, ScoreRequest, SegmentPromptRequest,
-    SegmentRequest, Task, TaskState, TextRequest, TrackEnded, VideoChunk, VideoDone, VideoEnd,
-    VideoStart,
+    EmbedImageRequest, EmbedTextRequest, FacesRequest, FacesSpec, ImageSource, ItemState,
+    OrientedRequest, PlatesRequest, PlatesSpec, Point, PoseRequest, Prompt, Sampling, ScoreRequest,
+    SegmentPromptRequest, SegmentRequest, Task, TaskState, TextRequest, TrackEnded, VideoChunk,
+    VideoDone, VideoEnd, VideoStart,
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -792,5 +792,111 @@ async fn a_time_that_makes_no_range_is_refused_at_start() {
         assert_eq!(reason(&status), "REQUEST_MALFORMED");
         let bad = status.get_details_bad_request().unwrap();
         assert_eq!(bad.field_violations[0].field, field);
+    }
+}
+
+fn prompted(prompts: Vec<Prompt>) -> SegmentPromptRequest {
+    SegmentPromptRequest {
+        image: Some(photo("a photo")),
+        prompts,
+        want_masks: true,
+        ..SegmentPromptRequest::default()
+    }
+}
+
+fn clicked(x: f32, y: f32) -> Prompt {
+    Prompt {
+        include: vec![Point { x, y }],
+        ..Prompt::default()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_object_is_an_answer_with_no_candidate() {
+    let mut config = config();
+    config.limits.max_prompt_boxes = 1;
+    let mut client = start(config).await;
+    // a box that covers no cell of the grid, and a floor no score reaches
+    let speck = Prompt {
+        r#box: Some(Rect {
+            x1: 0.5,
+            y1: 0.5,
+            x2: 0.5001,
+            y2: 0.5001,
+        }),
+        ..Prompt::default()
+    };
+    let sure = Prompt {
+        score_min: Some(1.0),
+        ..clicked(0.5, 0.5)
+    };
+    let request = prompted(vec![speck, sure, clicked(0.5, 0.5)]);
+    let answer = client
+        .segment_prompt(KNOWN.request(request))
+        .await
+        .unwrap()
+        .into_inner();
+    let found: Vec<usize> = answer.results.iter().map(|r| r.candidates.len()).collect();
+    assert_eq!(found, [0, 0, 1]);
+    for result in &answer.results {
+        assert_eq!(
+            result.status.as_ref().unwrap().state(),
+            ItemState::Ok,
+            "no candidate is not a failure"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_prompt_says_what_is_served_and_nothing_of_what_was_sent() {
+    let mut client = start(config()).await;
+    let boxed = Prompt {
+        r#box: Some(Rect {
+            x1: 0.125,
+            y1: 0.125,
+            x2: 0.625,
+            y2: 0.625,
+        }),
+        ..Prompt::default()
+    };
+    let other_model = SegmentPromptRequest {
+        model: "word-of-the-caller".to_owned(),
+        ..prompted(vec![clicked(0.5, 0.5)])
+    };
+    let mixed = Prompt {
+        text: "word-of-the-caller".to_owned(),
+        ..clicked(0.5, 0.5)
+    };
+    let cases = [
+        (
+            prompted(vec![clicked(0.5, 0.5), boxed]),
+            "PROMPT_NOT_SUPPORTED",
+            "prompts[1].box",
+            "the model fake-prompt-segmenter takes points and words, not a box",
+        ),
+        (
+            other_model,
+            "MODEL_UNKNOWN",
+            "model",
+            "the models served are: fake-prompt-segmenter",
+        ),
+        (
+            prompted(vec![mixed]),
+            "REQUEST_MALFORMED",
+            "prompts.text",
+            "REQUEST_MALFORMED",
+        ),
+    ];
+    for (request, word, field, message) in cases {
+        let status = client
+            .segment_prompt(KNOWN.request(request))
+            .await
+            .expect_err(word);
+        assert_eq!(reason(&status), word);
+        let bad = status.get_details_bad_request().unwrap();
+        assert_eq!(bad.field_violations[0].field, field, "{word}");
+        assert_eq!(status.message(), message, "{word}");
+        let told = format!("{status:?}");
+        assert!(!told.contains("word-of-the-caller"), "{told}");
     }
 }

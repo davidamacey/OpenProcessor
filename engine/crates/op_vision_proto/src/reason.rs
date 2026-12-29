@@ -98,11 +98,13 @@ pub enum Reason {
     EngineFault,
     /// Only inside an answer: the task this one feeds from failed.
     DependencyFailed,
+    /// A box in a prompt, for a model that takes none.
+    PromptNotSupported,
 }
 
 impl Reason {
     /// Every reason.
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 36] = [
         Self::CredentialsRefused,
         Self::QueueClassNotAllowed,
         Self::MountNotAllowed,
@@ -138,6 +140,7 @@ impl Reason {
         Self::ModelError,
         Self::EngineFault,
         Self::DependencyFailed,
+        Self::PromptNotSupported,
     ];
 
     /// The word on the wire.
@@ -178,6 +181,7 @@ impl Reason {
             Self::ModelError => "MODEL_ERROR",
             Self::EngineFault => "ENGINE_FAULT",
             Self::DependencyFailed => "DEPENDENCY_FAILED",
+            Self::PromptNotSupported => "PROMPT_NOT_SUPPORTED",
         }
     }
 
@@ -204,7 +208,8 @@ impl Reason {
             | Self::ModelNotInstalled
             | Self::SourceChanged
             | Self::SourceUnreadable
-            | Self::DependencyFailed => Code::FailedPrecondition,
+            | Self::DependencyFailed
+            | Self::PromptNotSupported => Code::FailedPrecondition,
             Self::QueueFull
             | Self::ClientInFlightLimit
             | Self::MemoryBudget

@@ -4,6 +4,10 @@
 //! gets the same answer to the same request. It never opens an image and it shares no code with the
 //! real engine's wire layer, so it cannot inherit one of its defects.
 //!
+//! `SegmentPrompt` answers a real mask as run lengths: for points an ellipse around the first point on
+//! the object, less a disc at every point that is not; for a box or for words an ellipse inside the box.
+//! Whether a prompt may hold a box is `FakeConfig::limits.max_prompt_boxes`.
+//!
 //! An image or a clip that starts with `fake:` steers it, with words separated by spaces, commas or
 //! newlines (a NUL ends them):
 //!
@@ -21,6 +25,7 @@
 //! | `video`, `sampling` | the `AnalyzeVideo` stream; what a clip shows and which frames are answered |
 //! | `bounds`, `validate` | what a request may hold and name |
 //! | `answers`, `analyze`, `replies`, `capabilities`, `models` | the deterministic answers |
+//! | `masks` | the answers of `SegmentPrompt`: candidates, their masks and outlines |
 //! | `errors`, `oversize`, `clock` | refusals, the message limit, the deadline |
 #![forbid(unsafe_code)]
 
@@ -49,6 +54,7 @@ mod clock;
 #[cfg(feature = "test-support")]
 mod defect;
 mod errors;
+mod masks;
 mod models;
 mod oversize;
 mod replies;
@@ -63,7 +69,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
-use op_vision_proto::limits::{MAX_CHUNK_BYTES, MAX_RESULTS_PER_IMAGE};
+use op_vision_proto::limits::{MAX_CHUNK_BYTES, MAX_PROMPT_POINTS, MAX_RESULTS_PER_IMAGE};
 use op_vision_proto::metadata::QueueClass;
 use op_vision_proto::v1beta1::Limits;
 use op_vision_proto::v1beta1::vision_service_server::VisionServiceServer;
@@ -175,6 +181,9 @@ fn default_limits() -> Limits {
         video_containers: names(&["mp4", "mov", "webm", "matroska"]),
         video_codecs: names(&["h264", "hevc", "vp9", "av1"]),
         max_detections: MAX_RESULTS_PER_IMAGE as i32,
+        max_prompt_points: MAX_PROMPT_POINTS as i32,
+        // As the engine's first model: words and points, no box.
+        max_prompt_boxes: 0,
     }
 }
 

@@ -13,6 +13,7 @@ use tonic::Status;
 
 use crate::answers;
 use crate::errors::item_status;
+use crate::masks::{self, Want};
 use crate::models::{IMAGE, image_space, primary};
 use crate::source::{Call, Item, only};
 use crate::validate::Checked;
@@ -173,8 +174,14 @@ impl Answer for SegmentPromptRequest {
             results: self
                 .prompts
                 .iter()
-                .map(|prompt| answers::prompted(&seed, prompt, self.want_outlines))
-                .collect(),
+                .map(|prompt| {
+                    let want = Want {
+                        outlines: self.want_outlines,
+                        masks: self.want_masks,
+                    };
+                    masks::prompted(&seed, prompt, want, call.state)
+                })
+                .collect::<Result<_, _>>()?,
         })
     }
 }

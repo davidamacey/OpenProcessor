@@ -182,7 +182,10 @@ class VisionServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def SegmentPrompt(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """Masks of what the prompts name or point at; each prompt is answered on its own. To correct a mask,
+        send all its points again. No input and no answer is kept, but a model may hold what it made of the
+        last picture it saw: sending the same picture again is cheap when only the prompts change.
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')

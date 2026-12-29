@@ -21,6 +21,8 @@ test-support = []
 [dependencies]
 clap = { workspace = true, features = ["derive", "error-context", "help", "std", "usage"] }
 http = { workspace = true }
+# The run lengths and the outline of a mask, from the writer the engine's segmenter uses.
+mask_outline = { path = "../mask_outline" }
 op_vision_proto = { path = "../op_vision_proto" }
 prost-types = { workspace = true }
 sha2 = { workspace = true }

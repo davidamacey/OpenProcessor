@@ -1,7 +1,8 @@
 //! C1 and C2: what the engine says it serves, and that it does as it says.
 
 use op_vision_proto::limits::{
-    MAX_CHUNK_BYTES, MAX_RESULTS_PER_IMAGE, MAX_SCORE_IMAGES, MAX_TEXT_IMAGES, MAX_TEXTS,
+    MAX_CHUNK_BYTES, MAX_PROMPT_BOXES, MAX_PROMPT_POINTS, MAX_RESULTS_PER_IMAGE, MAX_SCORE_IMAGES,
+    MAX_TEXT_IMAGES, MAX_TEXTS,
 };
 use op_vision_proto::v1beta1::{ModelState, Task};
 use tonic::Code;
@@ -45,6 +46,11 @@ fn limits(context: &Context) -> Result<(), String> {
             limits.max_detections.into(),
             MAX_RESULTS_PER_IMAGE as i64,
         ),
+        (
+            "max_prompt_points",
+            limits.max_prompt_points.into(),
+            MAX_PROMPT_POINTS as i64,
+        ),
     ];
     for (name, value, ceiling) in bounded {
         ensure(
@@ -52,6 +58,12 @@ fn limits(context: &Context) -> Result<(), String> {
             &format!("limit {name}: {value}"),
         )?;
     }
+    // the one limit whose zero has a meaning: no model takes a box
+    let boxes = limits.max_prompt_boxes;
+    ensure(
+        (0..=MAX_PROMPT_BOXES as i32).contains(&boxes),
+        &format!("limit max_prompt_boxes: {boxes}"),
+    )?;
     let seconds = |d: Option<prost_types::Duration>| d.map_or(0, |d| d.seconds);
     let (usual, longest) = (
         seconds(limits.default_deadline),

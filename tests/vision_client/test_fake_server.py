@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import grpc
 import pytest
 from openprocessor_vision import AsyncVisionClient, VisionClient, pb
+from openprocessor_vision.masks import mask_to_array
 
 from ._engine import secret_file
 
@@ -102,6 +103,43 @@ async def test_a_clip_is_streamed_and_answered_on_asyncio(address: str, secret: 
     async with AsyncVisionClient(address, 'my-app', secret) as vision:
         events = [event async for event in vision.stub.AnalyzeVideo(parts())]
     assert events[-1].done.frames_answered_count > 0
+
+
+def _masked(vision: VisionClient, prompt: pb.Prompt) -> pb.SegmentPromptResponse:
+    photo = pb.ImageSource(content=b'a photo')
+    return vision.stub.SegmentPrompt(
+        pb.SegmentPromptRequest(image=photo, prompts=[prompt], want_masks=True)
+    )
+
+
+def test_a_click_gives_a_mask_and_an_exclude_point_cuts_it(address: str, secret: Path) -> None:
+    click, away = pb.Point(x=0.5, y=0.5), pb.Point(x=0.6, y=0.5)
+    with VisionClient(address, 'my-app', secret) as vision:
+        alone = _masked(vision, pb.Prompt(include=[click]))
+        cut = _masked(vision, pb.Prompt(include=[click], exclude=[away]))
+    (found,) = alone.results[0].candidates
+    array = mask_to_array(found.mask)
+    assert array.shape == (alone.image.height_px, alone.image.width_px)
+    column, row = int(away.x * alone.image.width_px), int(away.y * alone.image.height_px)
+    assert array[row, column], 'the picture proves nothing: the point is outside the mask anyway'
+    assert not mask_to_array(cut.results[0].candidates[0].mask)[row, column]
+    rows, columns = array.nonzero()
+    assert found.box.x1 == pytest.approx(columns.min() / array.shape[1])
+    assert found.box.y2 == pytest.approx((rows.max() + 1) / array.shape[0])
+
+
+def test_a_box_is_refused_unless_the_fake_was_started_with_boxes(
+    address: str, secret: Path
+) -> None:
+    errors = importlib.import_module('openprocessor_vision.errors')
+    box = pb.Box(x1=0.1, y1=0.1, x2=0.5, y2=0.5)
+    with VisionClient(address, 'my-app', secret) as vision:
+        limits = vision.stub.Capabilities(pb.CapabilitiesRequest()).limits
+        with pytest.raises(grpc.RpcError) as refused:
+            _masked(vision, pb.Prompt(box=box))
+    assert (limits.max_prompt_points, limits.max_prompt_boxes) == (14, 0)
+    assert errors.reason_of(refused.value) == 'PROMPT_NOT_SUPPORTED'
+    assert errors.retry_after(refused.value) is None
 
 
 def _refused(vision: VisionClient, content: bytes) -> Any:

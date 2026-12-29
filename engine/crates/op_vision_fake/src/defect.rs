@@ -38,7 +38,7 @@ defects! {
     NoSecretAccepted,
     /// A class above the caller's is accepted. Breaks I2.
     ClassRankIgnored,
-    /// A model name the engine does not have is accepted. Breaks E2.
+    /// A model name the engine does not have is accepted. Breaks E2 and MK6.
     UnknownModelAccepted,
     /// An unreadable image is answered. Breaks E3.
     CorruptAccepted,
@@ -92,4 +92,18 @@ defects! {
     EveryZeroIsDefault,
     /// `done` says `truncated` and not where to go on. Breaks M3.
     NextOffsetMissing,
+    /// A mask's runs are written along the rows and not down the columns. Breaks MK4.
+    MaskInRowOrder,
+    /// A mask's first run is the object and not the background. Breaks MK4.
+    MaskFirstRunSet,
+    /// A mask has the size of a turned decode and not of the displayed picture. Breaks MK1.
+    MaskOfCodedSize,
+    /// An exclude point changes nothing. Breaks MK2.
+    ExcludeIgnored,
+    /// Words with points, or exclude points alone, are answered. Breaks MK3.
+    PromptKindsMixed,
+    /// A box is answered while the limits say that no model takes one. Breaks MK5.
+    BoxAnsweredAtZero,
+    /// The refusal of a model name does not say which names are served. Breaks MK6.
+    ModelNamesNotListed,
 }

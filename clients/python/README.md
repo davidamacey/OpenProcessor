@@ -94,6 +94,33 @@ The package retries nothing by itself. Decide on the reason and the status code,
 text. In a batch answer (`Text`, `Score`, `Analyze`) each item or task carries its own reason and
 `retry_delay`.
 
+## Masks from a click or a word
+
+```python
+from openprocessor_vision.masks import mask_to_array, mask_to_coco
+
+photo = pb.ImageSource(content=Path('photo.jpg').read_bytes())
+click = pb.Prompt(include=[pb.Point(x=0.4, y=0.6)])
+reply = vision.stub.SegmentPrompt(
+    pb.SegmentPromptRequest(image=photo, prompts=[click, pb.Prompt(text='wheel')], want_masks=True)
+)
+for result in reply.results:                 # one per prompt, in order
+    for found in result.candidates:          # none: the object is not there
+        pixels = mask_to_array(found.mask)   # bool, [height, width]; needs the extra `masks`
+        rle = mask_to_coco(found.mask)       # for pycocotools
+```
+
+No released engine serves `SegmentPrompt` yet: `Capabilities` says so (`TASK_NOT_BUILT`). The fake
+engine does, so an app can be written against it now:
+
+```bash
+cargo run --release -p op_vision_fake -- --client my-app:/path/to/secret   # in engine/
+```
+
+Its masks are ellipses around the first include point, or inside the box, with a disc cut out at
+each exclude point. `--prompt-boxes` makes it take a box in a prompt; without it a box is refused,
+`PROMPT_NOT_SUPPORTED`. `Capabilities` states which, as `limits.max_prompt_boxes`.
+
 ## Large pages
 
 The engine shrinks a page to 1920 pixels on its long side, so small print on a large page is lost.

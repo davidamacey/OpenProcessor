@@ -22,6 +22,8 @@ pub(crate) struct Refusal<'a> {
     pub(crate) field: Option<&'a str>,
     /// Where the call was when it was given up.
     pub(crate) stage: Option<&'a str>,
+    /// What a person reads; without it the reason's word.
+    pub(crate) message: Option<String>,
 }
 
 impl Refusal<'_> {
@@ -33,6 +35,7 @@ impl Refusal<'_> {
             hint: reason.retryable().then_some(RETRY_AFTER),
             field: None,
             stage: None,
+            message: None,
         }
     }
 
@@ -49,7 +52,8 @@ impl Refusal<'_> {
         if let Some(field) = self.field {
             details.add_bad_request_violation(field, word);
         }
-        Status::with_error_details(self.code, word, details)
+        let message = self.message.unwrap_or_else(|| word.to_owned());
+        Status::with_error_details(self.code, message, details)
     }
 }
 
@@ -62,6 +66,15 @@ pub(crate) fn refuse(reason: Reason) -> Status {
 pub(crate) fn refuse_field(reason: Reason, field: &str) -> Status {
     let mut refusal = Refusal::new(reason);
     refusal.field = Some(field);
+    refusal.status()
+}
+
+/// The refusal that names the field at fault and tells a person what would have been taken. The message
+/// holds names of the engine's own and nothing of the request.
+pub(crate) fn refuse_saying(reason: Reason, field: &str, message: String) -> Status {
+    let mut refusal = Refusal::new(reason);
+    refusal.field = Some(field);
+    refusal.message = Some(message);
     refusal.status()
 }
 

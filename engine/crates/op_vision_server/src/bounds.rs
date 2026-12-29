@@ -7,19 +7,19 @@
 use op_vision_proto::limits::{
     CONTENT_HASH_BYTES, MAX_CANDIDATES, MAX_CHUNK_BYTES, MAX_CLASS_FILTER_NAMES,
     MAX_CLASS_NAME_BYTES, MAX_CLIENT_REF_BYTES, MAX_CONDITIONS, MAX_FACES, MAX_KEY_BYTES,
-    MAX_NAME_BYTES, MAX_PROMPT_BYTES, MAX_PROMPTS, MAX_RESULTS_PER_IMAGE, MAX_SCORE_IMAGES,
-    MAX_TEXT_BYTES, MAX_TEXT_IMAGES, MAX_TEXT_LINES, MAX_TEXTS, MAX_TOP_K, MAX_VEHICLE_BOXES,
-    MAX_VEHICLE_CLASSES, SHA256_HEX_BYTES,
+    MAX_NAME_BYTES, MAX_PROMPT_BYTES, MAX_PROMPT_POINTS, MAX_PROMPTS, MAX_RESULTS_PER_IMAGE,
+    MAX_SCORE_IMAGES, MAX_TEXT_BYTES, MAX_TEXT_IMAGES, MAX_TEXT_LINES, MAX_TEXTS, MAX_TOP_K,
+    MAX_VEHICLE_BOXES, MAX_VEHICLE_CLASSES, SHA256_HEX_BYTES,
 };
 use op_vision_proto::reason::Reason;
 
 use crate::pb::{
-    AnalyzeRequest, BoxFilter, ClassifyRequest, ClassifySpec, ClipUpload, Condition, DetectRequest,
-    DetectSpec, EmbedBoxesRequest, EmbedBoxesSpec, EmbedImageRequest, EmbedImageSpec,
-    EmbedTextRequest, FacesRequest, FacesSpec, FileKey, ImageSource, Limits, OrientedRequest,
-    OrientedSpec, PlatesRequest, PlatesSpec, PoseRequest, PoseSpec, Prompt, Sampling, ScoreRequest,
-    SegmentPromptRequest, SegmentRequest, SegmentSpec, TextRequest, TextSpec, VideoChunk,
-    VideoStart, image_source, video_start,
+    AnalyzeRequest, Box as Rect, BoxFilter, ClassifyRequest, ClassifySpec, ClipUpload, Condition,
+    DetectRequest, DetectSpec, EmbedBoxesRequest, EmbedBoxesSpec, EmbedImageRequest,
+    EmbedImageSpec, EmbedTextRequest, FacesRequest, FacesSpec, FileKey, ImageSource, Limits,
+    OrientedRequest, OrientedSpec, PlatesRequest, PlatesSpec, Point, PoseRequest, PoseSpec, Prompt,
+    Sampling, ScoreRequest, SegmentPromptRequest, SegmentRequest, SegmentSpec, TextRequest,
+    TextSpec, VideoChunk, VideoStart, image_source, video_start,
 };
 use crate::refusal::Refusal;
 
@@ -31,9 +31,10 @@ enum Ceiling {
     TextImages,
     Texts,
     ScoreImages,
+    PromptPoints,
 }
 
-use Ceiling::{ChunkBytes, Fixed, ImageBytes, ScoreImages, TextImages, Texts};
+use Ceiling::{ChunkBytes, Fixed, ImageBytes, PromptPoints, ScoreImages, TextImages, Texts};
 
 const CLIENT_REF: Ceiling = Fixed(MAX_CLIENT_REF_BYTES);
 const NAME: Ceiling = Fixed(MAX_NAME_BYTES);
@@ -91,6 +92,9 @@ const RULES: &[(&str, Ceiling, Reason)] = &[
     ("ScoreRequest.texts[]", Fixed(MAX_TEXT_BYTES), MALFORMED),
     ("ScoreRequest.space", NAME, MALFORMED),
     ("Prompt.text", Fixed(MAX_PROMPT_BYTES), MALFORMED),
+    ("Prompt.include", PromptPoints, MALFORMED),
+    ("Prompt.exclude", PromptPoints, MALFORMED),
+    ("SegmentPromptRequest.model", NAME, MALFORMED),
     ("SegmentPromptRequest.client_ref", CLIENT_REF, MALFORMED),
     (
         "SegmentPromptRequest.prompts",
@@ -154,6 +158,7 @@ impl Walk<'_> {
             TextImages => live(limits.max_text_images.into()).min(MAX_TEXT_IMAGES),
             Texts => live(limits.max_texts.into()).min(MAX_TEXTS),
             ScoreImages => live(limits.max_score_images.into()).min(MAX_SCORE_IMAGES),
+            PromptPoints => live(limits.max_prompt_points.into()).min(MAX_PROMPT_POINTS),
         }
     }
 
@@ -431,15 +436,46 @@ impl Bounded for ScoreRequest {
     }
 }
 
+/// A point of a prompt. `contains` is false for NaN, so that no number that is none gets through.
+impl Bounded for Point {
+    fn walk(&self, walk: &mut Walk<'_>) {
+        walk.range("x", Some(self.x), 0.0, 1.0);
+        walk.range("y", Some(self.y), 0.0, 1.0);
+    }
+}
+
+/// The box of a prompt. Only a prompt walks its box: a region of another method may lie outside.
+impl Bounded for Rect {
+    fn walk(&self, walk: &mut Walk<'_>) {
+        walk.range("x1", Some(self.x1), 0.0, 1.0);
+        walk.range("y1", Some(self.y1), 0.0, 1.0);
+        walk.range("x2", Some(self.x2), 0.0, 1.0);
+        walk.range("y2", Some(self.y2), 0.0, 1.0);
+    }
+}
+
 impl Bounded for Prompt {
     fn walk(&self, walk: &mut Walk<'_>) {
         walk.len("Prompt.text", "text", self.text.len());
-        walk.range(
-            "max_candidates",
-            self.max_candidates,
-            1,
-            MAX_CANDIDATES as i32,
-        );
+        walk.len("Prompt.include", "include", self.include.len());
+        walk.len("Prompt.exclude", "exclude", self.exclude.len());
+        let most = walk.ceiling(PromptPoints);
+        if self.include.len() + self.exclude.len() > most {
+            walk.over(MALFORMED, "exclude", most);
+        }
+        walk.each("include", &self.include);
+        walk.each("exclude", &self.exclude);
+        walk.child("box", self.r#box.as_ref());
+        if self
+            .r#box
+            .is_some_and(|area| area.x1 >= area.x2 || area.y1 >= area.y2)
+        {
+            walk.refuse(MALFORMED, "box");
+        }
+        let pointed = !self.include.is_empty() || !self.exclude.is_empty() || self.r#box.is_some();
+        // a pointed object has one candidate
+        let candidates = if pointed { 1 } else { MAX_CANDIDATES as i32 };
+        walk.range("max_candidates", self.max_candidates, 1, candidates);
         walk.range("score_min", self.score_min, 0.0, 1.0);
     }
 }
@@ -451,6 +487,7 @@ impl Bounded for SegmentPromptRequest {
             "client_ref",
             self.client_ref.len(),
         );
+        walk.len("SegmentPromptRequest.model", "model", self.model.len());
         walk.child("image", self.image.as_ref());
         walk.len(
             "SegmentPromptRequest.prompts",

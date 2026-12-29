@@ -9,6 +9,7 @@ mod geometry;
 mod identity;
 mod keys;
 mod layer1;
+mod masks;
 mod names;
 mod plates;
 mod refusals;
@@ -66,7 +67,7 @@ macro_rules! check {
 
 /// In the order they run. V4 is after every check that needs the caller's places, because an engine
 /// that fails it keeps them; E1 is last, because it looks at every refusal seen.
-const CHECKS: [Check; 36] = [
+const CHECKS: [Check; 42] = [
     check!("C1", "Capabilities", capabilities::c1),
     check!("C2", "every method", capabilities::c2),
     check!("I1", "every method", identity::i1),
@@ -85,6 +86,12 @@ const CHECKS: [Check; 36] = [
     check!("S2", "one image space", vectors::s2),
     check!("T1", "batches", batches::t1),
     check!("X1", "rows per request item", batches::x1),
+    check!("MK1", "masks of a prompt", masks::mk1),
+    check!("MK2", "exclude points", masks::mk2),
+    check!("MK3", "malformed prompts", masks::mk3),
+    check!("MK4", "mask and box", masks::mk4),
+    check!("MK5", "prompts with a box", masks::mk5),
+    check!("MK6", "prompt models", masks::mk6),
     check!("K1", "file keys", keys::k1),
     check!("K2", "mounts of file keys", keys::k2),
     check!("Q1", "calls in flight", timing::q1),

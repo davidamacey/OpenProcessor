@@ -271,6 +271,8 @@ async fn the_limits_and_the_callers_rights_are_those_that_hold() {
     assert_eq!(limits.max_image_bytes, 15 * 512 * 1024);
     assert_eq!(limits.max_image_pixels, 1 << 30);
     assert_eq!(limits.max_detections, 300);
+    // stated before the method is served, so that a client's prompts hold from the first day
+    assert_eq!((limits.max_prompt_points, limits.max_prompt_boxes), (14, 0));
     let lists = (limits.max_text_images, limits.max_texts);
     assert_eq!((lists, limits.max_score_images), ((16, 256), 64));
     let most = |task: Task| {

@@ -179,6 +179,7 @@ fn limits() -> Limits {
         max_texts: 4,
         max_score_images: 5,
         max_clip_bytes: 100,
+        max_prompt_points: 6,
         ..Limits::default()
     }
 }
@@ -321,12 +322,14 @@ fn a_live_limit_is_never_above_the_contracts() {
     assert_eq!(walk.ceiling(Ceiling::TextImages), 3);
     assert_eq!(walk.ceiling(Ceiling::Texts), 4);
     assert_eq!(walk.ceiling(Ceiling::ScoreImages), 5);
+    assert_eq!(walk.ceiling(Ceiling::PromptPoints), 6);
 
     let generous = Limits {
         max_chunk_bytes: i32::MAX,
         max_text_images: i32::MAX,
         max_texts: i32::MAX,
         max_score_images: -1,
+        max_prompt_points: i32::MAX,
         ..Limits::default()
     };
     let walk = walk_of(&generous);
@@ -334,6 +337,98 @@ fn a_live_limit_is_never_above_the_contracts() {
     assert_eq!(walk.ceiling(Ceiling::TextImages), MAX_TEXT_IMAGES);
     assert_eq!(walk.ceiling(Ceiling::Texts), MAX_TEXTS);
     assert_eq!(walk.ceiling(Ceiling::ScoreImages), 0);
+    assert_eq!(walk.ceiling(Ceiling::PromptPoints), MAX_PROMPT_POINTS);
+}
+
+/// One prompt in a request, under the limits an engine states.
+fn prompted(prompt: Prompt) -> Result<(), Refusal> {
+    let request = SegmentPromptRequest {
+        prompts: vec![prompt],
+        ..SegmentPromptRequest::default()
+    };
+    let limits = Limits {
+        max_prompt_points: MAX_PROMPT_POINTS as i32,
+        ..limits()
+    };
+    check(&request, &limits)
+}
+
+fn at(x: f32, y: f32) -> Point {
+    Point { x, y }
+}
+
+#[test]
+fn a_fifteenth_point_is_refused_and_none_is_dropped() {
+    let points = |include, exclude| Prompt {
+        include: vec![at(0.5, 0.5); include],
+        exclude: vec![at(0.5, 0.5); exclude],
+        ..Prompt::default()
+    };
+    assert!(prompted(points(7, 7)).is_ok());
+    assert!(prompted(points(14, 0)).is_ok());
+    for (include, exclude, field) in [
+        (15, 0, "prompts.include"),
+        (8, 7, "prompts.exclude"),
+        (1, 14, "prompts.exclude"),
+    ] {
+        let status = prompted(points(include, exclude)).unwrap_err().status();
+        let bad = status.get_details_bad_request().unwrap();
+        assert_eq!(bad.field_violations[0].field, field, "{include}+{exclude}");
+        let info = status.get_details_error_info().unwrap();
+        assert_eq!(info.metadata.get("limit").map(String::as_str), Some("14"));
+    }
+}
+
+#[test]
+fn a_shape_outside_the_picture_or_with_no_area_names_its_field() {
+    let include = |point| Prompt {
+        include: vec![point],
+        ..Prompt::default()
+    };
+    let exclude = |point| Prompt {
+        include: vec![at(0.5, 0.5)],
+        exclude: vec![point],
+        ..Prompt::default()
+    };
+    let boxed = |x1, y1, x2, y2| Prompt {
+        r#box: Some(Rect { x1, y1, x2, y2 }),
+        ..Prompt::default()
+    };
+    for edge in [at(0.0, 0.0), at(1.0, 1.0)] {
+        assert!(prompted(include(edge)).is_ok(), "{edge:?}");
+    }
+    assert!(prompted(boxed(0.0, 0.0, 1.0, 1.0)).is_ok());
+    for (prompt, field) in [
+        (include(at(1.2, 0.5)), "prompts.include.x"),
+        (include(at(0.5, -0.01)), "prompts.include.y"),
+        (include(at(f32::NAN, 0.5)), "prompts.include.x"),
+        (exclude(at(0.5, f32::INFINITY)), "prompts.exclude.y"),
+        (boxed(0.1, 0.1, 1.5, 0.9), "prompts.box.x2"),
+        (boxed(0.1, f32::NEG_INFINITY, 0.9, 0.9), "prompts.box.y1"),
+        (boxed(0.5, 0.1, 0.5, 0.9), "prompts.box"),
+        (boxed(0.1, 0.9, 0.9, 0.1), "prompts.box"),
+    ] {
+        let status = prompted(prompt.clone()).expect_err(field).status();
+        assert_eq!(status.code(), Code::InvalidArgument, "{field}");
+        let bad = status.get_details_bad_request().unwrap();
+        assert_eq!(bad.field_violations[0].field, field, "{prompt:?}");
+        // a refusal carries the field and never what was in it
+        assert_eq!(status.message(), "REQUEST_MALFORMED", "{field}");
+    }
+}
+
+#[test]
+fn a_pointed_object_takes_one_candidate_and_words_take_many() {
+    let asked = |include: Vec<Point>, max_candidates| Prompt {
+        include,
+        max_candidates: Some(max_candidates),
+        ..Prompt::default()
+    };
+    assert!(prompted(asked(Vec::new(), 128)).is_ok());
+    assert!(prompted(asked(vec![at(0.5, 0.5)], 1)).is_ok());
+    let status = prompted(asked(vec![at(0.5, 0.5)], 2)).unwrap_err().status();
+    let bad = status.get_details_bad_request().unwrap();
+    assert_eq!(bad.field_violations[0].field, "prompts.max_candidates");
 }
 
 fn refused_field(message: &impl Bounded) -> (Code, String) {
