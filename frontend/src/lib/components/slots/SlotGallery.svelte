@@ -234,24 +234,26 @@
       <!-- C4 (visual audit 2026-09-24): name this count's scope — it is the
            browse endpoint's filtered, holdout-excluded total, which differs
            from the sidebar/dashboard/review-queue counts. -->
-      <span
-        class="text-meta text-fg-3 tabular-nums"
-        title="Regions the browse endpoint lists: test-holdout items and active filters excluded. The sidebar's class count and the dashboard total include test-holdout items, and the review queue applies its own queue filters, so those can differ."
-        data-testid="slot-gallery-count"
-      >
-        {#if gallery.totalRowsText != null && gallery.totalRowsText !== gallery.pager.totalText}
-          <!-- A multi-box item is several rows: the loaded rows are counted
-               against the served box total, never against the item total
-               (`total` stays items so page math holds). Both totals are
-               read as served: "10,000+" when capped, "many" when unfinished. -->
-          {gallery.pager.items.length.toLocaleString()} / {gallery.totalRowsText}
-          boxes listed ({gallery.pager.totalText}
-          {gallery.pager.total === 1 ? 'item' : 'items'})
-        {:else}
-          {gallery.pager.items.length.toLocaleString()} / {gallery.pager.totalText}
-          listed
-        {/if}
-      </span>
+      {#if gallery.pager.loaded}
+        <span
+          class="text-meta text-fg-3 tabular-nums"
+          title="Regions the browse endpoint lists: test-holdout items and active filters excluded. The sidebar's class count and the dashboard total include test-holdout items, and the review queue applies its own queue filters, so those can differ."
+          data-testid="slot-gallery-count"
+        >
+          {#if gallery.totalRowsText != null && gallery.totalRowsText !== gallery.pager.totalText}
+            <!-- A multi-box item is several rows: the loaded rows are counted
+                 against the served box total, never against the item total
+                 (`total` stays items so page math holds). Both totals are
+                 read as served: "10,000+" when capped, "many" when unfinished. -->
+            {gallery.pager.items.length.toLocaleString()} / {gallery.totalRowsText}
+            boxes listed ({gallery.pager.totalText}
+            {gallery.pager.total === 1 ? 'item' : 'items'})
+          {:else}
+            {gallery.pager.items.length.toLocaleString()} / {gallery.pager.totalText}
+            listed
+          {/if}
+        </span>
+      {/if}
     </div>
 
     <!-- Bulk-action toolbar — appears when regions are selected. Triage
