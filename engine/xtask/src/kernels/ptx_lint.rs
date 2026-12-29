@@ -36,12 +36,12 @@ use toml_edit::{DocumentMut, Item};
 const STACK_ALLOWED: &str = "xtask/src/kernels/stack_allowed.toml";
 
 /// One instruction of a PTX function: its opcode and operands.
-struct Instruction<'a> {
-    opcode: &'a str,
-    operands: Vec<&'a str>,
+pub(super) struct Instruction<'a> {
+    pub(super) opcode: &'a str,
+    pub(super) operands: Vec<&'a str>,
 }
 
-fn instruction(line: &str) -> Option<Instruction<'_>> {
+pub(super) fn instruction(line: &str) -> Option<Instruction<'_>> {
     let code = line.split_once("//").map_or(line, |(code, _)| code).trim();
     let code = code.strip_suffix(';')?;
     let code = match code.strip_prefix('@') {
@@ -91,7 +91,7 @@ fn opens_function(line: &str) -> bool {
 }
 
 /// Every function of `ptx` as its name and its text, from its header to the next one.
-fn functions(ptx: &str) -> Vec<(&str, &str)> {
+pub(super) fn functions(ptx: &str) -> Vec<(&str, &str)> {
     let mut starts: Vec<usize> = ptx
         .split_inclusive('\n')
         .scan(0usize, |at, line| {

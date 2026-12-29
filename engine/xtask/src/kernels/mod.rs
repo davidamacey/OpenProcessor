@@ -14,6 +14,8 @@
 //! - the gate: a project with a source-only area must not have its kernel features on in any
 //!   default build, and every entry point the manifest lists must be a `#[kernel]` in
 //!   the source and an `.entry` in every built PTX variant.
+//! - lints over the built PTX (`ptx_lint.rs`), and exact arithmetic in the kernels
+//!   `exact_entries.toml` lists (`exact.rs`).
 //!
 //! The frame engine's CUDA C kernels are a second project (`frame/`): `frame-cubins` compiles them
 //! offline with the pinned NVRTC into the committed cubins of `crates/frame_engine_cubins`, and
@@ -27,6 +29,7 @@
 
 mod check;
 pub(crate) mod embeds;
+mod exact;
 mod frame;
 pub(crate) mod gate;
 pub(crate) mod manifest;
