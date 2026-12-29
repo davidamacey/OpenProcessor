@@ -1,7 +1,8 @@
 //! Product source reaches the driver paths that synchronize the whole context, or capture, only
 //! through the gate.
 //!
-//! A raw `Runtime::open`, a context's `new_stream`, `result::ctx::synchronize` or a capture call
+//! A raw `Runtime::open`, a context's `new_stream`, `result::ctx::synchronize`, the creation or
+//! destruction of an NVDEC decoder, or a capture call
 //! beside a capture on another thread is refused by the driver and invalidates the capture
 //! (`lib.rs`). The calls are legal where the file also names the gate, so the check is on text: a
 //! product source file (not a test, not a test module file) that holds one of these calls must be on
@@ -27,6 +28,8 @@ const RAW_CALLS: &[&str] = &[
     "shim.engine_destroy(",
     "shim.context_create(",
     "shim.context_destroy(",
+    "fns.cuvidCreateDecoder)(",
+    "fns.cuvidDestroyDecoder)(",
 ];
 
 /// Files that make such a call, each inside the gate, and why.
@@ -42,6 +45,10 @@ const GATED_FILES: &[(&str, &str)] = &[
     (
         "gpu_video/src/session.rs",
         "the first stream of the decoder's context (gpu_video names no other engine crate)",
+    ),
+    (
+        "gpu_video/src/ffi.rs",
+        "NVDEC's decoder, made and destroyed",
     ),
     (
         "gpu_trt/src/runtime.rs",

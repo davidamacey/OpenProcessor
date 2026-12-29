@@ -29,6 +29,9 @@ use frame_engine::repository::ModelRepository;
 use gpu_frame::{Context, PinnedBuf};
 use gpu_nn::kernels::{Options, open_runtime};
 use gpu_runtime::gated;
+use gpu_video::VideoError;
+use gpu_video::demux::{Mp4Demuxer, PacketSource};
+use gpu_video::session::{DecodedFrame, Decoder, FrameSink, NvdecFactory, ReadsDone};
 
 const MODEL: &str = "yolov11_small_trt_end2end";
 const RELOADS: usize = 5;
@@ -123,6 +126,77 @@ fn a_pinned_buf_dropped_while_another_thread_captures_does_not_break_it() {
     });
     frees.expect("every pinned block is made beside the captures");
     let captures = captures.expect("every capture holds beside the drops");
+    assert!(
+        captures >= MIN_CAPTURES_BESIDE_FREES,
+        "only {captures} captures ran"
+    );
+}
+
+/// How long videos are decoded beside the captures.
+const DECODES_FOR: Duration = Duration::from_secs(10);
+/// The packets decoded of a clip before its decoder is dropped and the next one made.
+const PACKETS: usize = 40;
+
+/// Counts the frames it is handed.
+struct Frames(usize);
+
+impl FrameSink for Frames {
+    fn frame(&mut self, _: &DecodedFrame) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
+        self.0 += 1;
+        Ok(None)
+    }
+}
+
+/// The start of `clip` on a decoder of its own, made and destroyed here; the frames it gave.
+fn decode_start(factory: &NvdecFactory, clip: &std::path::Path) -> Result<usize, VideoError> {
+    let mut demux = Mp4Demuxer::open(clip)?;
+    let mut decoder = factory.decoder(demux.info().codec)?;
+    let mut frames = Frames(0);
+    for _ in 0..PACKETS {
+        let Some(packet) = demux.next_packet()? else {
+            break;
+        };
+        decoder.decode(&packet, &mut frames)?;
+    }
+    decoder.flush(&mut frames)?;
+    Ok(frames.0)
+}
+
+/// A video is decoded while a text model captures the graph of a width it sees for the second time.
+/// The driver invalidates a capture beside `cuvidCreateDecoder` and `cuvidDestroyDecoder`, which no
+/// document says: `gpu_video` makes both take turns with captures.
+#[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+fn a_video_decoded_while_another_thread_captures_does_not_break_it() {
+    gpu_parity::inputs::require_gpu_switch();
+    let folder = env_path("OP_VIDEO_SET_V").join("derived/phone_h264");
+    let clip = std::fs::read_dir(&folder)
+        .unwrap_or_else(|e| panic!("{}: {e}", folder.display()))
+        .flatten()
+        .map(|entry| entry.path())
+        .min()
+        .expect("a clip");
+    let factory = NvdecFactory::open(0).expect("libnvcuvid and a card");
+    let stop = AtomicBool::new(false);
+    let (captures, decoded) = std::thread::scope(|s| {
+        let captures = s.spawn(|| capturing(&stop));
+        let started = Instant::now();
+        let mut decoded = Ok(0);
+        while started.elapsed() < DECODES_FOR && !captures.is_finished() {
+            match decode_start(&factory, &clip) {
+                Ok(frames) => decoded = decoded.map(|sum: usize| sum + frames),
+                Err(e) => {
+                    decoded = Err(e);
+                    break;
+                }
+            }
+        }
+        stop.store(true, Ordering::Relaxed);
+        (captures.join().expect("the capturing thread"), decoded)
+    });
+    println!("captures: {captures:?}, frames: {decoded:?}");
+    assert!(decoded.expect("every clip decodes beside the captures") > 0);
+    let captures = captures.expect("every capture holds beside the decoder");
     assert!(
         captures >= MIN_CAPTURES_BESIDE_FREES,
         "only {captures} captures ran"
