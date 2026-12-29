@@ -45,7 +45,7 @@ use cudakit::cudarc::driver::{CudaEvent, CudaStream};
 use gpu_runtime::{MAX_IN_FLIGHT, TransferSink};
 
 use super::{CapturedSession, ReadMode};
-use crate::net::cuda::run::{KeptLayout, ReadLayout};
+use crate::net::cuda::run::{KeptLayout, ReadLayout, wait_for_card};
 use crate::net::cuda::{
     CompactRead, Completion, Consumed, CudaRunError, DeviceSource, Read, Readback, expect_total,
 };
@@ -341,8 +341,7 @@ impl CapturedSession {
             ));
         };
         let block = landed_block(launched)?;
-        block.readback.sink().stream_wait();
-        block.done.synchronize()?;
+        wait_for_card(block.readback.sink().as_ref(), &block.done)?;
         block.readback.take_read(layout)
     }
 
@@ -366,8 +365,7 @@ impl CapturedSession {
                 .block
                 .as_mut()
                 .ok_or_else(|| CudaRunError::Operands("a batch already landed".into()))?;
-            block.readback.sink().stream_wait();
-            block.done.synchronize()?;
+            wait_for_card(block.readback.sink().as_ref(), &block.done)?;
             let Queued::Compact(layout) = &launched.queued else {
                 return Err(CudaRunError::Operands(
                     "a compact read waited for on a batch launched with the full read".into(),
