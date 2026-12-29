@@ -372,8 +372,9 @@ $S1 $C cargo test -p gpu_nn --features kernels --test gpu -- norm --ignored --no
 - **Proves:** on the card the narrow entry writes the bytes of the block-per-row entry for 1, 2, 7, 80, 255, 256
   and 257 classes (`the_narrow_arg_max_writes_the_bytes_of_the_block_per_row_entry`), and a one-class decode
   gives the host rows (`a_one_class_decode_on_the_card_gives_the_host_rows`).
-- **Pass:** green. Then each test is seen red once with a planted fault and the compiler cache off: `>=` for `>`
-  in the scan (ties), the NaN key dropped.
+- **Pass:** green. Then the test is seen red once per planted fault with the compiler cache off: the scan compares
+  the scores alone with `>=` (the last of equal scores wins), and the NaN key dropped. `>=` for `>` on the whole key
+  is no fault: a key holds the index, so no two are equal.
 - **Record:** the lane's hand-back; plan 34 section D.
 
 **S2.3 Narrow arg-max: one commit, one merge.** One commit holds the kernel source, the PTX, the cubins, the
