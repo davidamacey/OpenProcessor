@@ -406,8 +406,8 @@ acceptance: ## Scripted end-to-end acceptance run against an isolated stack (ACC
 	scripts/release/acceptance_run.sh $(ACC_ARGS)
 
 .PHONY: release
-release: ## Build + Trivy-scan + push every published image; writes images.lock
-	scripts/release/build_and_publish.sh --push
+release: ## Scan + push the tested images of RECORD=<round folder>/built-images.tsv; writes images.lock
+	scripts/release/build_and_publish.sh --push --record "$(RECORD)"
 
 .PHONY: release-promote
 release-promote: ## Point :latest at the released images of images.lock (after post_release_verify.sh passes)

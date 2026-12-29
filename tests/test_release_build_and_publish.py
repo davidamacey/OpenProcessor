@@ -97,7 +97,8 @@ def sandbox(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def fake_bin(tmp_path: Path) -> Path:
-    """PATH dir with shims. docker/trivy default to trivially succeeding."""
+    """PATH dir with shims. docker/trivy default to trivially succeeding. The fake docker keeps an image ID
+    per tag: a build makes a new one and `tag` copies it."""
     bindir = tmp_path / 'bin'
     bindir.mkdir()
 
@@ -109,8 +110,23 @@ def fake_bin(tmp_path: Path) -> Path:
         bindir / 'docker',
         f"""
 echo "$@" >> "{calls_log}"
+ids="{tmp_path}/image_ids"
+id_file() {{ printf '%s/%s' "$ids" "$(printf '%s' "$1" | sha256sum | cut -d' ' -f1)"; }}
 case "$1" in
-    build) exit 0 ;;
+    build)
+        mkdir -p "$ids"
+        id="sha256:$(printf '%s ' "$$" "$RANDOM" "$@" | sha256sum | cut -d' ' -f1)"
+        while (($# > 1)); do
+            [[ $1 != --tag ]] || echo "$id" > "$(id_file "$2")"
+            shift
+        done
+        exit 0
+        ;;
+    tag)
+        mkdir -p "$ids"
+        if [[ $2 == sha256:* ]]; then echo "$2" > "$(id_file "$3")"; else cp "$(id_file "$2")" "$(id_file "$3")"; fi
+        exit
+        ;;
     push) exit 0 ;;
     buildx)
         # `imagetools inspect REF`: the digest a push of REF left, another one for a tag moved since
@@ -129,6 +145,7 @@ case "$1" in
         case "$2" in
             inspect)
                 [[ "$*" != *RootFS.Layers* ]] || {{ echo '["{diff_id('only-layer')}"]'; exit 0; }}
+                [[ "$*" != *"--format {{{{.Id}}}}"* ]] || {{ cat "$(id_file "$3")"; exit; }}
                 # fabricate a stable digest from the ref, which comes before or after the --format
                 tag="$3"
                 [[ "$tag" != -* ]] || tag="${{@: -1}}"
@@ -170,6 +187,23 @@ def _run(sandbox: Path, fake_bin: Path, args: list[str], env_extra: dict[str, st
     )
 
 
+def _record(sandbox: Path) -> Path:
+    return sandbox.parent / 'built-images.tsv'
+
+
+def _push(
+    sandbox: Path,
+    fake_bin: Path,
+    args: list[str] | None = None,
+    env_extra: dict[str, str] | None = None,
+):
+    """The release's two steps: a dry run that builds and records, then a push of what was recorded."""
+    args = [*(args or []), '--record', str(_record(sandbox))]
+    built = _run(sandbox, fake_bin, ['--dry-run', *args], env_extra)
+    assert built.returncode == 0, built.stderr
+    return _run(sandbox, fake_bin, ['--push', *args], env_extra)
+
+
 def test_no_mode_flag_is_misuse(sandbox: Path, fake_bin: Path) -> None:
     result = _run(sandbox, fake_bin, [])
     assert result.returncode == 2
@@ -203,7 +237,7 @@ def test_push_writes_images_lock_with_every_key_and_leaves_the_manifest(
     sandbox: Path, fake_bin: Path
 ) -> None:
     manifest_before = (sandbox / 'release-manifest.txt').read_text()
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api,frame_engine'])
+    result = _push(sandbox, fake_bin, ['--only', 'api,frame_engine'])
     assert result.returncode == 0, result.stderr
 
     lock = sandbox / 'images.lock'
@@ -234,7 +268,7 @@ def test_refuses_to_write_the_installer_manifest(sandbox: Path, fake_bin: Path) 
     result = _run(
         sandbox,
         fake_bin,
-        ['--push', '--only', 'api'],
+        ['--push', '--only', 'api', '--record', str(_record(sandbox))],
         env_extra={'IMAGES_LOCK_SUMS_FILE': str(sandbox / 'release-manifest.txt')},
     )
     assert result.returncode == 2
@@ -242,7 +276,7 @@ def test_refuses_to_write_the_installer_manifest(sandbox: Path, fake_bin: Path) 
 
 
 def test_namespace_override_applies_to_lock(sandbox: Path, fake_bin: Path) -> None:
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api', '--namespace', 'acmeco'])
+    result = _push(sandbox, fake_bin, ['--only', 'api', '--namespace', 'acmeco'])
     assert result.returncode == 0, result.stderr
     lock = (sandbox / 'images.lock').read_text()
     assert 'acmeco/openprocessor:' in lock
@@ -250,9 +284,7 @@ def test_namespace_override_applies_to_lock(sandbox: Path, fake_bin: Path) -> No
 
 
 def test_namespace_env_var_default(sandbox: Path, fake_bin: Path) -> None:
-    result = _run(
-        sandbox, fake_bin, ['--push', '--only', 'api'], env_extra={'OP_IMAGE_NAMESPACE': 'envns'}
-    )
+    result = _push(sandbox, fake_bin, ['--only', 'api'], env_extra={'OP_IMAGE_NAMESPACE': 'envns'})
     assert result.returncode == 0, result.stderr
     lock = (sandbox / 'images.lock').read_text()
     assert 'envns/openprocessor:' in lock
@@ -260,7 +292,7 @@ def test_namespace_env_var_default(sandbox: Path, fake_bin: Path) -> None:
 
 def test_refuses_dirty_worktree_on_push(sandbox: Path, fake_bin: Path) -> None:
     (sandbox / 'VERSION').write_text('1.2.3\n#dirty\n')
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api'])
+    result = _run(sandbox, fake_bin, ['--push', '--record', 'r.tsv', '--only', 'api'])
     assert result.returncode == 1
     assert 'dirty' in result.stderr.lower()
     assert not (sandbox / 'images.lock').exists()
@@ -273,7 +305,9 @@ def test_dirty_worktree_allowed_for_dry_run_with_allow_dirty(sandbox: Path, fake
 
 
 def test_push_with_allow_dirty_is_refused_before_any_build(sandbox: Path, fake_bin: Path) -> None:
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api', '--allow-dirty'])
+    result = _run(
+        sandbox, fake_bin, ['--push', '--only', 'api', '--record', 'r.tsv', '--allow-dirty']
+    )
     assert result.returncode == 2, result.stderr
     assert '--push does not take --allow-dirty' in result.stderr
     assert not (fake_bin.parent / 'docker_calls.log').exists()
@@ -281,7 +315,9 @@ def test_push_with_allow_dirty_is_refused_before_any_build(sandbox: Path, fake_b
 
 
 def test_version_tag_mismatch_is_a_gate_failure(sandbox: Path, fake_bin: Path) -> None:
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api', '--version', 'v9.9.9'])
+    result = _run(
+        sandbox, fake_bin, ['--push', '--record', 'r.tsv', '--only', 'api', '--version', 'v9.9.9']
+    )
     assert result.returncode == 1
     assert '9.9.9' in result.stderr
 
@@ -415,7 +451,7 @@ def test_missing_trivy_binary_warns_but_does_not_block_dry_run(
 
 
 def test_push_without_trivy_exits_3(sandbox: Path, tmp_path: Path) -> None:
-    result = _run_without_trivy(sandbox, tmp_path, ['--push', '--only', 'api'])
+    result = _run_without_trivy(sandbox, tmp_path, ['--push', '--record', 'r.tsv', '--only', 'api'])
     assert result.returncode == 3, result.stderr
     assert 'trivy' in result.stderr.lower()
     assert not (sandbox / 'images.lock').exists()
@@ -427,7 +463,7 @@ def test_release_lock_round_trips_through_the_installer_parser(
     """K-1: the lock the release script writes is exactly what the installer
     reads: same key names (both come from scripts/lib/image_keys.sh), every
     key present and digest-pinned, none rejected by the installer's validator."""
-    result = _run(sandbox, fake_bin, ['--push'])
+    result = _push(sandbox, fake_bin)
     assert result.returncode == 0, result.stderr
     lock = sandbox / 'images.lock'
     check = subprocess.run(
@@ -477,7 +513,7 @@ def test_the_cropwright_image_is_run_through_nginx_before_anything_is_pushed(
 
 def test_push_pushes_the_version_tags_only(sandbox: Path, fake_bin: Path) -> None:
     """:latest moves last, by --promote, once the published version is verified."""
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api'])
+    result = _push(sandbox, fake_bin, ['--only', 'api'])
     assert result.returncode == 0, result.stderr
     calls = _docker_calls(fake_bin)
     assert [c for c in calls if c.startswith('push ')] == ['push davidamacey/openprocessor:1.2.3']
@@ -486,7 +522,7 @@ def test_push_pushes_the_version_tags_only(sandbox: Path, fake_bin: Path) -> Non
 
 def _released(sandbox: Path, fake_bin: Path) -> dict[str, str]:
     """images.lock as a push of api and server leaves it; the docker log starts again from here."""
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api,server'])
+    result = _push(sandbox, fake_bin, ['--only', 'api,server'])
     assert result.returncode == 0, result.stderr
     (fake_bin.parent / 'docker_calls.log').unlink()
     lines = (sandbox / 'images.lock').read_text().splitlines()
@@ -555,7 +591,7 @@ def test_prerelease_version_is_refused_so_latest_is_stable_only(
 ) -> None:
     (sandbox / 'VERSION').write_text('1.2.3-rc1\n')
     subprocess.run(['git', 'commit', '-q', '-am', 'rc'], cwd=sandbox, check=True)
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api'])
+    result = _run(sandbox, fake_bin, ['--push', '--record', 'r.tsv', '--only', 'api'])
     assert result.returncode != 0
     assert 'plain X.Y.Z semver' in result.stderr
     log = fake_bin.parent / 'docker_calls.log'
@@ -630,9 +666,11 @@ def test_image_audit_blocks_a_release_before_any_push(
         'case "$1" in run) echo /opt/openprocessor/model_repo_seed/x__y/1/model.onnx ;; esac\n'
         'exit 0',
     )
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api'])
+    record = str(_record(sandbox))
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api', '--record', record])
     assert result.returncode == 1
     assert 'model.onnx' in result.stderr
+    assert not _record(sandbox).exists()
     text = calls.read_text()
     assert 'run --rm --network none' in text
     assert 'push ' not in text
@@ -649,7 +687,9 @@ def test_image_audit_listing_failure_fails_clearly_and_runs_as_root(
         'echo /app/partial; exit 1 ;; esac\n'
         'exit 0',
     )
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api'])
+    result = _run(
+        sandbox, fake_bin, ['--dry-run', '--only', 'api', '--record', str(_record(sandbox))]
+    )
     assert result.returncode == 1
     assert 'image audit cannot complete' in result.stderr
     assert 'exit 1' in result.stderr
@@ -703,7 +743,7 @@ def test_root_dockerfile_builds_every_target_in_cache_friendly_order(
 
 
 def test_only_accepts_export_and_lock_records_it(sandbox: Path, fake_bin: Path) -> None:
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'export'])
+    result = _push(sandbox, fake_bin, ['--only', 'export'])
     assert result.returncode == 0, result.stderr
     lock = (sandbox / 'images.lock').read_text()
     assert 'export=davidamacey/openprocessor-export:1.2.3@sha256:' in lock
@@ -711,7 +751,7 @@ def test_only_accepts_export_and_lock_records_it(sandbox: Path, fake_bin: Path) 
 
 def _lock_without(sandbox: Path, fake_bin: Path, missing: str) -> dict[str, str]:
     """A full lock as a release leaves it, minus the line of ``missing``."""
-    assert _run(sandbox, fake_bin, ['--push']).returncode == 0
+    assert _push(sandbox, fake_bin).returncode == 0
     lock = sandbox / 'images.lock'
     kept = [ln for ln in lock.read_text().splitlines() if not ln.startswith(f'{missing}=')]
     lock.write_text('\n'.join(kept) + '\n')
@@ -825,7 +865,11 @@ def test_scan_severity_changes_the_gate(sandbox: Path, fake_bin: Path, tmp_path:
 def test_push_refuses_a_scan_gate_without_critical(
     sandbox: Path, fake_bin: Path, severity: str
 ) -> None:
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api', '--scan-severity', severity])
+    result = _run(
+        sandbox,
+        fake_bin,
+        ['--push', '--record', 'r.tsv', '--only', 'api', '--scan-severity', severity],
+    )
     assert result.returncode == 2, result.stderr
     assert 'CRITICAL' in result.stderr
     calls = fake_bin.parent / 'docker_calls.log'
@@ -837,9 +881,7 @@ def test_push_accepts_a_wider_gate_that_keeps_critical(
 ) -> None:
     log = tmp_path / 'trivy.calls'
     _write_shim(fake_bin / 'trivy', f'echo "$@" >> {log}; exit 0')
-    result = _run(
-        sandbox, fake_bin, ['--push', '--only', 'api', '--scan-severity', 'HIGH,CRITICAL']
-    )
+    result = _push(sandbox, fake_bin, ['--only', 'api', '--scan-severity', 'HIGH,CRITICAL'])
     assert result.returncode == 0, result.stderr
     assert '--severity HIGH,CRITICAL' in log.read_text()
 
@@ -856,7 +898,7 @@ def test_no_scan_dry_run_builds_without_running_trivy(
 
 
 def test_no_scan_with_push_is_refused_before_any_build(sandbox: Path, fake_bin: Path) -> None:
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'api', '--no-scan'])
+    result = _run(sandbox, fake_bin, ['--push', '--only', 'api', '--record', 'r.tsv', '--no-scan'])
     assert result.returncode == 2, result.stderr
     assert '--no-scan is valid only with --dry-run' in result.stderr
     calls = fake_bin.parent / 'docker_calls.log'
@@ -964,7 +1006,9 @@ def test_a_build_without_the_size_check_says_so_only_in_a_dry_run(
     result = _run(sandbox, fake_bin, ['--dry-run', '--no-sizes'])
     assert result.returncode == 0, result.stderr
     assert not [c for c in _docker_calls(fake_bin) if c.startswith('save ')]
-    assert _run(sandbox, fake_bin, ['--push', '--no-sizes']).returncode == 2
+    refused = _run(sandbox, fake_bin, ['--push', '--record', 'r.tsv', '--no-sizes'])
+    assert refused.returncode == 2
+    assert '--no-sizes is valid only with --dry-run' in refused.stderr
     assert _run(sandbox, fake_bin, ['--sizes-only', '--only', 'api']).returncode == 2
 
 
@@ -987,10 +1031,14 @@ exec {fake_bin}/docker-real "$@\"""",
     args = ['--dry-run', '--only', 'server,segmenter']
     result = _run(sandbox, fake_bin, args)
     assert result.returncode == 0, result.stderr
-    result = _run(sandbox, fake_bin, ['--push', '--only', 'server,postgres,segmenter'])
+    record = str(_record(sandbox))
+    result = _run(
+        sandbox, fake_bin, ['--dry-run', '--only', 'server,postgres,segmenter', '--record', record]
+    )
     assert result.returncode == 1, result.stderr
     assert 'one or more builds failed' in result.stderr
     assert result.stderr.count('audit clean') == 2
+    assert not _record(sandbox).exists()
     assert not [c for c in _docker_calls(fake_bin) if c.startswith('push ')]
 
 
@@ -1001,6 +1049,166 @@ def test_a_subset_build_does_not_run_the_size_check(
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api'])
     assert result.returncode == 0, result.stderr
     assert ' save ' not in f' {calls.read_text()}'
+
+
+# --- --record: what is published is what was built and tested ------------------------------
+
+
+def _record_rows(sandbox: Path) -> dict[str, tuple[str, str]]:
+    rows = [line.split('\t') for line in _record(sandbox).read_text().splitlines()]
+    return {svc: (image_id, commit) for svc, image_id, commit in rows}
+
+
+def _head(sandbox: Path) -> str:
+    return subprocess.run(
+        ['git', 'rev-parse', 'HEAD'], cwd=sandbox, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _build_and_record(sandbox: Path, fake_bin: Path, only: str, *extra: str) -> None:
+    args = ['--dry-run', '--only', only, '--record', str(_record(sandbox)), *extra]
+    result = _run(sandbox, fake_bin, args)
+    assert result.returncode == 0, result.stderr
+    (fake_bin.parent / 'docker_calls.log').unlink()
+
+
+def _publish(sandbox: Path, fake_bin: Path, mode: str, only: str):
+    return _run(sandbox, fake_bin, [mode, '--only', only, '--record', str(_record(sandbox))])
+
+
+def _assert_nothing_published(sandbox: Path, fake_bin: Path) -> None:
+    log = fake_bin.parent / 'docker_calls.log'
+    calls = log.read_text().splitlines() if log.exists() else []
+    assert not [c for c in calls if c.startswith(('push ', 'build '))]
+    assert not [c for c in calls if c.startswith('tag ') and ' davidamacey/' in c]
+    assert not (sandbox / 'images.lock').exists()
+
+
+def test_a_recorded_build_names_each_image_its_id_and_the_commit(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    _build_and_record(
+        sandbox, fake_bin, 'api,server', '--namespace', 'op-local', '--local-tag-suffix', '-r3-x'
+    )
+    rows = _record_rows(sandbox)
+    assert set(rows) == {'api', 'server'}
+    assert rows['api'][0] != rows['server'][0]
+    assert all(i.startswith('sha256:') and c == _head(sandbox) for i, c in rows.values())
+
+
+def test_push_publishes_the_recorded_images_without_building(sandbox: Path, fake_bin: Path) -> None:
+    """The round builds under its own namespace and tag; the push names those same images for the release."""
+    _build_and_record(
+        sandbox, fake_bin, 'api,server', '--namespace', 'op-local', '--local-tag-suffix', '-r3-x'
+    )
+    rows = _record_rows(sandbox)
+    result = _publish(sandbox, fake_bin, '--push', 'api,server')
+    assert result.returncode == 0, result.stderr
+    calls = _docker_calls(fake_bin)
+    assert not [c for c in calls if c.startswith('build ')]
+    assert f'tag {rows["api"][0]} davidamacey/openprocessor:1.2.3' in calls
+    assert f'tag {rows["server"][0]} davidamacey/openprocessor-server:1.2.3' in calls
+    assert 'push davidamacey/openprocessor:1.2.3' in calls
+    assert 'api=davidamacey/openprocessor:1.2.3@sha256:' in (sandbox / 'images.lock').read_text()
+
+
+def test_retag_names_the_recorded_images_and_publishes_nothing(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    _build_and_record(sandbox, fake_bin, 'api', '--namespace', 'op-local')
+    image_id = _record_rows(sandbox)['api'][0]
+    result = _publish(sandbox, fake_bin, '--retag', 'api')
+    assert result.returncode == 0, result.stderr
+    calls = _docker_calls(fake_bin)
+    assert f'tag {image_id} davidamacey/openprocessor:1.2.3' in calls
+    assert not [c for c in calls if c.startswith(('push ', 'build ', 'pull '))]
+    assert not (sandbox / 'images.lock').exists()
+
+
+@pytest.mark.parametrize('mode', ['--push', '--retag'])
+def test_a_service_without_a_record_is_refused_by_name(
+    sandbox: Path, fake_bin: Path, mode: str
+) -> None:
+    _build_and_record(sandbox, fake_bin, 'api')
+    result = _publish(sandbox, fake_bin, mode, 'api,server')
+    assert result.returncode == 1, result.stderr
+    assert 'server: no record' in result.stderr
+    _assert_nothing_published(sandbox, fake_bin)
+
+
+def test_a_missing_record_file_is_refused(sandbox: Path, fake_bin: Path) -> None:
+    result = _publish(sandbox, fake_bin, '--push', 'api')
+    assert result.returncode == 1, result.stderr
+    assert 'api: no record' in result.stderr
+    _assert_nothing_published(sandbox, fake_bin)
+
+
+def test_a_record_of_another_commit_is_refused(sandbox: Path, fake_bin: Path) -> None:
+    _build_and_record(sandbox, fake_bin, 'api')
+    (sandbox / 'NOTES').write_text('after the tested build\n')
+    subprocess.run(['git', 'add', 'NOTES'], cwd=sandbox, check=True)
+    subprocess.run(['git', 'commit', '-q', '-m', 'later'], cwd=sandbox, check=True)
+    result = _publish(sandbox, fake_bin, '--push', 'api')
+    assert result.returncode == 1, result.stderr
+    assert 'api: recorded build is of commit' in result.stderr
+    _assert_nothing_published(sandbox, fake_bin)
+
+
+def test_an_image_that_changed_since_the_record_is_refused(sandbox: Path, fake_bin: Path) -> None:
+    """The record's images are held under op-local/<image>:<version>-tested, so a round's cleanup cannot remove
+    them; a hold tag that names another image (or none) stops the push."""
+    _build_and_record(sandbox, fake_bin, 'api,server')
+    subprocess.run(
+        [
+            str(fake_bin / 'docker'),
+            'tag',
+            'sha256:' + 'f' * 64,
+            'op-local/openprocessor-server:1.2.3-tested',
+        ],
+        check=True,
+    )
+    result = _publish(sandbox, fake_bin, '--push', 'api,server')
+    assert result.returncode == 1, result.stderr
+    assert (
+        'server: op-local/openprocessor-server:1.2.3-tested is not the recorded image'
+        in result.stderr
+    )
+    _assert_nothing_published(sandbox, fake_bin)
+
+
+def test_a_failed_recorded_build_removes_the_old_record(sandbox: Path, fake_bin: Path) -> None:
+    _build_and_record(sandbox, fake_bin, 'api')
+    docker = fake_bin / 'docker'
+    docker.rename(fake_bin / 'docker-real')
+    _write_shim(docker, f'[[ $1 != build ]] || exit 1\nexec {fake_bin}/docker-real "$@"')
+    result = _run(
+        sandbox, fake_bin, ['--dry-run', '--only', 'api', '--record', str(_record(sandbox))]
+    )
+    assert result.returncode == 1
+    assert not _record(sandbox).exists()
+
+
+@pytest.mark.parametrize(
+    ('args', 'message'),
+    [
+        (['--push', '--only', 'api'], '--push needs --record'),
+        (['--retag', '--only', 'api'], '--retag needs --record'),
+        (['--push', '--record', ''], '--push needs --record'),
+        (['--scan-only', '--record', 'r.tsv'], '--record goes with --dry-run, --retag or --push'),
+        (
+            ['--push', '--record', 'r.tsv', '--os-refresh', 'x'],
+            '--os-refresh and --rev are build options',
+        ),
+        (
+            ['--retag', '--record', 'r.tsv', '--rev', 'HEAD'],
+            '--os-refresh and --rev are build options',
+        ),
+    ],
+)
+def test_record_flag_misuse(sandbox: Path, fake_bin: Path, args: list[str], message: str) -> None:
+    result = _run(sandbox, fake_bin, args)
+    assert result.returncode == 2, result.stderr
+    assert message in result.stderr
 
 
 # --- --scan-only: the round scans the images it already built -----------------

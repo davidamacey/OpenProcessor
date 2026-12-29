@@ -4,14 +4,15 @@
 # Owner decision (the installer design
 # §11.1 item 2): no CI image builds. This script, run by hand on this host
 # (or via `make release`), builds every published image with the Docker
-# build cache, gates on a Trivy CRITICAL,HIGH scan, and -- only with --push --
-# pushes the version tags and writes images.lock (plus images.lock.sha256)
-# for the installer to verify against. :latest moves last, by --promote, once the
-# published version is verified. images.lock pins every image an
-# install can pull: the ones built here and the third-party ones (vLLM,
-# MLflow, monitoring), whose upstream tags are resolved to
-# digests at release time. Key names come from scripts/lib/image_keys.sh,
-# the same table the installer reads.
+# build cache and gates on a Trivy CRITICAL,HIGH scan. What is published is what
+# was tested: a build records its image IDs (--record), and --push builds
+# nothing, pushes the version tags of those images and writes images.lock (plus
+# images.lock.sha256) for the installer to verify against. :latest moves last,
+# by --promote, once the published version is verified. images.lock pins every
+# image an install can pull: the ones built here and the third-party ones (vLLM,
+# MLflow, monitoring), whose upstream tags are resolved to digests at release
+# time. Key names come from scripts/lib/image_keys.sh, the same table the
+# installer reads.
 #
 # It never touches release-manifest.txt: that is the installer's file list,
 # read by scripts/release/build_deploy_bundle.sh.
@@ -21,14 +22,15 @@
 #
 # Usage:
 #   scripts/release/build_and_publish.sh --dry-run
-#   scripts/release/build_and_publish.sh --push
-#   scripts/release/build_and_publish.sh --push --only api,frame_engine
+#   scripts/release/build_and_publish.sh --dry-run --record built-images.tsv   (and record what was built)
+#   scripts/release/build_and_publish.sh --retag --record built-images.tsv     (name the record for the release)
+#   scripts/release/build_and_publish.sh --push --record built-images.tsv      (publish what was recorded)
+#   scripts/release/build_and_publish.sh --push --record built-images.tsv --only api,frame_engine
 #   scripts/release/build_and_publish.sh --promote            (point :latest at the digests of images.lock)
 #   scripts/release/build_and_publish.sh --third-party-only   (add the third-party keys images.lock lacks)
-#   scripts/release/build_and_publish.sh --dry-run --allow-dirty   (local dev/test only)
 #   scripts/release/build_and_publish.sh --scan-only   (scan images already built, build nothing)
 #   scripts/release/build_and_publish.sh --sizes-only   (size check of images already built)
-#   scripts/release/build_and_publish.sh --push --os-refresh 2026-11-24T1500   (pin the OS refresh)
+#   scripts/release/build_and_publish.sh --dry-run --os-refresh 2026-11-24T1500   (pin the OS refresh)
 #
 # Warm cache, fresh OS packages: every Dockerfile that runs an OS package upgrade declares
 # `ARG OS_PACKAGES_REFRESH` before that RUN. A RUN's cache key includes the ARG values declared
@@ -102,12 +104,13 @@ THIRD_PARTY_KEYS="$(image_keys third | tr '\n' ' ')"
 
 # ── args ──────────────────────────────────────────────────────────────────
 
-MODE="" # "dry-run", "push", "promote", "third-party", "scan" or "sizes"
+MODE="" # "dry-run", "retag", "push", "promote", "third-party", "scan" or "sizes"
 ONLY=""
 VERSION_OVERRIDE=""
 ALLOW_DIRTY=false
 LOCAL_TAG_SUFFIX=""
-BUILD_REV="HEAD"
+BUILD_REV=""                  # --rev; a build takes HEAD without it
+RECORD_FILE=""                # --record: written by a build, read by --retag and --push
 SCAN_SEVERITY="CRITICAL,HIGH" # the gate: the same severity as the CI image scan (security-scan.yml)
 NO_SCAN=false                 # --no-scan: dry-run only, the round scans in a step of its own (--scan-only)
 NO_SIZES=false                # --no-sizes: dry-run only, the round checks the sizes in a step of its own (--sizes-only)
@@ -117,13 +120,18 @@ OS_REFRESH="" # value of the OS_PACKAGES_REFRESH build arg; default: today (UTC)
 
 usage() {
     cat >&2 << 'EOF'
-Usage: build_and_publish.sh (--dry-run|--push|--promote|--third-party-only|--scan-only|--sizes-only) [--only svc1,svc2] [--version vX.Y.Z]
+Usage: build_and_publish.sh (--dry-run|--retag|--push|--promote|--third-party-only|--scan-only|--sizes-only) [--only svc1,svc2] [--version vX.Y.Z]
                              [--namespace NAME] [--allow-dirty] [--local-tag-suffix SUF] [--rev REV]
                              [--scan-severity LIST] [--no-scan] [--no-sizes] [--report-dir DIR] [--scan-results FILE]
-                             [--os-refresh VALUE]
+                             [--os-refresh VALUE] [--record FILE]
 
   --dry-run           build + scan every selected image, never push
-  --push              build + scan + push the version tags, resolve third-party digests, write images.lock
+  --retag             tag the images of --record under their release names; builds, scans and pushes nothing
+  --push              tag the images of --record, scan them, push the version tags, resolve third-party digests,
+                      write images.lock; builds nothing
+  --record FILE       with --dry-run: write `service<TAB>image ID<TAB>commit` of every image built, and hold each
+                      as op-local/<image>:<version>-tested. With --retag and --push (required): the images to take;
+                      refused unless every selected one is recorded, was built from HEAD and is unchanged
   --promote           point :latest at the images images.lock pins, in the registry (builds, pulls and pushes
                       no layers); refused unless each version tag there still has the digest of its lock line
   --third-party-only  add the third-party keys images.lock lacks (pull, resolve the digest) and rewrite
@@ -162,6 +170,9 @@ while (($# > 0)); do
     case "$1" in
         --dry-run)
             MODE="dry-run"; shift
+            ;;
+        --retag)
+            MODE="retag"; shift
             ;;
         --push)
             MODE="push"; shift
@@ -211,6 +222,9 @@ while (($# > 0)); do
         --scan-results)
             SCAN_RESULTS="$2"; shift 2
             ;;
+        --record)
+            RECORD_FILE="${2-}"; shift 2
+            ;;
         --os-refresh)
             OS_REFRESH="${2-}"
             [[ -n "$OS_REFRESH" ]] || {
@@ -228,11 +242,28 @@ while (($# > 0)); do
 done
 
 [[ -n "$MODE" ]] || {
-    err "one of --dry-run, --push, --promote, --third-party-only, --scan-only or --sizes-only is required"; exit "$EXIT_MISUSE"
+    err "one of --dry-run, --retag, --push, --promote, --third-party-only, --scan-only or --sizes-only is required"; exit "$EXIT_MISUSE"
 }
 [[ "$MODE" == third-party && -n "$ONLY" ]] && {
     err "--third-party-only takes no --only: it touches no image of ours"; exit "$EXIT_MISUSE"
 }
+case "$MODE" in
+    retag | push)
+        [[ -n "$RECORD_FILE" ]] || {
+            err "--$MODE needs --record FILE: it takes the images a build recorded"; exit "$EXIT_MISUSE"
+        }
+        [[ -z "$OS_REFRESH" && -z "$BUILD_REV" ]] || {
+            err "--os-refresh and --rev are build options: --$MODE builds nothing"; exit "$EXIT_MISUSE"
+        }
+        ;;
+    dry-run) ;;
+    *)
+        [[ -z "$RECORD_FILE" ]] || {
+            err "--record goes with --dry-run, --retag or --push"; exit "$EXIT_MISUSE"
+        }
+        ;;
+esac
+BUILD_REV="${BUILD_REV:-HEAD}"
 OS_REFRESH="${OS_REFRESH:-$(date -u +%Y-%m-%d)}"
 # --scan-severity may widen the gate for a push, never drop CRITICAL from it.
 if [[ "$MODE" == push && ",${SCAN_SEVERITY}," != *",CRITICAL,"* ]]; then
@@ -316,14 +347,15 @@ REVISION="${BUILD_COMMIT:0:7}"
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 log "version=$VERSION namespace=$OP_IMAGE_NAMESPACE mode=$MODE services=${SERVICES[*]}"
-log "OS_PACKAGES_REFRESH=$OS_REFRESH (a new value re-runs each image's OS package upgrade)"
+[[ "$MODE" != dry-run ]] \
+    || log "OS_PACKAGES_REFRESH=$OS_REFRESH (a new value re-runs each image's OS package upgrade)"
 
 command -v "$DOCKER_BIN" > /dev/null 2>&1 || {
     err "$DOCKER_BIN not found"; exit "$EXIT_PRECONDITION"
 }
 
-# A scan and a size check read the built images only: no build context.
-if [[ "$MODE" != scan && "$MODE" != sizes && "$MODE" != promote ]]; then
+# Only a build needs a build context.
+if [[ "$MODE" == dry-run ]]; then
     EXPORT_DIR="$(mktemp -d)"
     trap 'rm -rf "$EXPORT_DIR"' EXIT
     git -C "$REPO_ROOT" archive --format=tar "$BUILD_COMMIT" | tar -x -C "$EXPORT_DIR" \
@@ -337,7 +369,7 @@ if [[ "$MODE" != scan && "$MODE" != sizes && "$MODE" != promote ]]; then
 fi
 
 HAVE_TRIVY=true
-if [[ "$MODE" != sizes && "$MODE" != promote ]] && ! command -v "$TRIVY_BIN" > /dev/null 2>&1; then
+if [[ "$MODE" != sizes && "$MODE" != retag && "$MODE" != promote ]] && ! command -v "$TRIVY_BIN" > /dev/null 2>&1; then
     if [[ "$MODE" == "push" || "$MODE" == scan ]]; then
         err "$TRIVY_BIN not found: no push and no --scan-only without the scan gate (install trivy)"
         exit "$EXIT_PRECONDITION"
@@ -482,6 +514,57 @@ build_service() {
     audit_image "$svc" "$tag" || rc=1
     [[ "$svc" != cropwright ]] || smoke_cropwright "$tag" || rc=1
     return "$rc"
+}
+
+# ── build record ─────────────────────────────────────────────────────────────
+# --record names, per service, the image a build made and the commit it was built from. --retag and
+# --push take those images and build nothing: a second build would give other image IDs (the build date
+# and the OS package upgrade are part of an image). The recorded images are also held under a tag of
+# their own, so that removing the build's tags (the test round's cleanup) does not remove them.
+
+hold_tag() { echo "op-local/$(image_key_field "$1" image):${VERSION}-tested"; }
+
+image_id() { "$DOCKER_BIN" image inspect "$1" --format '{{.Id}}' 2> /dev/null; }
+
+write_record() {
+    local svc id rows=""
+    for svc in "${SERVICES[@]}"; do
+        id="$(image_id "$(version_tag "$svc")")" && "$DOCKER_BIN" tag "$id" "$(hold_tag "$svc")" || {
+            err "could not record the image of $svc"; return 1
+        }
+        rows+="${svc}"$'\t'"${id}"$'\t'"${BUILD_COMMIT}"$'\n'
+    done
+    printf '%s' "$rows" > "$RECORD_FILE" || return 1
+    ok "recorded ${#SERVICES[@]} image(s) of commit ${BUILD_COMMIT:0:12} in $RECORD_FILE"
+}
+
+# name_recorded: tag every selected image of the record with its release name. Nothing is tagged unless
+# every one of them is recorded, was built from HEAD and is still the image it was.
+name_recorded() {
+    local svc id commit head bad=false
+    local -A recorded=()
+    head="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+    for svc in "${SERVICES[@]}"; do
+        id="" commit=""
+        [[ ! -f "$RECORD_FILE" ]] || read -r _ id commit < <(grep "^${svc}"$'\t' "$RECORD_FILE") || true
+        if [[ -z "$id" ]]; then
+            err "$svc: no record in $RECORD_FILE"
+            bad=true
+        elif [[ "$commit" != "$head" ]]; then
+            err "$svc: recorded build is of commit ${commit:0:12}, HEAD is ${head:0:12}"
+            bad=true
+        elif [[ "$(image_id "$(hold_tag "$svc")")" != "$id" ]]; then
+            err "$svc: $(hold_tag "$svc") is not the recorded image $id"
+            bad=true
+        else
+            recorded[$svc]="$id"
+        fi
+    done
+    [[ "$bad" == false ]] || return 1
+    for svc in "${SERVICES[@]}"; do
+        "$DOCKER_BIN" tag "${recorded[$svc]}" "$(version_tag "$svc")" || return 1
+        ok "$(version_tag "$svc") is the recorded image ${recorded[$svc]}"
+    done
 }
 
 # ── scan ─────────────────────────────────────────────────────────────────────
@@ -772,13 +855,25 @@ if [[ "$MODE" == sizes ]]; then
     exit 0
 fi
 
-prepare_ffmpeg_base || {
-    err "the ffmpeg base image could not be made"; exit "$EXIT_GATE"
-}
-side_by_side build_service
-$FAILED && {
-    err "one or more builds failed"; exit "$EXIT_GATE"
-}
+if [[ "$MODE" == dry-run ]]; then
+    # a record left by an earlier build must not outlive a build that fails
+    [[ -z "$RECORD_FILE" ]] || rm -f "$RECORD_FILE"
+    prepare_ffmpeg_base || {
+        err "the ffmpeg base image could not be made"; exit "$EXIT_GATE"
+    }
+    side_by_side build_service
+    $FAILED && {
+        err "one or more builds failed"; exit "$EXIT_GATE"
+    }
+    [[ -z "$RECORD_FILE" ]] || write_record || {
+        rm -f "$RECORD_FILE"; exit "$EXIT_GATE"
+    }
+else
+    name_recorded || {
+        err "nothing was published"; exit "$EXIT_GATE"
+    }
+    [[ "$MODE" != retag ]] || exit 0
+fi
 [[ -z "$ONLY" && "$NO_SIZES" != true ]] && check_size_budgets
 
 scan_images
