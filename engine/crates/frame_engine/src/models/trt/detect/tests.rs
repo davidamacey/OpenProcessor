@@ -24,6 +24,7 @@ use crate::models::trt::engine_json::{
 use crate::models::trt::trunk::{TrtTrunk, load_error};
 use crate::models::wired::test_support::{governor, governor_over};
 
+mod oriented;
 mod pose;
 
 const HW: (usize, usize) = (64, 64);
@@ -40,6 +41,25 @@ fn model(name: &str) -> Spec {
         .expect("a template")
         .with_scale("t", [0.5, 0.03125, 1024.0]);
     Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec")
+}
+
+/// A tiny fixture of `yolors` at the task its manifest names.
+fn task_model(name: &str) -> Spec {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../yolors/tests/fixtures")
+        .join(name);
+    let manifest = Manifest::read(&dir).expect("the fixture's model.json");
+    let task = Task::parse(manifest.task.as_deref().unwrap_or("")).expect("a task");
+    let template = Template::builtin(&manifest.architecture, task)
+        .expect("a template")
+        .with_scale("t", [0.5, 0.03125, 1024.0]);
+    Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec")
+}
+
+/// The tail program of `spec` at `HW`.
+fn lowered_tail(spec: &Spec) -> Program {
+    let full = lower(spec, HW).expect("lowers").program;
+    lower_tail(&full).expect("cuts").program
 }
 
 fn shapes() -> [(usize, usize); 2] {

@@ -208,8 +208,8 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
     /// The placement of `name` (folder `at`), a network of `family` with no TensorRT form: the `rust` executor
     /// at `precision` under every setting. The build requests no engine of it ([`crate::models::trt::needed`]),
     /// so no setting sends it to TensorRT or refuses it; the log says so once per load and the gauge carries
-    /// `reason` (the detector tail reads box and pose heads only, so a classifier and the other heads have no
-    /// TensorRT form; the landmark models have no tail).
+    /// `reason` (the detector tail reads box, pose and oriented-box heads only, so a classifier and a
+    /// segmentation head have no TensorRT form; the landmark models have no tail).
     fn rust_only(
         &self,
         (family, name): (Family, &str),

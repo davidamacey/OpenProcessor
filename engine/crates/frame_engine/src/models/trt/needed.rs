@@ -38,7 +38,7 @@ use crate::models::executor::{Executor, ExecutorChoice, verdict as family_verdic
 use crate::models::faces::{self, manifest_hw};
 use crate::models::families::{Family, Folder, detector_shapes};
 use crate::models::rows_precision::{AUTO_TABLE, Switch, TextSwitches};
-use crate::models::yolo::has_tensorrt_form;
+use crate::models::yolo::{has_tensorrt_form, planned_shapes};
 use crate::repository::{ServingConfig, read_config, versions};
 
 /// One engine the settings need.
@@ -125,10 +125,10 @@ type Served = (Vec<ShapeRange>, PrecisionChoice, Option<Rows>);
 /// The profiles `family`'s model (`manifest` its `model.json` text, `architecture` its
 /// `architecture`, `config` its serving config) is served by, and the precision setting that
 /// chooses its engines: one fixed profile per input shape (photos and video share the detectors'
-/// shape set, the face recogniser serves its one), one range for each OCR network. The encoders and the OCR networks take the precision of their own
+/// shape set, which a YOLO network has only for the tasks of [`planned_shapes`]; an oriented-box
+/// model and the face recogniser serve their one), one range for each OCR network. The encoders and the OCR networks take the precision of their own
 /// settings, as the detectors and the face networks do. `None` for a model the executor builds no
-/// engine of (a text tower, a YOLO network that is neither a box detector nor a pose model, a
-/// landmark model).
+/// engine of (a text tower, a YOLO classifier or segmentation network, a landmark model).
 fn served_shapes(
     family: Family,
     (architecture, manifest): (&str, &str),
@@ -144,7 +144,7 @@ fn served_shapes(
                 return Ok(None);
             }
             Ok(Some((
-                fixed_profiles(&detector_shapes(own, true)),
+                fixed_profiles(&planned_shapes(task, own, true)),
                 settings.yolo_precision,
                 None,
             )))

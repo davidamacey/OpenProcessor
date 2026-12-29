@@ -1,6 +1,6 @@
-//! Models that have no TensorRT form (a text tower, a YOLO network that is neither a box detector nor a
-//! pose model, the face landmarker pair) run on the `rust` executor under every executor setting (plan 09
-//! section 4.4, plan 13 section 4.6). A pose model has one and is placed as a detector is.
+//! Models that have no TensorRT form (a text tower, a YOLO classifier or segmentation network, the face
+//! landmarker pair) run on the `rust` executor under every executor setting (plan 09 section 4.4, plan 13
+//! section 4.6). A pose model and an oriented-box model have one and are placed as a detector is.
 
 use super::*;
 
@@ -67,19 +67,13 @@ fn a_pose_network_with_no_engine_is_refused_under_tensorrt_and_under_auto_says_i
 }
 
 #[test]
-fn a_classifier_a_segmentation_and_an_oriented_box_network_run_on_rust_under_every_setting() {
+fn a_classifier_and_a_segmentation_network_run_on_rust_under_every_setting() {
     // their heads are not read by the detector tail and the export builds no engine of them: a setting of
     // `tensorrt` must neither refuse the load for a missing engine nor look for one
-    for name in ["tiny_cls26", "tiny_seg26", "tiny_obb26"] {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../yolors/tests/fixtures")
-            .join(name);
+    for name in ["tiny_cls26", "tiny_seg26"] {
+        let dir = task_fixture(name);
         let manifest = yolors::manifest::Manifest::read(&dir).expect("the manifest");
-        let task = Task::parse(manifest.task.as_deref().unwrap_or("")).expect("a task");
-        let template = Template::builtin(&manifest.architecture, task)
-            .expect("a template")
-            .with_scale("t", [0.5, 0.03125, 1024.0]);
-        let spec = Spec::from_manifest_with(&manifest, &template).expect("a spec");
+        let spec = task_spec(name);
         let hw = manifest.input_hw().expect("a size");
         let at = Folder {
             dir,

@@ -32,6 +32,7 @@ use crate::models::wired::test_support::rows_of_run;
 
 mod accuracy;
 mod no_tensorrt_form;
+mod oriented;
 mod pose;
 mod rows_precision;
 const HW: (usize, usize) = (64, 64);
@@ -244,6 +245,88 @@ fn write_tail_engine(at: &Folder, card: &str, tails: &DetectorTails, roles: &[&s
     std::fs::create_dir_all(&folder).expect("a key folder");
     std::fs::write(folder.join("engine.json"), text).expect("engine.json");
     std::fs::rename(at.dir.join("plan.tmp"), folder.join("engine.plan")).expect("engine.plan");
+}
+
+/// The folder of the `yolors` fixture model `name`.
+fn task_fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../yolors/tests/fixtures")
+        .join(name)
+}
+
+/// The spec of the fixture model `name` at the task its manifest names.
+fn task_spec(name: &str) -> Spec {
+    let manifest = yolors::manifest::Manifest::read(&task_fixture(name)).expect("the fixture");
+    let task = Task::parse(manifest.task.as_deref().unwrap_or("")).expect("a task");
+    let template = Template::builtin(&manifest.architecture, task)
+        .expect("a template")
+        .with_scale("t", [0.5, 0.03125, 1024.0]);
+    Spec::from_manifest_with(&manifest, &template).expect("a spec")
+}
+
+/// A version folder of the fixture model `name`, with no engine.
+fn task_version(name: &str) -> (tempfile::TempDir, Folder) {
+    let root = tempfile::tempdir().expect("a repository");
+    let dir = root.path().join("1");
+    std::fs::create_dir_all(&dir).expect("a version");
+    std::fs::copy(
+        task_fixture(name).join("model.json"),
+        dir.join("model.json"),
+    )
+    .expect("the manifest");
+    let at = Folder {
+        dir,
+        max_batch: MAX_BATCH,
+    };
+    (root, at)
+}
+
+/// A current engine that fills `roles` runs the fixture model `name` on TensorRT with the lease of
+/// its record; one that lacks `missing` is refused by that name.
+fn runs_on_tensorrt_and_is_refused_without(name: &str, roles: &[&str], missing: &str) {
+    let spec = task_spec(name);
+    let tails = DetectorTails::of(&spec, &[HW]).expect("tails");
+    let engine = |roles: &[&str]| {
+        let (root, at) = task_version(name);
+        write_tail_engine(&at, "NVIDIA RTX A6000", &tails, roles);
+        (root, at)
+    };
+    let f = fixture_card();
+    let (s, trt) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    let (_current, at) = engine(roles);
+    let placement = s
+        .place_yolo("det", &at, &spec, &[HW], &f.governor)
+        .expect("placed");
+    assert_eq!(placement.resolution.executor, Executor::TensorRt, "{name}");
+    assert_eq!(placement.resolution.reason, Reason::Chosen, "{name}");
+    let p = placement.trt.as_ref().expect("an engine");
+    assert_eq!(
+        placement.lease(),
+        Some(detector_lease(&p.engine.record, &tails, MAX_BATCH, false).expect("a lease")),
+        "{name}"
+    );
+    let id = ModelId::new("det");
+    let ctx = LoadContext {
+        id: &id,
+        weights: &f.weights,
+        device: &f.dev,
+    };
+    let manifest = yolors::manifest::Manifest::read(&task_fixture(name)).expect("the fixture");
+    s.yolo_on(&ctx, &at, &manifest, &[HW], &placement)
+        .expect("opens on TensorRT");
+    assert_eq!(
+        *trt.opened.lock().expect("lock"),
+        std::slice::from_ref(&p.engine.dir),
+        "{name}"
+    );
+
+    let short: Vec<&str> = roles.iter().copied().filter(|r| *r != missing).collect();
+    let (_short, at) = engine(&short);
+    let why = s
+        .place_yolo("det", &at, &spec, &[HW], &f.governor)
+        .expect_err("a map is missing")
+        .to_string();
+    assert!(why.contains(&format!("\"{missing}\"")), "{name}: {why}");
 }
 
 struct Fixture {

@@ -243,6 +243,35 @@ fn a_pose_tail_makes_its_answers_from_the_key_point_map() {
     }
 }
 
+/// As for the key points: the equality covers the angles only if their map reaches the answers.
+#[test]
+fn an_oriented_tail_makes_its_answers_from_the_angle_map() {
+    for name in ["tiny_obb26", "tiny_obb11"] {
+        let c = case(name);
+        let tail = lower_tail(&c.program).expect(name);
+        let angle = tail
+            .program
+            .steps
+            .iter()
+            .find_map(|step| match step {
+                Step::ObbDecode(o) => Some(o.angle),
+                _ => None,
+            })
+            .expect("an oriented decode");
+        let at = tail
+            .maps
+            .iter()
+            .position(|map| *map == angle)
+            .expect("the angle map is fed");
+        let mut maps = trunk_maps(&c, &tail);
+        let want = run_tail(&c, &tail, &maps);
+        for value in &mut maps[at] {
+            *value += 1.0;
+        }
+        assert_ne!(run_tail(&c, &tail, &maps), want, "{name}");
+    }
+}
+
 #[test]
 fn a_program_with_no_head_step_is_refused() {
     let mut c = case("tiny_detect");

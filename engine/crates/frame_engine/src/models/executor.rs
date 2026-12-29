@@ -167,8 +167,8 @@ pub enum Reason {
     /// A text tower: it has no TensorRT form, so every setting but `rust` runs it on `rust`.
     TextTower,
     /// A network whose task's head has no TensorRT form yet: the TensorRT executor's tail reads a
-    /// box head and a pose head, so a classifier, an oriented-box and a segmentation head are not
-    /// read by it, and every setting but `rust` runs the network on `rust`.
+    /// box head, a pose head and an oriented-box head, so a classifier and a segmentation head are
+    /// not read by it, and every setting but `rust` runs the network on `rust`.
     TaskHead,
     /// A model of the face landmarker: the TensorRT executor has no tail for it, so it has no TensorRT form
     /// and every setting but `rust` runs it on `rust`.
@@ -315,7 +315,7 @@ impl Placement {
 /// The tails of a model placed on TensorRT, by family.
 #[derive(Debug, Clone)]
 pub enum PlacedTails {
-    /// A box detector's or a pose model's.
+    /// A box detector's, a pose model's or an oriented-box model's.
     Detector(Arc<DetectorTails>),
     /// SCRFD's or ArcFace's.
     Faces(Arc<FaceTails>),

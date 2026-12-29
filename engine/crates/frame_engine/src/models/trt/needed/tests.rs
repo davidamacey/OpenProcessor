@@ -731,6 +731,28 @@ fn a_model_made_on_this_install_is_listed_like_a_shipped_detector() {
 }
 
 #[test]
+fn an_oriented_box_network_needs_engines_at_its_one_shape() {
+    // no plan branch reads an oriented model, so it is planned at its own shape alone: an engine
+    // built for a detector's shape set would hold two profiles nothing runs
+    let repo = repository_with_a_users_model("parts_obb");
+    fs::copy(
+        root().join("engine/crates/yolors/tests/fixtures/tiny_obb26/model.json"),
+        repo.path().join("parts_obb/1/model.json"),
+    )
+    .expect("the oriented manifest");
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
+    let got = needed_for(repo.path(), "parts_obb", &auto).expect("reads");
+    assert_eq!(
+        got.iter().map(|n| n.precision).collect::<Vec<_>>(),
+        [Precision::Fp16, Precision::Fp32]
+    );
+    for engine in &got {
+        assert_eq!(engine.family, Family::Yolo);
+        assert_eq!(engine.profiles, [ShapeRange::fixed((64, 64))]);
+    }
+}
+
+#[test]
 fn an_engine_is_required_only_where_the_settings_name_tensorrt() {
     let repo = repository();
     let auto = settings(ExecutorChoices::default(), PrecisionChoice::Fp16);

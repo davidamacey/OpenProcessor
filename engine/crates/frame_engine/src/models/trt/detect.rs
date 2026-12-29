@@ -1,10 +1,10 @@
-//! The box detectors and pose models on the TensorRT executor (plan 09 sections 3.2 to 3.4): the
-//! engine runs the trunk up to the head's maps (box, class and, for a pose head, key points), the
-//! tail lowered from the same program (`yolors::arch::lower_tail`) runs the decode, top-k and
+//! The box detectors, pose and oriented-box models on the TensorRT executor (plan 09 sections 3.2
+//! to 3.4): the engine runs the trunk up to the head's maps (box, class and, for a pose head, key
+//! points or, for an oriented-box head, angles), the tail lowered from the same program (`yolors::arch::lower_tail`) runs the decode, top-k and
 //! suppression on our kernels, so the rows are the `rust` executor's given the same maps.
 //!
 //! - [`DetectorTails`]: the tail of each served shape, and the map each role of `engine.json`
-//!   (`box`, `cls`, `kpt`) fills, found in the tail's own steps; the level strides of each output
+//!   (`box`, `cls`, `kpt`, `angle`) fills, found in the tail's own steps; the level strides of each output
 //!   are the tail's or the engine is refused.
 //! - [`detector_lease`]: the bytes of the session (arena, input, guard flags) from `engine.json`
 //!   alone, leased before the engine is deserialized.
@@ -29,7 +29,7 @@ use crate::models::rows::BestRows;
 use crate::models::yolo::{DetectRun, has_tensorrt_form};
 use gpu_nn::shape::SuppressParams;
 
-/// The tails of a detector or pose model at each shape it serves, and the maps its engine's roles
+/// The tails of a detector, pose or oriented-box model at each shape it serves, and the maps its engine's roles
 /// fill.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DetectorTails {
@@ -46,12 +46,14 @@ pub struct DetectorTails {
 }
 
 /// The role of each map `tail` is fed, named by the step that reads it, in the order `box`, `cls`,
-/// `kpt`, and the strides of the levels. Every fed map has a role, and the roles are exactly the
-/// ones a head of `task` has: a pose head adds `kpt` to a detector's two.
+/// `kpt`, `angle`, and the strides of the levels. Every fed map has a role, and the roles are
+/// exactly the ones a head of `task` has: a pose head adds `kpt` to a detector's two, an
+/// oriented-box head adds `angle`.
 fn roles_of(tail: &Program, task: Task) -> Result<(RoleMaps, Vec<i64>), String> {
     let mut boxes = None;
     let mut classes = None;
     let mut keypoints = None;
+    let mut angles = None;
     let mut strides = Vec::new();
     for step in &tail.steps {
         match step {
@@ -78,6 +80,16 @@ fn roles_of(tail: &Program, task: Task) -> Result<(RoleMaps, Vec<i64>), String> 
             Step::Keypoints(k) => {
                 keypoints.get_or_insert(k.raw);
             }
+            Step::ObbDecode(o) => {
+                boxes.get_or_insert(o.dist);
+                angles.get_or_insert(o.angle);
+                if strides.is_empty() {
+                    strides = o.levels.strides.iter().map(|s| *s as i64).collect();
+                }
+            }
+            Step::ObbNms(n) => {
+                classes.get_or_insert(n.cls);
+            }
             _ => {}
         }
     }
@@ -86,19 +98,24 @@ fn roles_of(tail: &Program, task: Task) -> Result<(RoleMaps, Vec<i64>), String> 
     };
     let fed: Vec<BufferId> = maps.ids().collect();
     // a role belongs to a fed map only: a buffer a tail step writes itself has none
-    let roles: RoleMaps = [("box", boxes), ("cls", classes), ("kpt", keypoints)]
-        .into_iter()
-        .filter_map(|(role, map)| map.filter(|m| fed.contains(m)).map(|m| (role, m)))
-        .collect();
+    let roles: RoleMaps = [
+        ("box", boxes),
+        ("cls", classes),
+        ("kpt", keypoints),
+        ("angle", angles),
+    ]
+    .into_iter()
+    .filter_map(|(role, map)| map.filter(|m| fed.contains(m)).map(|m| (role, m)))
+    .collect();
     if let Some(unnamed) = fed.iter().find(|m| !roles.iter().any(|(_, of)| of == *m)) {
         return Err(format!(
             "the tail is fed {unnamed:?}, a map no rule names the role of"
         ));
     }
-    let wanted: &[&str] = if task == Task::Pose {
-        &["box", "cls", "kpt"]
-    } else {
-        &["box", "cls"]
+    let wanted: &[&str] = match task {
+        Task::Pose => &["box", "cls", "kpt"],
+        Task::Obb => &["box", "cls", "angle"],
+        _ => &["box", "cls"],
     };
     if !roles
         .iter()
@@ -128,7 +145,7 @@ fn weightless(mut tail: Program) -> Result<Program, String> {
 }
 
 impl DetectorTails {
-    /// The tails of the detector or pose model `spec` at each of `hw`.
+    /// The tails of the detector, pose or oriented-box model `spec` at each of `hw`.
     ///
     /// # Errors
     ///

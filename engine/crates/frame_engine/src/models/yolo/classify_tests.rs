@@ -129,11 +129,11 @@ fn a_classifiers_pack_refuses_another_tasks_answer_and_another_class_count() {
 }
 
 #[test]
-fn only_box_detectors_and_pose_models_have_a_tensorrt_form() {
-    for task in [Task::Detect, Task::Pose] {
+fn only_box_detectors_pose_and_oriented_box_models_have_a_tensorrt_form() {
+    for task in [Task::Detect, Task::Pose, Task::Obb] {
         assert!(has_tensorrt_form(task), "{task:?}");
     }
-    for task in [Task::Segment, Task::Obb, Task::Classify] {
+    for task in [Task::Segment, Task::Classify] {
         assert!(!has_tensorrt_form(task), "{task:?}");
     }
 }

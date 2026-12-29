@@ -3,25 +3,6 @@
 
 use super::*;
 
-/// A tiny fixture of `yolors` at the task its manifest names.
-fn task_model(name: &str) -> Spec {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../yolors/tests/fixtures")
-        .join(name);
-    let manifest = Manifest::read(&dir).expect("the fixture's model.json");
-    let task = Task::parse(manifest.task.as_deref().unwrap_or("")).expect("a task");
-    let template = Template::builtin(&manifest.architecture, task)
-        .expect("a template")
-        .with_scale("t", [0.5, 0.03125, 1024.0]);
-    Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec")
-}
-
-/// The tail program of `spec` at `HW`.
-fn lowered_tail(spec: &Spec) -> Program {
-    let full = lower(spec, HW).expect("lowers").program;
-    lower_tail(&full).expect("cuts").program
-}
-
 #[test]
 fn a_pose_tail_names_its_three_maps_at_the_widths_of_the_manifest() {
     // from each fixture's model.json: 4 * reg_max box channels, the classes, keypoints times values
@@ -101,8 +82,8 @@ fn an_engine_that_lacks_a_role_is_refused_by_the_roles_name_before_the_layout() 
 }
 
 #[test]
-fn a_classifier_an_oriented_box_and_a_segmentation_network_have_no_tails() {
-    for name in ["tiny_cls26", "tiny_obb26", "tiny_seg26"] {
+fn a_classifier_and_a_segmentation_network_have_no_tails() {
+    for name in ["tiny_cls26", "tiny_seg26"] {
         let why = DetectorTails::of(&task_model(name), &[HW]).expect_err(name);
         assert!(why.ends_with("has no TensorRT form"), "{name}: {why}");
     }
