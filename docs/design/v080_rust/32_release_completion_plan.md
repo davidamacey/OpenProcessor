@@ -2253,7 +2253,7 @@ after E1a.4 do not move.
 `py-live`, `py-live-serial`, `py-differential`, `py-image`, `py-live-s3`, `rust-s3`, `acceptance` (its phases
 `models_work`, `uploaded_detector`, `vlm_switch` and `vlm_live` named as required), `acceptance-upgrade`,
 `upgrade-card-48`, `upgrade-card-12`, `example-wheel`, `fresh-card-24`, `install-trt`, `py-install-cli`,
-`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-ui-acceptance`, `installs-small` with `acceptance-small` and
+`transcript-real`, `fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-ui-acceptance`, `installs-small` with `acceptance-small` and
 `vram-budget-small`. In no set, with the reason: the phone tiers `ios-*` and `android-*` (paused), `db-scale`
 (no query of the scale set changes; lane T1 confirms the renamed columns are not on its paths), `fe-mutation`
 (a trend), `py-live-burn` (its feature is off), `video-engine-ctest` (only comments change there),
