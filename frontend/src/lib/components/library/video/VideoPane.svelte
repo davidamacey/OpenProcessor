@@ -99,7 +99,7 @@
 </script>
 
 <div
-  class="mx-auto flex w-full max-w-4xl flex-col gap-4 p-3 md:p-4"
+  class="mx-auto flex w-full max-w-4xl flex-col gap-4 p-3 pb-16 md:p-4 md:pb-16"
   data-testid="video-pane"
 >
   {#if status === 'loading'}

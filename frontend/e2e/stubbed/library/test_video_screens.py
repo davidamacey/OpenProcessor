@@ -206,3 +206,35 @@ def test_analyse_again_with_opens_its_dialog_on_the_video(stub, page, app_url):
     expect(dialog).to_contain_text('Analyze again with', timeout=ACTION_TIMEOUT_MS)
     expect(dialog.get_by_role('button', name='Cancel')).to_be_visible()
     stub.assert_fail_closed()
+
+
+# How many texts and buttons under the video an arrow lies on, with the pane scrolled to its end.
+UNDER_THE_ARROWS = """() => {
+    const stage = document.querySelector('[data-testid=viewer-stage]');
+    stage.scrollTop = stage.scrollHeight;
+    const arrows = ['viewer-previous', 'viewer-next'].map(
+        id => document.querySelector(`[data-testid=${id}]`).getBoundingClientRect());
+    const pane = document.querySelector('[data-testid=video-pane]');
+    return [...pane.querySelectorAll('p, h2, h3, button, a, li')]
+        .filter(e => e.checkVisibility())
+        .filter(e => {
+            const r = e.getBoundingClientRect();
+            return arrows.some(a => a.left < r.right && r.left < a.right && a.top < r.bottom && r.top < a.bottom);
+        }).map(e => e.innerText);
+}"""
+
+
+@pytest.mark.parametrize(
+    'viewport',
+    [{'width': 430, 'height': 560}, {'width': 1100, 'height': 600}, {'width': 1440, 'height': 900}],
+    ids=['430', '1100', '1440'],
+)
+def test_the_arrows_of_a_video_cover_none_of_its_text_at_the_end_of_the_pane(
+    stub, page, app_url, viewport
+):
+    serve_video_viewer(stub, state='done')
+    page.set_viewport_size(viewport)
+    page.goto(f'{app_url}{VIEWER_URL}')
+    expect(page.get_by_test_id('video-analyse-with')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_text('Ana', exact=True).first).to_be_visible()
+    assert page.evaluate(UNDER_THE_ARROWS) == []
