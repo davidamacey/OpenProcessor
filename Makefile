@@ -405,6 +405,9 @@ release-verify: ## Build the release assets to a temp dir and dry-run the instal
 acceptance: ## Scripted end-to-end acceptance run against an isolated stack (ACC_ARGS="--base-url ... --project-name ..."; see scripts/release/acceptance_run.sh --help)
 	scripts/release/acceptance_run.sh $(ACC_ARGS)
 
+# The round folder's record of what was built. build_and_publish.sh refuses an empty one.
+RECORD ?=
+
 .PHONY: release
 release: ## Scan + push the tested images of RECORD=<round folder>/built-images.tsv; writes images.lock
 	scripts/release/build_and_publish.sh --push --record "$(RECORD)"
