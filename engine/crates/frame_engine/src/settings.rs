@@ -70,7 +70,8 @@ pub struct Settings {
     /// Size of the input region whose slices carry every model input, MiB,
     /// `OP_FRAME_ENGINE_INPUT_MIB`.
     pub input_mib: u32,
-    /// Deadline of one model call, also capped by what is left of the request,
+    /// How long one model call may run, counted from the start of its own batch (the request's
+    /// deadline alone bounds its wait in the queue) and never past what is left of the request,
     /// `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS`.
     pub call_timeout_seconds: f64,
     /// Every request is answered by then (`DEADLINE_EXCEEDED` if the photo is still running).
