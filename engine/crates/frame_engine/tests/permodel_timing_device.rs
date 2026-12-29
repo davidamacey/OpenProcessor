@@ -20,9 +20,14 @@
 //! ```
 //!
 //! `OP_PERMODEL_BUDGET_MS` bounds the time spent on the samples of one row (default 20000).
+//! `OP_PERMODEL_BATCHES` (for example `1,2,4,8,16`) replaces every table's own batch sizes; a size
+//! above the model's `max_batch_size` is left out with a `NOTE` line. `OP_PERMODEL_EXECUTORS` is
+//! `both` (the default of a test) or `rust`, the native kernels alone; the engines are still read
+//! for their shapes. A `*_native_only` test has no TensorRT leg whatever is named.
 #![cfg(feature = "gpu-tests")]
 
 mod device_rig;
+mod permodel_choices;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -44,6 +49,7 @@ use gpu_frame::DeviceRange;
 use gpu_nn::net::cuda::DeviceSource;
 use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{CudaDevice, Fault, LoadContext, ModelId};
+use permodel_choices::{Executors, batches, executors, fitting};
 use yolors::Answer;
 
 /// The score a detection counts at in a comparison of two detectors' answers.
@@ -697,13 +703,18 @@ struct Plan<'a> {
     classes: usize,
 }
 
-/// The whole table of one model: both executors at each precision, each batch, and the comparison.
+/// The whole table of one model: both executors at each precision, each batch, and the comparison;
+/// with `OP_PERMODEL_EXECUTORS=rust` the native executor's rows alone.
 fn table(model: &Model, plan: &Plan<'_>) {
+    // both read before the card is opened, so a bad value fails at once
+    let (only_rust, chosen) = (executors() == Some(Executors::Rust), batches());
     let rig = rig();
     let home = home(&rig, model.name, None);
+    let wanted = chosen.as_deref().unwrap_or(plan.batches);
+    let counts = fitting(wanted, home.at.max_batch, model.name);
     for &setting in plan.settings {
         let mut native = load_native(&rig, model, &home, setting);
-        for &count in plan.batches {
+        for &count in &counts {
             time_row(
                 &rig,
                 (model, plan.hw),
@@ -711,11 +722,11 @@ fn table(model: &Model, plan: &Plan<'_>) {
                 count,
             );
         }
-        if setting.label == "fp32-exact" {
+        if only_rust || setting.label == "fp32-exact" {
             continue;
         }
         let mut trt = load_trt(&rig, model, &home, setting);
-        for &count in plan.batches {
+        for &count in &counts {
             time_row(
                 &rig,
                 (model, plan.hw),
@@ -737,11 +748,20 @@ fn table(model: &Model, plan: &Plan<'_>) {
 
 /// The native executor's rows alone, at `served` shapes that no engine was built for.
 fn table_native(model: &Model, served: &[(usize, usize)], plan: &Plan<'_>) {
+    let (asked, chosen) = (executors(), batches());
+    if asked == Some(Executors::Both) {
+        println!(
+            "NOTE|{}|no TensorRT leg at these shapes: the native executor alone",
+            model.name
+        );
+    }
     let rig = rig();
     let home = home(&rig, model.name, Some(served.to_vec()));
+    let wanted = chosen.as_deref().unwrap_or(plan.batches);
+    let counts = fitting(wanted, home.at.max_batch, model.name);
     for &setting in plan.settings {
         let mut native = load_native(&rig, model, &home, setting);
-        for &count in plan.batches {
+        for &count in &counts {
             time_row(
                 &rig,
                 (model, plan.hw),
@@ -802,7 +822,14 @@ fn yolo_detector() {
     table(&yolo("yolov11_small_trt_end2end"), &ONE);
 }
 
-/// YOLO26 has no engine in the repository: the native executor alone.
+/// The shipped YOLO26 detector on both executors.
+#[test]
+#[ignore = "needs a card, TensorRT and the built engines"]
+fn yolo26_detector_both_executors() {
+    table(&yolo("yolo26_small_trt"), &ONE);
+}
+
+/// The same detector on the native executor alone: it needs no built engine.
 #[test]
 #[ignore = "needs a card and the converted weights"]
 fn yolo26_detector_native_only() {
