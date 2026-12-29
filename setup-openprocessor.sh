@@ -1156,9 +1156,9 @@ __op_define() {
         local -a requested out=()
         local t dep
         IFS=',' read -ra requested <<< "$1"
-        # the image engine alone implies nothing; tiers_validate refuses it beside another tier
+        # the image engine alone implies nothing, with or without its segmenter; tiers_validate refuses the rest
         [[ ",$1," != *",engine,"* ]] || {
-            echo engine
+            [[ ",$1," == *",segmenter,"* ]] && echo "engine segmenter" || echo engine
             return 0
         }
         for t in "${requested[@]}"; do
@@ -1180,8 +1180,8 @@ __op_define() {
         IFS=',' read -ra requested <<< "$1"
         if [[ ",$1," == *",engine,"* ]]; then
             for t in "${requested[@]}"; do
-                [[ -z "$t" || "$t" == engine ]] && continue
-                log_error "the engine tier is the image engine alone and takes no other tier: ${t} is part of the product (use --tiers engine, or leave engine out)"
+                [[ -z "$t" || "$t" == engine || "$t" == segmenter ]] && continue
+                log_error "the engine tier is the image engine alone and takes no other tier than segmenter: ${t} is part of the product (use --tiers engine or engine,segmenter, or leave engine out)"
                 return 1
             done
             return 0
@@ -1643,13 +1643,13 @@ __op_define() {
             ((x == seg)) && warns+=("GPU ${ids[x]} also runs a PE encoder instance (about ${pe_need} GB) next to the segmenter")
         done
 
-        # free VRAM left on the VLM card for the VLM (the segmenter holds one model, 2 GB)
+        # free VRAM left on the VLM card for the VLM (the segmenter took at most 3,096 MiB)
         local vlm_avail
         _plan_vlm_avail() {
             local x=${free[vlm]}
             ((tri == vlm)) && x=$((x - tn - pe_need))
             ((pe_shared_vlm == 1)) && x=$((x - pe_need))
-            ((seg == vlm)) && x=$((x - 2))
+            ((seg == vlm)) && x=$((x - 3))
             echo "$x"
         }
 
@@ -2622,6 +2622,29 @@ __op_define() {
         fi
     }
 
+    # write_segmenter_env: where the engine and the API reach the segmenter, and when it loads its model. A value this
+    # installer wrote that the tier or the footprint no longer wants is dropped, so the compose default applies again.
+    write_segmenter_env() {
+        local line key managed="${OP_DIR}/.install/managed.env" engine_only=0
+        local -A want=()
+        if _has_tier segmenter; then
+            want[OP_FRAME_ENGINE_SEGMENTER]=segmenter:8001
+            ! _has_tier engine || engine_only=1
+            while IFS= read -r line; do
+                want["${line%%=*}"]="${line#*=}"
+            done < <(footprint_segmenter_env_lines "$FOOTPRINT" "$engine_only")
+            # The API's /models/status sam3 row and the segmenter leg read this (#113); an engine install has no API.
+            ((engine_only)) || env_set_default OP_SEGMENTER_URL http://segmenter:8000
+        fi
+        for key in OP_FRAME_ENGINE_SEGMENTER SEGMENTER_LOAD SEGMENTER_IDLE_UNLOAD_S; do
+            if [[ -n "${want[$key]:-}" ]]; then
+                env_set_default "$key" "${want[$key]}"
+            elif [[ -n "$(read_env_var "$managed" "$key" || true)" ]]; then
+                env_unset_key "$managed" "$key" || die "could not update ${managed}"
+            fi
+        done
+    }
+
     # footprint_plan_line PLAN: the "  FOOT ..." line of the printed plan and the "  LAYOUT ..." line under it;
     # nothing when the plan has no footprint.
     footprint_plan_line() {
@@ -3502,8 +3525,8 @@ sys.exit(1)
             fi
         fi
         if _has_tier segmenter; then
-            p="$(read_env_var "$ENV_FILE" SEGMENTER_PORT)"
-            wait_http "http://${h}:${p}/health" 600 '"loaded":true' -fsS '' segmenter || fails+=("segmenter not loaded: ./openprocessor logs segmenter")
+            # Its own healthcheck, not `loaded`: one set to load on demand is healthy while it holds no model.
+            compose_wait_healthy 600 segmenter || fails+=("segmenter not ready: ./openprocessor logs segmenter")
         fi
         if _has_tier trainer; then
             p="$(read_env_var "$ENV_FILE" MLFLOW_PORT)"
@@ -3847,7 +3870,8 @@ Usage: setup-openprocessor.sh [options]
   --image-tag TAG         run images by tag (OP_IMAGE_REPO prefix) instead of images.lock digests
   --release-dir DIR       install from locally built release assets (still checksum-verified)
   --tiers LIST | --all    core,curation,segmenter,vlm,trainer,cropwright,render,video
-                          (engine, alone: the image engine only -- no database, accounts or web page)
+                          (engine, alone or with segmenter: the image engine, with AI masks for your other
+                          apps -- no database, accounts or web page)
   --accept-deepstream-licence
                           the video tier builds its engine image on this machine from NVIDIA's DeepStream
                           container (never published): this is your acceptance of NVIDIA's license; an
@@ -4958,7 +4982,9 @@ EOF
         # before the consent prompt, the backup, the file switch and the stop of the running services.
         # A new install learns its tiers from the GPU plan and checks below.
         # Narrowing a product install to the engine would leave its database and services running unmanaged.
-        if ((existing)) && [[ ",${OP_TIERS}," == *",engine,"* && "$(state_get tiers || true)" != engine ]]; then
+        local installed_tiers=""
+        ((existing == 0)) || installed_tiers="$(state_get tiers || true)"
+        if ((existing)) && [[ ",${OP_TIERS}," == *",engine,"* && " ${installed_tiers//,/ } " != *" engine "* ]]; then
             die "--tiers engine is for a new install, and this one holds the product: install the engine alone in its own folder (--dir and --project)" "$EXIT_USAGE"
         fi
         if ((existing)) && [[ -n "$OP_TIERS" ]]; then
@@ -5140,7 +5166,7 @@ EOF
         # --- consent ------------------------------------------------------------
         require_bind_consent "$OP_BIND_ADDRESS"
         env_set OP_BIND_ADDRESS "$OP_BIND_ADDRESS"
-        [[ "$OP_TIERS" == engine ]] || resolve_public_url # the engine has no address people open
+        [[ ",${OP_TIERS}," == *",engine,"* ]] || resolve_public_url # the engine has no address people open
         storage_resolve "$existing"
         upload_direct_resolve
         # An explicit --data-dir wins; without it a value already in .env (the user's own, or the one
@@ -5386,7 +5412,10 @@ EOF
         done
         [[ "$OP_WITH_MONITORING" == 1 ]] && profiles+=(monitoring)
         [[ "$STORAGE_MODE" == local-s3 ]] && profiles+=(s3local)
-        ! _has_tier engine || profiles=() # not even the export worker: it needs the database
+        if _has_tier engine; then
+            profiles=() # not even the export worker: it needs the database
+            ! _has_tier segmenter || profiles=(segmenter)
+        fi
         env_set COMPOSE_PROFILES "$(
             IFS=,
             echo "${profiles[*]:-}"
@@ -5397,6 +5426,7 @@ EOF
             env_set_default OP_VIDEO_ENGINE_URLS video-engine-0:50051
         fi
         write_footprint_env
+        write_segmenter_env
         host_sizing_defaults || die "could not read host memory or the CPU count to size API_WORKERS"
         if [[ -n "$OP_SOURCE_ROOT_HOST" ]]; then
             [[ -d "$OP_SOURCE_ROOT_HOST" ]] || log_warn "--source-root ${OP_SOURCE_ROOT_HOST} is not a directory yet; the API reads photos from it once it exists"
@@ -5416,9 +5446,6 @@ EOF
             done <<< "$extra_list"
             env_set OP_SOURCE_EXTRA_ROOTS "$OP_SOURCE_EXTRA_ROOTS"
         fi
-        # The API's /models/status sam3 row and the segmenter leg read this (#113).
-        _has_tier segmenter && env_set_default OP_SEGMENTER_URL http://segmenter:8000
-
         ensure_hf_token
         install_segmenter_weights
         plan_ports

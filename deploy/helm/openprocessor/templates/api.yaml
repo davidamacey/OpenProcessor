@@ -61,6 +61,9 @@ spec:
             - --log-level=info
           env:
             - {name: WEB_CONCURRENCY, value: {{ $ap.workers | quote }}}
+            {{- if .Values.segmenter.enabled }}
+            - {name: OP_SEGMENTER_URL, value: "http://{{ include "op.fullname" . }}-segmenter:8000"}
+            {{- end }}
             {{- include "op.engineEnv" (dict "root" . "class" "interactive") | nindent 12 }}
             {{- include "op.commonEnv" . | nindent 12 }}
           ports:

@@ -1,6 +1,6 @@
-{{- range $key := list "state" "store" "models" "source" }}
+{{- range $key := list "state" "store" "models" "source" "segmenter" }}
 {{- $p := index $.Values.persistence $key }}
-{{- if and (not $p.existingClaim) (or (ne $key "source") $p.create) }}
+{{- if and (not $p.existingClaim) (or (ne $key "source") $p.create) (or (ne $key "segmenter") $.Values.segmenter.enabled) }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

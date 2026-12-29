@@ -57,4 +57,4 @@ two keys and an example file are in `deploy/helm/README.md`.
 
 ## Not covered yet
 
-The backup queue, model export and training workers, the segmenter, the VLM, the video engine and the monitoring stack are not in the chart. See `deploy/helm/README.md` for the list and for the checks the first cluster run still owes.
+The segmenter (SAM 3) is in the chart and off by default (`segmenter.enabled=true`; you supply its weights): it serves the engine's `SegmentPrompt`, the API pods and the `jobs` and `open-vocab` workers. The backup queue, model export and training workers, the VLM, the video engine and the monitoring stack are not in the chart. See `deploy/helm/README.md` for the list and for the checks the first cluster run still owes.

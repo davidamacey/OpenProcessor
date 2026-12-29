@@ -247,6 +247,10 @@ open internet.
   Docker is not filtered by `ufw` or `firewalld`, so never forward it from your router.
 - The metrics port (inside 8002, on this computer 4613) has no sign-in and shows client names and call counts. A
   container on `engine_net` reaches it too.
+- The segmenter (SAM 3) has no sign-in on either port, so both must stay inside the compose network: its gRPC port
+  is published nowhere and `--tiers engine,segmenter` publishes neither, but a product install publishes its HTTP
+  port (4611) on `OP_BIND_ADDRESS`, this computer unless you change it, and every container of the product can
+  call it.
 
 **Sign-in.** Every call names a client and sends its secret. Only the liveness call needs none. The answer to
 every failed sign-in is the same. The secrets are files under `secrets/engine/`, mode 600 in folders of mode 700,

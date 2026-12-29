@@ -3,9 +3,11 @@
 `op-segmenter`: promptable segmentation with Meta's SAM 3, served from Rust
 ([`engine/crates/op_segmenter`](../../engine/crates/op_segmenter) over
 [`op_segment`](../../engine/crates/op_segment) and the
-[sam3rs](https://github.com/avencera/sam3rs) runtime, no PyTorch). It serves two
+[sam3rs](https://github.com/avencera/sam3rs) runtime, no PyTorch). It serves three
 callers:
 
+- the **image engine**: its `SegmentPrompt` method sends the picture and the prompts over gRPC and gets masks
+  back ([Vision methods](../../docs-site/docs/reference/vision-methods.mdx#prompts-and-masks));
 - the **segmenter leg of the curation detection cascade**: when the primary detector misses a region
   or the VLM rejects its candidate, the detection worker
   ([`scripts/curation/worker/client.py`](../../scripts/curation/worker/client.py)) sends that crop
@@ -31,7 +33,7 @@ cannot be read, 503 while the model is not ready (with the reason) or the queue 
   "reason": null,
   "model": "sam3",
   "device": "cuda:0",
-  "loaded": true,               // the container healthcheck reads this flag
+  "loaded": true,               // false while an on-demand model is not on the card
   "instances": 1,               // 1 when loaded, else 0: one model thread
   "max_candidates": 128,
   "default_min_score": 0.5
@@ -103,7 +105,8 @@ A call states which of the model thread's two queues it waits in (see [Sizing](#
 also says whether a job runs or waits.
 `Load` and `Unload` load an on-demand model and give its memory back; a `State` with `leases` set holds the
 segmenter's own loads back while the caller books the card. The engine of this release calls neither.
-The port has no sign-in and is internal: compose publishes it on no host port.
+Neither port has a sign-in. The gRPC port is published on no host port; the HTTP port (`SEGMENTER_PORT`) is
+published by a product install and not by `--tiers engine,segmenter`.
 
 **Coordinate frame:** `bbox_norm` is normalized to the **submitted image**. When that image is a crop
 of a larger frame, re-projecting to the source frame is the caller's job (the worker does it before
@@ -137,7 +140,7 @@ The weights are three files in one directory, mounted read-only at `SEGMENTER_MO
 | `SEGMENTER_LOG_LEVEL` | `info` | `error`, `warn`, `info`, `debug`, `trace` or `off`. |
 | `SEGMENTER_MODEL_DIR` | `/models/sam3` | The directory with the three weight files. |
 | `SEGMENTER_PRECISION` | `bf16` | `bf16`, `tf32` or `fp32`. |
-| `SEGMENTER_LOAD` | `start` | `start` or `on_demand` (see [Loading on demand](#loading-on-demand)). |
+| `SEGMENTER_LOAD` | `start` | `start` or `on_demand` (see [Loading on demand](#loading-on-demand)). The installer writes `on_demand` for `--tiers engine,segmenter` and the tiny and small footprints. |
 | `SEGMENTER_IDLE_UNLOAD_S` | `0` | Seconds without work after which an on-demand model is given back; `0` never. |
 | `SEGMENTER_NEED_MIB` | `3096` | Card memory one on-demand load is booked with. |
 | `CUDA_CACHE_PATH`, `CUDA_CACHE_MAXSIZE` | `/var/cache/op-segmenter/cuda`, 2 GiB | The driver's compiled-kernel cache: sam3rs ships PTX for compute 8.0 and 12.0, so other cards compile it once; a volume here keeps the result across restarts. |

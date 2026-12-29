@@ -136,7 +136,8 @@ You pick one at install time and can widen it later.
 
 Nothing is ingested again when you widen: the second run starts only the new containers and loads only the
 new models, and the photos, faces, places and memories you already have stay. `cropwright` and `render` need
-`core` only; `curation` needs `core`; `vlm`, `trainer` and `segmenter` need `core` and `curation`. Add
+`core` only; `curation` needs `core`; `vlm`, `trainer` and `segmenter` need `core` and `curation`
+(`segmenter` also goes with [`engine`](#the-image-engine-alone)). Add
 `--dry-run` to either command to see the plan first.
 
 **What the plan says.** Before it starts anything the installer prints the GPU plan. Each `MEM` line is the
@@ -204,7 +205,8 @@ Other apps send it pictures and get back boxes, faces, text and vectors
 ./openprocessor engine-clients add my-app
 ```
 
-- `engine` is chosen alone: `--tiers engine,core` is refused, and `--all` does not include it. Options that belong
+- `engine` is chosen alone or with `segmenter` ([below](#ai-masks-for-your-other-apps)): `--tiers engine,core` is
+  refused, and `--all` does not include it. Options that belong
   to the product (`--with-monitoring`, `--sample-data`, `--storage`, `--layout home`, `--data-dir`,
   `--backup-dir`, `--vlm-remote`, the OpenTranscribe options) are refused too.
 - It runs `frame-engine` and the one-shot `volumes-init`. It is on the compose networks `op_net` and
@@ -219,6 +221,30 @@ Other apps send it pictures and get back boxes, faces, text and vectors
   install cannot be narrowed to `engine`; install the engine in its own folder (`--dir`, `--project`).
 
 A product install has the same engine. You add clients to it the same way; nothing else changes.
+
+#### AI masks for your other apps
+
+`--tiers engine,segmenter` adds the segmenter, which runs SAM 3, so the engine's `SegmentPrompt` method answers
+masks from clicks and words
+([click to mask](docs-site/docs/guides/use-the-engine-from-another-app.mdx#click-to-mask)).
+
+```bash
+./setup-openprocessor.sh --tiers engine,segmenter
+```
+
+- SAM 3 is gated: give a HuggingFace token as for the segmenter tier ([Prerequisites](#prerequisites)). The installer shows the SAM
+  License and records that it did, in `.install/sam3_licence_shown`. The licence also covers what the apps that
+  call your engine do with the masks.
+- It also runs the `segmenter` service. No port of it is published: the engine asks it over the compose network,
+  and it has no sign-in of its own.
+- The segmenter loads its model when somebody asks for a mask and gives the card memory back after 5 minutes
+  without work (`SEGMENTER_LOAD=on_demand`, `SEGMENTER_IDLE_UNLOAD_S=300`). The first call after that can answer
+  `MODEL_LOADING`: send it again.
+- `start`, `restart segmenter`, `status`, `health` and `logs segmenter` cover it too.
+- On one card, the plan refuses the segmenter with less than 12 GB of free memory; `--force` installs it anyway.
+- To add it to an engine install, run the installer again with `--tiers engine,segmenter` in the same folder.
+  Running it with `--tiers engine` turns it off again; stop the container it leaves with
+  `docker compose stop segmenter`.
 
 #### Clients of the engine
 
@@ -269,7 +295,7 @@ Every flag also has an environment variable (the flag wins).
 | `--branch REF` | `OP_BRANCH` | testing install from a branch head: not checksum-verified, not reproducible. Images run by the tag `sha-<first 12 hex of the commit>`; CI does not publish those tags, so tag a local build with it or pass `--image-tag` |
 | `--release-dir DIR` | `OP_RELEASE_DIR` | install from release assets built locally by `scripts/release/build_deploy_bundle.sh` (still checksum-verified; needs `--version`) |
 | `--image-tag TAG` | `OP_IMAGE_TAG` | run images by tag (prefix `OP_IMAGE_REPO`) instead of `images.lock` digests; local builds only, never pulled |
-| `--tiers LIST` / `--all` | `OP_TIERS` | comma list of `core,curation,segmenter,vlm,trainer,cropwright,render,video`, or all of them (`render` is the slideshow render worker; `video` is the video analysis engine, see [Video analysis](#video-analysis); both imply `core`). Or `engine` alone: the image engine with nothing of the product ([The image engine alone](#the-image-engine-alone)) |
+| `--tiers LIST` / `--all` | `OP_TIERS` | comma list of `core,curation,segmenter,vlm,trainer,cropwright,render,video`, or all of them (`render` is the slideshow render worker; `video` is the video analysis engine, see [Video analysis](#video-analysis); both imply `core`). Or `engine`, alone or with `segmenter`: the image engine with nothing of the product ([The image engine alone](#the-image-engine-alone)) |
 | `--accept-deepstream-licence` | `OP_ACCEPT_DEEPSTREAM_LICENCE=1` | your acceptance of NVIDIA's DeepStream license for the `video` tier, which builds its engine image on this machine; an unattended run without it leaves the tier off and says so |
 | `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `engine=1,segmenter=0,vlm=2,trainer=0,video=0` (the video engine defaults to the media card) |
 | `--profile NAME` | `GPU_PROFILE` | model profile: `minimal`, `small`, `standard` or `full` (picked automatically from the free VRAM of the frame engine's card); a re-run keeps the installed one, also with `--gpu-plan`, unless the engine moves to a card too small to hold it |

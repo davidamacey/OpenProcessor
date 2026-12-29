@@ -476,3 +476,75 @@ def test_a_named_clients_secret_is_the_owners_and_none_is_made() -> None:
     docs = render('secrets.engineClientsSecret=own')
     # Not under the default name, and above all not under theirs: that would overwrite it.
     assert [s['metadata']['name'] for s in of_kind(docs, 'Secret')] == [f'{FULLNAME}-secrets']
+
+
+# --- the segmenter (SAM 3) --------------------------------------------------------
+
+
+def _env_of(docs: list[dict[str, Any]], component: str) -> dict[str, str]:
+    return _env(pod_spec(named(docs, 'Deployment', f'{FULLNAME}-{component}')))
+
+
+def _admits(policy: dict[str, Any], labels: dict[str, str]) -> set[int | None]:
+    """The ports of ``policy`` a pod with ``labels`` may reach (``None``: every port)."""
+    ports: set[int | None] = set()
+    for rule in policy['spec']['ingress']:
+        for source in rule['from']:
+            wanted = source.get('podSelector', {}).get('matchLabels')
+            if wanted is not None and wanted.items() <= labels.items():
+                ports |= {p['port'] for p in rule.get('ports', [])} or {None}
+    return ports
+
+
+def test_the_segmenter_is_off_unless_asked_for() -> None:
+    docs = render()
+    assert not [d for d in docs if d['metadata']['name'].endswith('-segmenter')]
+    assert 'OP_FRAME_ENGINE_SEGMENTER' not in _env_of(docs, 'frame-engine')
+    assert 'OP_SEGMENTER_URL' not in _env_of(docs, 'worker-jobs')
+
+
+def test_the_segmenter_is_one_gpu_pod_with_a_claim_for_its_weights() -> None:
+    docs = render('segmenter.enabled=true')
+    deploy = named(docs, 'Deployment', f'{FULLNAME}-segmenter')
+    assert deploy['spec']['replicas'] == 1
+    assert deploy['spec']['strategy']['type'] == 'Recreate'
+    spec = pod_spec(deploy)
+    assert spec['securityContext']['runAsNonRoot'] is True
+    assert spec['automountServiceAccountToken'] is False
+    (container,) = spec['containers']
+    assert container['securityContext']['capabilities']['drop'] == ['ALL']
+    assert container['resources']['limits']['nvidia.com/gpu'] == 1
+    assert container['livenessProbe']['exec']['command'] == ['op-segmenter', 'health']
+    claim = named(docs, 'PersistentVolumeClaim', f'{FULLNAME}-segmenter')
+    assert claim['metadata']['annotations']['helm.sh/resource-policy'] == 'keep'
+    weights = {v['name']: v for v in spec['volumes']}['weights']
+    assert weights['persistentVolumeClaim']['claimName'] == f'{FULLNAME}-segmenter'
+    assert (
+        _env_of(docs, 'frame-engine')['OP_FRAME_ENGINE_SEGMENTER'] == f'{FULLNAME}-segmenter:8001'
+    )
+    for caller in ('api-py', 'worker-jobs', 'worker-open-vocab'):
+        assert _env_of(docs, caller)['OP_SEGMENTER_URL'] == f'http://{FULLNAME}-segmenter:8000'
+
+
+def test_only_the_engine_the_api_and_the_curation_workers_reach_the_segmenter() -> None:
+    """Its ports have no sign-in. Policies only add, so the release's own policy must not select it."""
+    docs = render('segmenter.enabled=true')
+    release, own = of_kind(docs, 'NetworkPolicy')
+    assert release['spec']['podSelector']['matchExpressions'] == [
+        {'key': 'app.kubernetes.io/component', 'operator': 'NotIn', 'values': ['segmenter']}
+    ]
+    pods = {
+        d['spec']['template']['metadata']['labels']['app.kubernetes.io/component']: d['spec'][
+            'template'
+        ]['metadata']['labels']
+        for d in docs
+        if d['kind'] in ('Deployment', 'StatefulSet', 'Job')
+    }
+    assert own['spec']['podSelector']['matchLabels'].items() <= pods['segmenter'].items()
+    reached = {name: _admits(own, labels) for name, labels in pods.items()}
+    assert {name: ports for name, ports in reached.items() if ports} == {
+        'frame-engine': {8001},
+        'api-py': {8000},
+        'worker-jobs': {8000},
+        'worker-open-vocab': {8000},
+    }

@@ -17,7 +17,8 @@ before you publish its port.
 
 You can run the engine with the rest of OpenProcessor or on its own. For the engine alone, without the
 database and the web app, install with `--tiers engine`
-([installation](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md#the-image-engine-alone)).
+([installation](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md#the-image-engine-alone)),
+or `--tiers engine,segmenter` for [AI masks](#click-to-mask) too.
 
 ## Add a client
 
@@ -220,6 +221,8 @@ The operator installs the model group of the method, in the install folder:
 | `EmbedImage`, `EmbedBoxes`, `EmbedText`, `Score` | `pe` (or `mobileclip`) | `./openprocessor models install --only pe` |
 | `Classify` | none | no install step brings a classification model |
 
+`SegmentPrompt` needs no model group: the segmenter tier brings it ([click to mask](#click-to-mask)).
+
 `./openprocessor models status` shows what is installed. A new install with `--tiers engine` brings these groups,
 except the two plate models and the classification model. `Classify` answers `MODEL_NOT_INSTALLED` until a
 converted classification model is in the model repository. A model the operator switched off answers `TASK_DISABLED`.
@@ -377,6 +380,42 @@ takes `queue_class='interactive'`; set it in the sign-in entry if you call witho
   64 images and 256 texts of at most 2048 bytes in one batch.
 - `client_ref` (at most 64 bytes) is echoed in the answer, except by `AnalyzeVideo`, whose events have no field for it.
   The engine does not log it.
+
+## Click to mask
+
+`SegmentPrompt` answers the mask of an object you point at, or of what words name. It needs the segmenter (SAM 3):
+`--tiers engine,segmenter`, or the segmenter tier of a full install. With the package, a click in the middle of a
+photo:
+
+```python
+from pathlib import Path
+
+from openprocessor_vision import VisionClient, pb
+from openprocessor_vision.masks import mask_to_array  # pip install "./clients/python[masks]"
+
+with VisionClient('openprocessor-engine:8001', 'my-app', '/run/secrets/op_engine_client_secret') as vision:
+    photo = pb.ImageSource(content=Path('photo.jpg').read_bytes())
+    click = pb.Prompt(include=[pb.Point(x=0.5, y=0.5)])  # 0.0 to 1.0 on the displayed photo
+    reply = vision.stub.SegmentPrompt(pb.SegmentPromptRequest(image=photo, prompts=[click], want_masks=True))
+    for found in reply.results[0].candidates:  # empty when there is no object there
+        mask = mask_to_array(found.mask)  # height x width of True and False
+        print(round(found.score, 2), mask.sum(), 'pixels')
+```
+
+- **To correct a mask**, send the prompt again with all its points: the first one, an `exclude` point on what the
+  mask took by mistake, an `include` point on what it missed. The same photo is not encoded again.
+- **For a finer edge**, cut a crop around the object, send the crop, and move the answer back to the photo. The
+  model draws on a coarse grid over whatever you send, so a crop gives it more cells for the object.
+- **Words instead of a click:** `pb.Prompt(text='traffic cone')` answers every one it finds, best first.
+- **For a person who is waiting**, add the client with `--class interactive` and pass
+  `queue_class='interactive'`: a call that names no class is `bulk` and waits behind clicks.
+- A first call to a segmenter that loads on demand can answer `MODEL_LOADING`: send it again.
+
+Every field, limit and refusal is in [Prompts and masks](../reference/vision-methods.mdx#prompts-and-masks).
+
+The segmenter's SAM 3 weights are used under the
+[SAM License](https://huggingface.co/facebook/sam3/blob/3c879f39826c281e95690f02c7821c4de09afae7/LICENSE), which
+whoever installs the engine accepts. It also covers what the apps that call your engine do with it.
 
 ## Send a video clip
 

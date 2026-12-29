@@ -17,6 +17,7 @@ Needs, before install:
 - **KEDA** (v2.19 or newer) for the scalers; `--set keda.enabled=false` runs every worker at its minimum instead.
 - **NVIDIA device plugin** (or the GPU Operator) so `nvidia.com/gpu` is advertised; `gpu.resource` names the resource.
 - A **ReadWriteMany** storage class for `state`, `store` and `models` (EFS, Filestore, Azure Files, CephFS, NFS), or `--set persistence.<name>.existingClaim=...`.
+- Only with `segmenter.enabled`: the three **SAM 3 files** (`model.safetensors`, `vocab.json`, `merges.txt` of [facebook/sam3](https://huggingface.co/facebook/sam3), gated) in the `segmenter` volume. You fetch them yourself, after you accept the [SAM License](https://huggingface.co/facebook/sam3/blob/3c879f39826c281e95690f02c7821c4de09afae7/LICENSE); it also covers what the apps that call your engine do with it. The pinned revision and hashes are in `scripts/lib/segmenter_weights.sh`.
 - The **TensorRT engines** in the `models` volume. Engines are built for one GPU type and TensorRT version; build them on a node of the same GPU family (`./openprocessor models install`, or the export image) and copy `models/` into the volume. The chart does not build engines.
 
 ## Layout
@@ -26,6 +27,7 @@ Needs, before install:
 | `front` | Rust API front, 8000 (public) and 8001 (internal) | fixed `front.replicas` |
 | `api-py` | Python API, one uvicorn process per pod | HPA on CPU; `OP_API_REPLICAS` is the HPA `maxReplicas`, so the database pool shares never exceed the totals |
 | `frame-engine` | the frame engine (every model in process), `nvidia.com/gpu: 1`, the model repository read-only, `Recreate` | `frameEngine.replicas`, one pod per GPU node |
+| `segmenter` | optional (`segmenter.enabled`): SAM 3, `nvidia.com/gpu: 1`, its weights read-only, `Recreate`; its own network policy lets in the frame engine (gRPC), and `api-py` and the `jobs` and `open-vocab` workers (HTTP), nothing else, since its ports have no sign-in | one pod |
 | `worker-<kind>` | one per entry of `workers` (queue, concurrency, grace) | KEDA `ScaledObject` on the queue's Valkey list |
 | `worker-periodic`, `beat` | singletons | never scaled |
 | `db-migrate` | Job, Helm hook `post-install,pre-upgrade` | |
@@ -61,7 +63,7 @@ The engine mounts every key of that Secret at `/run/secrets/op_engine`; each Pyt
 - Scale-up on queue length, scale-down after drain and no kill of a running long task (the `kind` wave run).
 - KEDA's Redis scaler against Valkey 9 (the protocol is the same; the pair is unconfirmed until that run).
 - Which code paths need a GPU in the API pods (`apiPy.gpu` is 0; compose reserves one).
-- Not templated: the `backup` queue (needs the restic repository secrets and a target), `gpu_export` and `gpu_train` (the export image and the trainer), the segmenter, VLM and video engine, the service-key files, SMTP and the monitoring stack.
+- Not templated: the `backup` queue (needs the restic repository secrets and a target), `gpu_export` and `gpu_train` (the export image and the trainer), the VLM and video engine, the service-key files, SMTP and the monitoring stack.
 
 ## Checks
 

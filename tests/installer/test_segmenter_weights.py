@@ -121,6 +121,7 @@ def test_the_licence_is_shown_and_recorded(tmp_path: Path) -> None:
     done = _sh(f'sam3_licence_notice; record_segmenter_licence "{tmp_path}/inst"', tmp_path)
     assert done.returncode == 0, done.stderr
     assert 'SAM License' in done.stdout
+    assert 'This also covers what the apps that call your engine do with it.' in done.stdout
     assert 'huggingface.co/facebook/sam3/blob/3c879f39826c281e95690f02c7821c4de09afae7/LICENSE' in (
         done.stdout
     )

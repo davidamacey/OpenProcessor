@@ -1,4 +1,4 @@
-"""`setup-openprocessor.sh --tiers engine`: the image engine alone, with nothing of the product.
+"""`setup-openprocessor.sh --tiers engine[,segmenter]`: the image engine alone, with nothing of the product.
 
 The installer runs under the docker shim; the config it wrote is then resolved by the real `docker compose config`,
 which reads files only (https://docs.docker.com/reference/cli/docker/compose/config/), so no daemon is touched.
@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _setup_dry_run_helpers import configure, dry, env_file
-from installer_harness import PROJECT, RELEASE, REPO_ROOT, SCRIPT, run_bash
+from installer_harness import GPU_HOST, PROJECT, RELEASE, REPO_ROOT, SCRIPT, run_bash
 
 
 if TYPE_CHECKING:
@@ -138,7 +138,9 @@ def test_the_engine_model_groups_leave_the_plate_models_out(encoder: str, group:
     assert sorted(groups) == sorted(['preflight', 'yolo', group, 'faces', 'ocr', 'pose', 'engines'])
 
 
-@pytest.mark.parametrize('tiers', ['engine,core', 'cropwright,engine', 'engine,vlm'])
+@pytest.mark.parametrize(
+    'tiers', ['engine,core', 'cropwright,engine', 'engine,vlm', 'engine,segmenter,core']
+)
 def test_engine_beside_another_tier_is_refused_with_the_reason(
     shimmed: Shimmed, tiers: str
 ) -> None:
@@ -229,6 +231,160 @@ def test_an_engine_install_can_add_the_product(shimmed: Shimmed) -> None:
     assert done.returncode == 0, done.stdout + done.stderr
     assert {'api', 'postgres', 'frame-engine'} <= set(_resolved(inst)['services'])
     assert [s for s in _secrets(inst) if s.startswith('postgres/')]
+
+
+# --- the engine with the segmenter ------------------------------------------------
+
+MASK_TIERS = 'engine,segmenter'
+SEGMENTER_KEYS = ('OP_FRAME_ENGINE_SEGMENTER', 'SEGMENTER_LOAD', 'SEGMENTER_IDLE_UNLOAD_S')
+
+
+def _token(shimmed: Shimmed) -> str:
+    """The path of a token file for the gated segmenter tier (the shim answers for HuggingFace)."""
+    token = shimmed.root / 'hf_token'
+    token.write_text('hf_TESTSECRET1234567890\n')
+    token.chmod(0o600)
+    return str(token)
+
+
+def _mask_install(shimmed: Shimmed, tiers: str | None = MASK_TIERS) -> Path:
+    """A real run of `--tiers engine,segmenter` (or a re-run of it, ``tiers=None``) that starts nothing."""
+    done = configure(shimmed, '--skip-models', tiers=tiers, HF_TOKEN_FILE=_token(shimmed))
+    assert done.returncode == 0, done.stdout + done.stderr
+    return (shimmed.root / 'inst').resolve()
+
+
+def test_the_engine_with_the_segmenter_runs_both_and_publishes_no_segmenter_port(
+    shimmed: Shimmed,
+) -> None:
+    inst = _mask_install(shimmed)
+    values = env_file(shimmed)
+    assert values['OP_TIERS'] == MASK_TIERS
+    assert values['COMPOSE_PROFILES'] == 'segmenter'
+    assert values['OP_FRAME_ENGINE_SEGMENTER'] == 'segmenter:8001'
+    assert (values['SEGMENTER_LOAD'], values['SEGMENTER_IDLE_UNLOAD_S']) == ('on_demand', '300')
+    assert 'OP_SEGMENTER_URL' not in values  # the product's API reads it, and there is none
+    assert _secrets(inst) == ENGINE_SECRETS
+    services = _resolved(inst)['services']
+    assert sorted(services) == ['frame-engine', 'segmenter', 'volumes-init']
+    assert services['segmenter'].get('ports', []) == []
+    assert services['segmenter']['environment']['SEGMENTER_LOAD'] == 'on_demand'
+    assert services['frame-engine']['environment']['OP_FRAME_ENGINE_SEGMENTER'] == 'segmenter:8001'
+    binds = [v['source'] for v in services['segmenter']['volumes'] if v['type'] == 'bind']
+    assert binds
+    assert [source for source in binds if not (inst / source).exists()] == []
+
+
+def test_an_engine_install_adds_and_drops_the_segmenter(shimmed: Shimmed) -> None:
+    inst = _engine_install(shimmed)
+    assert 'OP_FRAME_ENGINE_SEGMENTER' not in env_file(shimmed)
+    _mask_install(shimmed)
+    _mask_install(shimmed, tiers=None)
+    assert env_file(shimmed)['OP_TIERS'] == MASK_TIERS
+    assert sorted(_resolved(inst)['services']) == ['frame-engine', 'segmenter', 'volumes-init']
+    done = configure(shimmed, tiers='engine')
+    assert done.returncode == 0, done.stdout + done.stderr
+    values = env_file(shimmed)
+    assert not set(SEGMENTER_KEYS) & set(values)
+    assert sorted(_resolved(inst)['services']) == ['frame-engine', 'volumes-init']
+
+
+def test_the_engine_install_waits_for_the_segmenter_it_runs(tmp_path: Path) -> None:
+    """The health step of `engine,segmenter`: both containers' own healthchecks, in one bounded wait."""
+    (tmp_path / '.env').write_text(f'OP_TIERS={MASK_TIERS}\n')
+    done = run_bash(
+        f'source "{REPO_ROOT}/scripts/lib/compose_files.sh"; '
+        'log_info() { :; }; log_success() { :; }; log_error() { echo "$*"; }; '
+        'dc() { echo "dc $*"; return 1; }; '
+        f'OP_DIR="{tmp_path}" OP_HEALTH_TIMEOUT=7 engine_tier_run_health'
+    )
+    assert done.returncode == 1, done.stderr
+    assert 'dc up -d --wait --wait-timeout 7 --no-deps frame-engine segmenter' in done.stdout
+    assert './openprocessor logs segmenter' in done.stdout
+
+
+@pytest.mark.parametrize('command', ['start', 'health'])
+def test_the_cli_waits_for_and_asks_the_segmenter(shimmed: Shimmed, command: str) -> None:
+    inst = _mask_install(shimmed)
+    shimmed.log.write_text('')
+    done = _cli(shimmed, inst, command)
+    calls = '\n'.join(shimmed.log_lines('docker compose'))
+    expected = {
+        'start': ' --no-deps frame-engine segmenter',
+        'health': 'exec -T segmenter op-segmenter health',
+    }
+    assert expected[command] in calls, done.stdout + done.stderr
+    for product in ('api-py', 'db-migrate', 'postgres', 'valkey', '4611'):
+        assert product not in calls, f'{command} asked for {product}'
+
+
+@pytest.mark.parametrize('command', [('restart', 'segmenter'), ('restart',)])
+def test_the_cli_restarts_the_segmenter_of_the_engine(
+    shimmed: Shimmed, command: tuple[str, ...]
+) -> None:
+    inst = _mask_install(shimmed)
+    done = _cli(shimmed, inst, *command)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(
+    'command', [('curation', 'up'), ('backup', 'init'), ('restart', 'api'), ('restart', 'api-py')]
+)
+def test_the_engine_with_the_segmenter_is_no_product_install(
+    shimmed: Shimmed, command: tuple[str, ...]
+) -> None:
+    inst = _mask_install(shimmed)
+    done = _cli(shimmed, inst, *command)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert 'the image engine alone' in done.stderr + done.stdout
+
+
+def test_the_engine_alone_has_no_segmenter_to_restart(shimmed: Shimmed) -> None:
+    inst = _engine_install(shimmed)
+    done = _cli(shimmed, inst, 'restart', 'segmenter')
+    assert done.returncode == 1, done.stdout + done.stderr
+
+
+def test_a_product_install_with_the_segmenter_gives_the_engine_its_address(
+    shimmed: Shimmed,
+) -> None:
+    """Also at the next re-run of an install made before the line existed, and never without the tier."""
+    shimmed.gpus(GPU_HOST)
+    token = _token(shimmed)
+    done = configure(shimmed, '--skip-models', tiers='segmenter', HF_TOKEN_FILE=token)
+    assert done.returncode == 0, done.stdout + done.stderr
+    managed = shimmed.root / 'inst' / '.install' / 'managed.env'
+    line = 'OP_FRAME_ENGINE_SEGMENTER=segmenter:8001\n'
+    assert line in managed.read_text()
+    managed.write_text(managed.read_text().replace(line, ''))
+    done = configure(shimmed, '--skip-models', tiers=None, HF_TOKEN_FILE=token)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert line in managed.read_text()
+    assert 'SEGMENTER_LOAD' not in env_file(shimmed)  # a card with room: the model loads at start
+
+
+def test_a_product_install_without_the_segmenter_gets_no_line_of_it(shimmed: Shimmed) -> None:
+    assert configure(shimmed, tiers='core').returncode == 0
+    done = configure(shimmed, tiers=None)
+    assert done.returncode == 0, done.stdout + done.stderr
+    written = {'OP_SEGMENTER_URL', *SEGMENTER_KEYS}
+    assert not written & set(env_file(shimmed))
+
+
+@pytest.mark.parametrize('footprint', ['tiny', 'small'])
+def test_a_small_footprint_loads_the_segmenter_on_demand(shimmed: Shimmed, footprint: str) -> None:
+    shimmed.gpus(GPU_HOST)
+    token = _token(shimmed)
+    args = ('--skip-models', '--force', '--footprint', footprint)
+    done = configure(shimmed, *args, tiers='segmenter', HF_TOKEN_FILE=token)
+    assert done.returncode == 0, done.stdout + done.stderr
+    values = env_file(shimmed)
+    assert (values['SEGMENTER_LOAD'], values['SEGMENTER_IDLE_UNLOAD_S']) == ('on_demand', '300')
+    done = configure(
+        shimmed, '--skip-models', '--footprint', 'standard', tiers=None, HF_TOKEN_FILE=token
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not {'SEGMENTER_LOAD', 'SEGMENTER_IDLE_UNLOAD_S'} & set(env_file(shimmed))
 
 
 # --- the CLI of an engine install ------------------------------------------------

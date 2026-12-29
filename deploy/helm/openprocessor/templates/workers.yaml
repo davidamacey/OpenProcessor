@@ -71,6 +71,9 @@ spec:
             {{- range $k, $val := $w.env }}
             - {name: {{ $k }}, value: {{ $val | quote }}}
             {{- end }}
+            {{- if and $.Values.segmenter.enabled (has (printf "worker-%s" ($kind | replace "_" "-")) (splitList "," (include "op.segmenterCallers" $))) }}
+            - {name: OP_SEGMENTER_URL, value: "http://{{ $fn }}-segmenter:8000"}
+            {{- end }}
             {{- include "op.engineEnv" (dict "root" $ "class" (ternary "interactive" "bulk" (eq $w.queue "interactive"))) | nindent 12 }}
             {{- include "op.commonEnv" $ | nindent 12 }}
           livenessProbe:

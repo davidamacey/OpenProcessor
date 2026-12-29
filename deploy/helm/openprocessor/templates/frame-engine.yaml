@@ -73,6 +73,9 @@ spec:
             - {name: NVIDIA_DRIVER_CAPABILITIES, value: "compute,video,utility"}
             # The encoder and model names the API runs with: the task layer answers with the same ones.
             - {name: OP_CORE_ENCODER, value: {{ .Values.config.coreEncoder | quote }}}
+            {{- if .Values.segmenter.enabled }}
+            - {name: OP_FRAME_ENGINE_SEGMENTER, value: "{{ $fn }}-segmenter:8001"}
+            {{- end }}
             {{- range $k, $v := .Values.extraEnv }}
             - {name: {{ $k }}, value: {{ $v | quote }}}
             {{- end }}

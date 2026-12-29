@@ -46,3 +46,8 @@ services:
   phone-upload: *product
   postgres: *product
   valkey: *product
+
+  # `--tiers engine,segmenter`: only the engine calls the segmenter, over the compose network, so no port of it is
+  # published. `!reset` drops the main file's mapping (https://docs.docker.com/reference/compose-file/merge/).
+  segmenter:
+    ports: !reset []

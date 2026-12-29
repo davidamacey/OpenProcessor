@@ -1,0 +1,99 @@
+{{- if .Values.segmenter.enabled }}
+{{- $fn := include "op.fullname" . }}
+{{- $sa := default $fn .Values.serviceAccount.name }}
+{{- $s := .Values.segmenter }}
+# The segmenter (SAM 3). Its HTTP (8000) and gRPC (8001) ports have no sign-in: networkpolicy.yaml lets only the
+# frame engine, the API and the curation workers reach them.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fn }}-segmenter
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "op.selectorLabels" (dict "root" . "component" "segmenter") | nindent 4 }}
+  ports:
+    - {name: http, port: 8000, targetPort: http}
+    - {name: grpc, port: 8001, targetPort: grpc}
+---
+# One replica: one model on one card. Recreate, so a rollout never holds two pods on one GPU.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fn }}-segmenter
+  labels:
+    {{- include "op.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "op.selectorLabels" (dict "root" . "component" "segmenter") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "op.labels" . | nindent 8 }}
+        app.kubernetes.io/component: segmenter
+    spec:
+      serviceAccountName: {{ $sa }}
+      automountServiceAccountToken: false
+      {{- include "op.pullSecrets" . | nindent 6 }}
+      {{- with .Values.gpu.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.gpu.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "op.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: segmenter
+          image: {{ include "op.image" (dict "root" . "name" .Values.images.segmenter) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "op.containerSecurityContext" . | nindent 12 }}
+          env:
+            - {name: SEGMENTER_LOAD, value: {{ $s.load | quote }}}
+            - {name: SEGMENTER_IDLE_UNLOAD_S, value: {{ $s.idleUnloadS | quote }}}
+          ports:
+            - {name: http, containerPort: 8000}
+            - {name: grpc, containerPort: 8001}
+          # Healthy also while a model that loads on demand is not on the card.
+          startupProbe:
+            exec:
+              command: [op-segmenter, health]
+            periodSeconds: 10
+            failureThreshold: 60
+          livenessProbe:
+            exec:
+              command: [op-segmenter, health]
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command: [op-segmenter, health]
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              {{- toYaml $s.resources.requests | nindent 14 }}
+            limits:
+              {{- toYaml $s.resources.limits | nindent 14 }}
+              {{ .Values.gpu.resource }}: {{ $s.gpuCount }}
+          volumeMounts:
+            - {name: weights, mountPath: /models/sam3, readOnly: true}
+            - {name: cuda-cache, mountPath: /var/cache/op-segmenter/cuda}
+      volumes:
+        - name: weights
+          persistentVolumeClaim:
+            claimName: {{ include "op.claimName" (dict "root" . "key" "segmenter") }}
+            readOnly: true
+        - name: cuda-cache
+          emptyDir: {}
+{{- end }}

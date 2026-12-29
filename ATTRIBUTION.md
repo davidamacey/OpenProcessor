@@ -151,7 +151,7 @@ PE-Core powers the curation subsystem's semantic (text-to-image) search
 
 ## Meta SAM 3 (Segment Anything Model 3)
 
-The optional segmenter container (`docker/segmenter/`) serves Meta's SAM 3 to the curation detection cascade's segmenter leg and the open-vocabulary pass, from Rust: the `op-segmenter` binary runs the weights with sam3rs.
+The optional segmenter container (`docker/segmenter/`) serves Meta's SAM 3 to the curation detection cascade's segmenter leg, the open-vocabulary pass and the image engine's `SegmentPrompt` (other apps' masks, whose use the SAM License covers too), from Rust: the `op-segmenter` binary runs the weights with sam3rs.
 
 ### Repository Information
 

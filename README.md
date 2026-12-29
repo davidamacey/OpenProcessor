@@ -67,7 +67,7 @@ project tiers can be added later without importing your photos again. Sizes and 
 [installer walkthrough](docs-site/docs/getting-started/installer.mdx).
 
 Your other apps can use the same image engine: they sign in and get boxes, faces, text and vectors for the pictures
-they send, and `--tiers engine` installs the engine alone. See
+they send, and `--tiers engine` installs the engine alone, `--tiers engine,segmenter` with AI masks (SAM 3). See
 [Use the engine from another app](docs-site/docs/guides/use-the-engine-from-another-app.mdx).
 
 ### Open Cropwright

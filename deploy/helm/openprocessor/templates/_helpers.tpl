@@ -77,6 +77,14 @@ upgrade has made the clients Secret.
 {{- if eq .Values.valkey.mode "external" -}}{{ .Values.valkey.external.port }}{{- else -}}6379{{- end -}}
 {{- end -}}
 
+{{/*
+The components that call the segmenter over HTTP: the API (prompt test, activation, status), a reprocess (jobs) and
+the open-vocabulary passes.
+*/}}
+{{- define "op.segmenterCallers" -}}
+api-py,worker-jobs,worker-open-vocab
+{{- end -}}
+
 {{/* The broker URL: redis:// (or rediss:// for an external TLS Valkey), database 0. The password is a file. */}}
 {{- define "op.queueUrl" -}}
 {{- $scheme := "redis" -}}

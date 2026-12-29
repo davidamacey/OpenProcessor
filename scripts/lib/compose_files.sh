@@ -183,6 +183,16 @@ dc_py_run() {
     dc run --rm --no-deps -T -w /app "${opts[@]}" "$(compose_python_service "$dir")" "$@"
 }
 
+# compose_wait_healthy SECS SERVICE... -- bounded wait until each service's container is healthy by its own
+# healthcheck (`docker compose up --wait`, https://docs.docker.com/reference/cli/docker/compose/up/). SECS is
+# lowered by the installer's OP_HEALTH_TIMEOUT. Needs dc() of the caller.
+compose_wait_healthy() {
+    local secs="$1"
+    shift
+    if [[ -n "${OP_HEALTH_TIMEOUT:-}" ]] && ((OP_HEALTH_TIMEOUT < secs)); then secs=$OP_HEALTH_TIMEOUT; fi
+    dc up -d --wait --wait-timeout "$secs" --no-deps "$@"
+}
+
 # compose_home_curation DIR: prints 1 when the curation tier is on (COMPOSE_PROFILES holds `curation`), else nothing. The
 # combined container's curation members and the curation queues of its bulk worker follow it
 # (deploy/compose/docker-compose.home.yml, OP_HOME_CURATION). Nothing reads OP_TIERS for this: an empty OP_TIERS means every tier.

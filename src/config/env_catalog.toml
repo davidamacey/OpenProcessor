@@ -1086,8 +1086,9 @@ detail = """
 Empty, the method answers `TASK_DISABLED`. Set, the engine asks the segmenter what it serves every 2 s and says so
 in `Capabilities`: while nothing answers at the address the method answers `ENGINE_NOT_READY`, and while the model
 loads `MODEL_LOADING`, both to be tried again. The segmenter caches each encoded picture, so a second click on the
-same photo is much quicker than the first. On the engine's own card the engine books the segmenter's memory beside its
-models, so one segmenter serves one engine: two engines on one segmenter are not supported.
+same photo is much quicker than the first. The installer writes `segmenter:8001` when the segmenter tier is on. On
+the engine's own card the engine books the segmenter's memory beside its models, so one segmenter serves one engine:
+two engines on one segmenter are not supported.
 """
 service = "engine"
 
@@ -2404,7 +2405,8 @@ summary = "When the segmenter loads its model: start or on_demand."
 detail = """
 start (default) loads the model when the segmenter starts and keeps it on the card. on_demand loads it when
 a mask, a labeling pass or a test needs it, so it takes no card memory until then. A load that would leave
-less than 1,024 MiB of the card free is refused and asked again by the next request.
+less than 1,024 MiB of the card free is refused and asked again by the next request. The installer writes
+on_demand with the segmenter tier for the tiny and small footprints and for `--tiers engine,segmenter`.
 """
 service = "front"
 
@@ -2416,7 +2418,8 @@ kind = "tuning"
 default = "0"
 summary = "Seconds without work after which an on-demand segmenter gives its card memory back; 0 never."
 detail = """
-Only with SEGMENTER_LOAD=on_demand. The model is never given back while it works or has work waiting.
+Only with SEGMENTER_LOAD=on_demand. The model is never given back while it works or has work waiting. The
+installer writes 300 where it writes on_demand.
 """
 service = "front"
 

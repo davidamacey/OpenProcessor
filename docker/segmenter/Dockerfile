@@ -114,9 +114,9 @@ USER segmenter
 
 EXPOSE 8000 8001
 
-# Ready means the model is loaded: `op-segmenter health` exits 0 only when the local service answers
-# loaded. start-period is an upper bound for loading the weights and compiling the PTX on a cold cache;
-# compose sets the measured value.
+# `op-segmenter health` exits 0 when the model is loaded, or loads when a request needs it
+# (SEGMENTER_LOAD=on_demand). start-period is an upper bound for loading the weights and compiling the PTX on a
+# cold cache; compose sets the measured value.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=3 \
     CMD ["op-segmenter", "health"]
 

@@ -43,6 +43,16 @@ def test_the_engine_alone_publishes_no_port_of_the_product(name: str) -> None:
     assert sorted(ports) == ([8002, 8003] if name == 'published' else [8002])
 
 
+@pytest.mark.parametrize('name', FILES)
+def test_the_segmenter_beside_the_engine_publishes_no_port(name: str) -> None:
+    """`--tiers engine,segmenter`: its ports have no sign-in, and only the engine calls it."""
+    env = {'OP_ENGINE_BIND_ADDRESS': '127.0.0.1'}
+    services = render(env, *FILES[name], profiles=('segmenter',))
+    assert sorted(services) == ['frame-engine', 'segmenter', 'volumes-init']
+    assert services['segmenter'].get('ports', []) == []
+    assert sorted(services['segmenter']['networks']) == ['op_net']
+
+
 def test_the_engine_alone_mounts_no_secret_of_the_product() -> None:
     """The object store keys are replaced by an empty tmpfs: the tier makes no such folder, and Docker would."""
     mounts = {v['target']: v for v in _engine_only('installed')['frame-engine']['volumes']}

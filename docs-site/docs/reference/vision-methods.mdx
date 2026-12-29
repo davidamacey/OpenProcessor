@@ -55,8 +55,9 @@ when the reading is no plate (too short or too long, a run such as `123`, or a m
 ## Prompts and masks
 
 The masks come from the segmenter, a second service that runs SAM 3. The engine decodes your picture, sends the
-segmenter a small square of it and answers with what comes back. Set `OP_FRAME_ENGINE_SEGMENTER` to its
-`host:port`; without it the method answers `TASK_DISABLED`. The fake engine of the crate `op_vision_fake` answers
+segmenter a small square of it and answers with what comes back. An install with the segmenter tier
+(`--tiers engine,segmenter` for the engine alone) sets `OP_FRAME_ENGINE_SEGMENTER` to its `host:port` and no other
+step is needed; without it the method answers `TASK_DISABLED`. The fake engine of the crate `op_vision_fake` answers
 the method too, so an app can be written with no card.
 
 A call holds one picture and up to 32 prompts, each answered on its own. A prompt is one of two kinds, never both:
