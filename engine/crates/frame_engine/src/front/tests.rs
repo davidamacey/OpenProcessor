@@ -423,6 +423,7 @@ async fn an_answered_photo_is_not_cancelled_when_the_handler_returns() {
                 decode_route: "gpu".into(),
                 branches: BTreeMap::new(),
                 outputs: Vec::new(),
+                plates: None,
             })
         }
     }
@@ -580,6 +581,7 @@ async fn a_tensor_of_the_wrong_type_is_the_engines_own_failure() {
                 decode_route: "gpu".into(),
                 branches: BTreeMap::from([("detect".to_owned(), BranchState::Ok)]),
                 outputs: self.1.clone(),
+                plates: None,
             })
         }
     }

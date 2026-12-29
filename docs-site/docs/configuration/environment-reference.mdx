@@ -540,11 +540,11 @@ The address a phone is given for uploads, an http(s) origin such as https://phot
 
 | Name | Default | Kind | Read by | What it does |
 |---|---|---|---|---|
-| `OP_PLATE_TEXT_MAX_MODE` | `raw` | tuning | api | Highest plate text mode any project may use: off or raw. |
+| `OP_PLATE_TEXT_MAX_MODE` | `raw` | tuning | api, engine | Highest plate text mode any project may use: off or raw. |
 
 **`OP_PLATE_TEXT_MAX_MODE`**
 
-Advanced: the highest mode of plate text (a registration mark, a serial number) any project of this deployment may use. off: nothing is read, stored, shown or searched; raw (the default): the reading is stored as text. A project gets the lower of this and its own setting, and a project with no setting of its own gets raw, so plate text is read by default; set this to off to turn it off everywhere. A value other than off or raw refuses startup.
+Advanced: the highest mode of plate text (a registration mark, a serial number) any project of this deployment may use. off: nothing is read, stored, shown or searched; raw (the default): the reading is stored as text. A project gets the lower of this and its own setting, and a project with no setting of its own gets raw, so plate text is read by default; set this to off to turn it off everywhere. A value other than off or raw refuses startup, of the API and of the frame engine. The engine reads it at its start: under off the Plates method other apps call is off, alone and in Analyze.
 
 ### Storage and S3
 

@@ -82,6 +82,8 @@ defects! {
     StreamDeadlineNotKept,
     /// A frame of a clip asked for plates answers none. Breaks P1.
     ClipPlatesDropped,
+    /// A plate's box is stated in 0.0 to 1.0 of its vehicle and not of the image. Breaks P2.
+    PlateInVehicleCoordinates,
     /// Sampling runs past `end_offset`. Breaks M1.
     EndOffsetIgnored,
     /// The sample times count from zero and not from `start_offset`. Breaks M1.

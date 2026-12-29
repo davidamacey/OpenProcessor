@@ -110,3 +110,19 @@ def test_a_vector_of_no_length_and_one_with_nan_stay_zero() -> None:
     cases = _cases('vectors.json')
     assert [0.0] * 4 in cases['plain_zero_and_unit_rows']['answer']
     assert cases['a_row_that_holds_nan_is_a_zero_row']['answer'][0] == [0.0] * 3
+
+
+def test_the_plate_readings_keep_what_is_and_what_is_no_plate() -> None:
+    document = json.loads((gen.OUT / 'plate_text.json').read_text(encoding='utf-8'))
+    text = {(c['reading'], c['confidence']): c['text'] for c in document['cases']}
+    assert text['7abc123', 0.97] == '7ABC123'
+    assert text['AB-12 CD', 0.8] == 'AB12CD'
+    # the floor and both ends of the length are kept, a step past each is not
+    assert (text['XK42', 0.6], text['XK42', 0.5999]) == ('XK42', '')
+    assert (text['A1', 0.99], text['A', 0.99]) == ('A1', '')
+    assert (text['AB12345678', 0.99], text['AB123456789', 0.99]) == ('AB12345678', '')
+    # a run, a word for no reading and the start of a placeholder
+    assert {text[word, 0.99] for word in ('999', '12345', 'CBA', 'UNKNOWN', 'NO PLATE', 'NOP')} == {
+        ''
+    }
+    assert text['99', 0.99] == '99'

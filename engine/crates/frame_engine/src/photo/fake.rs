@@ -3,7 +3,7 @@
 //! region's bounded waits are the real ones), frames that count themselves, model calls that
 //! answer from a script and log what they were sent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -46,6 +46,9 @@ pub struct Script {
     /// A classifier's rows by model, in the order its crops are sent: a call of `n` crops is
     /// answered with the next `n` as `output0`, `[n, classes]`.
     pub class_rows: HashMap<String, Vec<Vec<f32>>>,
+    /// What a line reader reads, in the order its calls are sent: a character class per slot. Past the
+    /// list it reads what a recogniser of one line does.
+    pub readings: VecDeque<Vec<i32>>,
     /// Calls to these models fail so.
     pub fail: HashMap<String, CallError>,
     /// The decode refuses with this status, or fails with this fault.
@@ -325,8 +328,12 @@ pub fn text_map(h: usize, w: usize, bars: &[(usize, usize, usize, usize, f32)]) 
 
 /// The recogniser's answer for `n` lines: line `k` reads the dictionary's class `k % 5 + 1`.
 fn rec_answer(n: usize) -> Vec<OutputTensor> {
-    let steps = 3;
-    let indices: Vec<i32> = (0..n).flat_map(|k| [(k % 5 + 1) as i32, 0, 0]).collect();
+    slots_answer(n, (0..n).flat_map(|k| [(k % 5 + 1) as i32, 0, 0]).collect())
+}
+
+/// `n` lines of these classes, each slot with the probability 0.875.
+fn slots_answer(n: usize, indices: Vec<i32>) -> Vec<OutputTensor> {
+    let steps = indices.len() / n.max(1);
     let scores = vec![0.875f32; n * steps];
     vec![
         OutputTensor {
@@ -731,6 +738,11 @@ impl Device for Fake {
         });
         // taken when the call is sent, so the rows follow the order of the sends
         let classes = self.class_answer(&call.model, shape[0]);
+        let reading = if call.outputs == ["indices", "scores"] {
+            self.script.lock().expect("script").readings.pop_front()
+        } else {
+            None
+        };
         async move {
             let (fail, hold, gate, rows, fires, bars, own, floor) = {
                 let script = self.script.lock().expect("script");
@@ -786,7 +798,8 @@ impl Device for Fake {
                 return (Ok(vec![text_map(ih, iw, &bars)]), call.slice);
             }
             if call.outputs == ["indices", "scores"] {
-                return (Ok(rec_answer(n)), call.slice);
+                let read = reading.map_or_else(|| rec_answer(n), |r| slots_answer(1, r));
+                return (Ok(read), call.slice);
             }
             if call.outputs == ["output"] {
                 let values: Vec<f32> = (0..n * self.dim).map(|v| (v + 1) as f32).collect();

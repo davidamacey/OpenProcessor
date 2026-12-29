@@ -922,6 +922,8 @@ mod host;
 mod keyed;
 #[path = "tests_late.rs"]
 mod late_round;
+#[path = "tests_plates.rs"]
+mod plates;
 #[path = "tests_pose.rs"]
 mod pose;
 #[path = "quality_tests.rs"]

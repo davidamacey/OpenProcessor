@@ -31,7 +31,8 @@
 //!    it), written with the blur sums by one job on the launch pool, their calls out and the crop
 //!    JPEGs started on the finish pool; the face warps and the text-line warps into recogniser
 //!    batches (`faces`, `text`). Then the renditions go to the launch pool (`renditions`), then
-//!    the late branches' settle and round 2 (`phases`).
+//!    the late branches' settle and round 2 (`phases`). Last from the frame, only in a plan of
+//!    the task layer that asks for them, the number plates (`plates`).
 //! 7. Finish: collect (faces, text, renditions, then the detector's branches), outputs in the
 //!    wire's order.
 //!
@@ -54,6 +55,7 @@ mod faces;
 pub mod late;
 mod phases;
 pub mod photo_pixels;
+mod plates;
 mod quality;
 pub mod read;
 mod region;
@@ -79,6 +81,7 @@ use self::rounds::Work;
 use self::source::{Origin, Source};
 use crate::admission::{AdmissionWait, FrameBudget};
 use crate::branches::ocr::{self, ctc::CtcDecoder};
+use crate::branches::plates::PlatesAnswer;
 use crate::branches::{BUILT, derivatives, signals};
 use crate::colour::{Colour, ColourError, ColourStep, Table, Upload};
 use crate::fault::{GpuFault, job_failed, note_memory_failure};
@@ -188,6 +191,7 @@ pub fn refused(plan: &EnginePlan, status: &str) -> PhotoAnswer {
         decode_route: "none".into(),
         branches,
         outputs: Vec::new(),
+        plates: None,
     }
 }
 
@@ -284,6 +288,12 @@ impl Runs {
         {
             out.push(("signals", picture.size.0));
         }
+        if let Some(p) = &plan.plates {
+            // no branch of round 1: both are written after the decode
+            out.extend(
+                [p.detector.input_size, p.reader.width].map(|width| (plates::SEARCH, width)),
+            );
+        }
         out
     }
 
@@ -324,6 +334,7 @@ struct Answers {
     reported: Vec<String>,
     stopped: Vec<&'static str>,
     out: Vec<(&'static str, Tensor)>,
+    plates: Option<PlatesAnswer>,
 }
 
 impl Answers {
@@ -428,7 +439,7 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
             .inc();
         if answer.status == "ok" {
             self.metrics
-                .publish_plan(&plan.branches, request.arrived().elapsed().as_secs_f64());
+                .publish_plan(&plan.counted(), request.arrived().elapsed().as_secs_f64());
         }
         Ok(answer)
     }
@@ -641,6 +652,7 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
                 reported: plan.reported(),
                 stopped: Vec::new(),
                 out: Vec::new(),
+                plates: None,
             },
             device: Arc::clone(&self.device),
             cancel: request.cancel_token().clone(),
@@ -693,6 +705,7 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
             decode_route: source.decode_route,
             branches: work.answers.states,
             outputs,
+            plates: work.answers.plates,
         })
     }
 }

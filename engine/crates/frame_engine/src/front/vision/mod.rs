@@ -12,6 +12,7 @@
 //! | `source` | the picture: bytes, or a file under the caller's mounts |
 //! | `models` | the models a call names, loaded on demand |
 //! | [`plan`] | the plan the engine runs |
+//! | `plates` | the number plates: their settings, what a call asks, their result |
 //! | `answer` | the engine's answer to the results of the tasks |
 //! | `capabilities` | the table of the built tasks, and what is served now |
 //! | [`spaces`] | the vector spaces this engine offers |
@@ -27,6 +28,7 @@ pub mod labels;
 pub mod map;
 mod models;
 pub mod plan;
+mod plates;
 mod service;
 mod source;
 pub mod spaces;
@@ -42,12 +44,17 @@ use op_vision_proto::v1beta1::Limits;
 
 use self::plan::{Templates, VisionError};
 pub(super) use self::service::VisionFront;
-use self::spaces::{ImageSpace, Spaces, Subject};
+use self::spaces::{ImageSpace, Spaces, SpacesError, Subject, one_of};
 use self::words::Words;
 use crate::settings::{Env, Settings};
 
 /// The switch of the product's faces.
 const FACES_ENABLED: &str = "OP_FACES_ENABLED";
+/// The deployment's ceiling of plate text (`src/config/plate_text.py`).
+const PLATE_TEXT_MAX_MODE: &str = "OP_PLATE_TEXT_MAX_MODE";
+/// Its two values: no plate is read, and the reading as text, which is the default.
+const PLATES_OFF: &str = "off";
+const PLATES_RAW: &str = "raw";
 
 /// What the task layer of this deployment answers with, read once at the start.
 #[derive(Debug)]
@@ -57,6 +64,7 @@ pub struct Vision {
     /// The tokenizer of the text towers.
     words: Arc<Words>,
     faces_on: bool,
+    plates_on: bool,
     /// The model repository, for the manifests.
     model_dir: Option<PathBuf>,
     /// The models the engine loads at its start.
@@ -70,8 +78,8 @@ impl Vision {
     ///
     /// # Errors
     ///
-    /// A variable that names an encoder, a crop size or a switch position the engine does not know,
-    /// or a built-in tokenizer that does not load.
+    /// A variable that names an encoder, a crop size, a mode or a switch position the engine does not
+    /// know, or a built-in tokenizer that does not load.
     pub fn from_settings(
         settings: &Settings,
         lookup: &dyn Fn(&str) -> Option<String>,
@@ -85,6 +93,7 @@ impl Vision {
                 VisionError::Words(format!("{e}{why}"))
             })?),
             faces_on: Env(lookup).boolean(FACES_ENABLED, true)?,
+            plates_on: plates_on(lookup)?,
             model_dir: settings.native.model_dir.clone(),
             start_list: settings.native.preload.iter().cloned().collect(),
             limits: capabilities::limits(settings),
@@ -102,12 +111,15 @@ impl Vision {
             .map(|space| format!("{} ({})", space.space, space.image_model))
             .collect();
         tracing::info!(
-            "task layer: image spaces {}; detector {}; pose {}; text {} and {}; faces {}",
+            "task layer: image spaces {}; detector {}; pose {}; text {} and {}; plates {}, {} and {}; faces {}",
             spaces.join(", "),
             self.templates.detector.model,
             self.templates.pose.model,
             self.templates.ocr.detector,
             self.templates.ocr.recogniser,
+            if self.plates_on { "on" } else { "off" },
+            self.templates.plates.detector.model,
+            self.templates.plates.reader.model,
             if self.faces_on { "on" } else { "off" }
         );
     }
@@ -123,4 +135,12 @@ impl Vision {
         let listed = |model: &str| self.start_list.contains(model);
         self.spaces.default_space(subject, listed)
     }
+}
+
+/// Whether the deployment lets a plate be read.
+fn plates_on(lookup: &dyn Fn(&str) -> Option<String>) -> Result<bool, SpacesError> {
+    let mode = Env(lookup).raw(PLATE_TEXT_MAX_MODE);
+    let mode = mode.map_or_else(|| PLATES_RAW.to_owned(), |v| v.to_ascii_lowercase());
+    let mode = one_of(PLATE_TEXT_MAX_MODE, &mode, &[PLATES_OFF, PLATES_RAW])?;
+    Ok(*mode == PLATES_RAW)
 }

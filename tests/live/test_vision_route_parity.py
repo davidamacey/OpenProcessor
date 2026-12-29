@@ -5,12 +5,15 @@ memory, and the first call of a model that is not loaded.
 
 Needs the real-engine stack (``docker/test/compose.real-engine.yml``, tier ``py-gpu``), its model
 repository as ``OP_TEST_MODELS`` and public photos: ``OP_TEST_PHOTO_DIR`` (common objects and people,
-two object classes and a person on one of them) and ``OP_TEST_FACE_IMAGES`` (faces). A missing input
-fails. The bars are those of plan 38, section E3 (``_vision_compare.py``).
+two object classes and a person on one of them), ``OP_TEST_FACE_IMAGES`` (faces) and
+``OP_PLATE_TEST_PHOTOS`` (readable number plates; the repository then holds ``plate_detector`` and
+``plate_reader``, whose weights are not published). A missing input fails. The bars are those of plan 38, section E3 (``_vision_compare.py``).
 """
 
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import io
 import json
 import logging
@@ -23,9 +26,17 @@ import numpy as np
 import pytest
 from openprocessor_vision import pb
 
+from src.app.resources import job_frame_engine_pool
+from src.clients.frame_engine import open_pool
 from src.config.engine_client import engine_headers
+from src.config.library_plates import LIBRARY_PLATE_PROFILE, PLATE_READ_MIN_PX
 from src.db.vector_names import checked_table
+from src.domain.frame_engine_outputs import CROP_JPEGS, SIZE
 from src.domain.frame_engine_wire import parse_plan
+from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
+from src.services.detection.region_text import DominantTextConfig, read_dominant_text
+from src.services.detection.region_text_read import resolve_text_fields
+from src.services.detection.region_text_rules import RegionTextRules
 from src.utils.affine import inverse_letterbox_coords
 
 from ._compose import psql
@@ -46,6 +57,8 @@ logger = logging.getLogger(__name__)
 SPECS = json.loads((REPO_ROOT / 'contracts/json/vision_spaces.json').read_text())['defaults']
 TEXT_CARD = REPO_ROOT / 'tests/fixtures/vision/text_card.png'
 PHOTOS = 8
+#: A plate is small in most photos, so more of them are read.
+PLATE_PHOTOS = 32
 #: The text branch's line limit in the product's plan, so that both sides cut at the same row.
 MAX_LINES = SPECS['text']['max_lines']
 TEXTS = (
@@ -211,6 +224,73 @@ def test_text_is_the_route_s_text(api: Any, engine: Engine) -> None:
         if name == TEXT_CARD.name:
             lines_on_the_card = len(shared)
     assert lines_on_the_card > 0, 'the card of printed lines was not read'
+
+
+#: The product's plate profile set to the line reader alone, which is what ``Plates`` reads with; its default,
+#: ``pair``, asks the page reader too and keeps what both agree on.
+LINE_READER_ALONE = dataclasses.replace(LIBRARY_PLATE_PROFILE, text_recognizer='line_reader')
+
+
+def _product_plate_texts(cuts: list[bytes]) -> list[str]:
+    """The text the product's region reader gives each cut under ``LINE_READER_ALONE``, empty for none."""
+    profile = LINE_READER_ALONE
+    rules = RegionTextRules.from_profile(profile)
+    config = DominantTextConfig.from_profile(profile)
+
+    async def read() -> list[str]:
+        pool = await open_pool(pool_size=1, max_concurrent=1)
+        try:
+            with job_frame_engine_pool(pool):
+                reader = PaddleOcrTextRecognizer(profile)
+                texts = []
+                for cut in cuts:
+                    lines = await reader.read_region_lines(
+                        cut, min_height=profile.text_crop_min_height
+                    )
+                    reading = read_dominant_text(lines, config)
+                    fields = resolve_text_fields(profile, reading, rules=rules)
+                    texts.append(fields.get('text') or '')
+                return texts
+        finally:
+            await pool.close()
+
+    return asyncio.run(read())
+
+
+def test_a_plate_s_text_is_the_product_line_reader_s(engine: Engine) -> None:
+    """The product reads a stored JPEG cut of the plate, so the cuts are the engine's own JPEG crops."""
+    plan = parse_plan(
+        json.dumps(
+            {
+                'version': 1,
+                'branches': ['region'],
+                'region_detector': SPECS['plates']['detector'],
+                'crops': 'inline',
+            }
+        ),
+        has_boxes=True,
+    )
+    read = 0
+    for name, photo in photos('OP_PLATE_TEST_PHOTOS', PLATE_PHOTOS):
+        request = pb.PlatesRequest(image=_image(photo), spec=pb.PlatesSpec())
+        plates = engine.client.stub.Plates(request, timeout=CALL_S).result.plates
+        if not plates:
+            continue
+        boxes = np.asarray([_corners(plate.box) for plate in plates], np.float64)
+        out = engine.tensor_route(photo, plan, boxes).outputs
+        height = int(out[SIZE][1])
+        cuts = [bytes(cut) for cut in np.asarray(out[CROP_JPEGS]).reshape(-1)]
+        assert len(cuts) == len(plates), f'{name}: cuts'
+        # neither side reads a plate lower than the floor
+        rows = [
+            (plate, cut)
+            for plate, cut in zip(plates, cuts, strict=True)
+            if (plate.box.y2 - plate.box.y1) * height >= PLATE_READ_MIN_PX
+        ]
+        product = _product_plate_texts([cut for _, cut in rows])
+        assert [plate.text for plate, _ in rows] == product, name
+        read += sum(bool(text) for text in product)
+    assert read > 0, 'no plate of any photo was read'
 
 
 def test_the_vectors_are_the_embed_routes_vectors(api: Any, engine: Engine) -> None:

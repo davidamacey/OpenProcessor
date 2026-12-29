@@ -72,7 +72,7 @@ image_reply!(PlatesRequest => PlatesResponse, |request, call, seed| {
         .as_ref()
         .filter(|spec| !spec.vehicle_boxes.is_empty())
         .map(|spec| answers::own_boxes(&spec.vehicle_boxes));
-    answers::plates(&seed, vehicles)
+    answers::plates(&seed, vehicles, call.state)
 });
 image_reply!(FacesRequest => FacesResponse, |request, call, seed|
     answers::faces(&seed, request.spec.as_ref(), call.state));

@@ -16,6 +16,7 @@ use gpu_frame::{
 use tokio::sync::Notify;
 
 use crate::admission::{Overload, RequestClock};
+use crate::branches::plates::PlatesAnswer;
 use crate::photo::derived_files::DerivedRequest;
 use crate::repository::ModelRepository;
 use crate::wire::EnginePlan;
@@ -167,6 +168,8 @@ pub struct PhotoAnswer {
     pub branches: BTreeMap<String, BranchState>,
     /// The tensors of the plan, in the order they are answered.
     pub outputs: Vec<(String, Tensor)>,
+    /// The number plates, where the plan asks for them; no answer of the tensor route carries them.
+    pub plates: Option<PlatesAnswer>,
 }
 
 /// The state of one request that every stage reads: its deadline, whose it is and how urgent, the

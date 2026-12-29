@@ -1,4 +1,4 @@
-//! The conformance kit of `op.vision.v1beta1`: thirty-five checks that hold any implementation of
+//! The conformance kit of `op.vision.v1beta1`: thirty-six checks that hold any implementation of
 //! the contract to the form and the rules of its answers. It cannot say whether a detection is right:
 //! that needs the real models and their recorded answers.
 //!

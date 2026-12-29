@@ -29,12 +29,12 @@ installed.
 | `Classify` | the best classes of the whole picture or of each box | a classification model (no install step brings one) | yes |
 | `Analyze` | several of these on one decode | what its tasks need | yes |
 | `Text` | lines of text with their corners, for a batch of pictures | the OCR models | yes |
+| `Plates` | license plates and their characters, in the whole picture or in vehicle boxes | the plate detector and the plate reader | yes |
 | `EmbedText` | one vector per text, in the image space, for searching pictures by words | the encoder's text tower | yes |
 | `Score` | the similarity of each picture to each text | an image encoder and its text tower | yes |
 | `Oriented` | rotated boxes | | no |
 | `Segment` | instance masks | | no |
 | `SegmentPrompt` | masks of what a text names | | no |
-| `Plates` | license plates and their characters | | no |
 | `AnalyzeVideo` | results frame by frame of one video | | no |
 
 A method that is not built answers `UNIMPLEMENTED` with the reason `TASK_NOT_BUILT`. A method whose model is not
@@ -45,6 +45,12 @@ installed answers `FAILED_PRECONDITION` with `MODEL_NOT_INSTALLED`, and one whos
 found one of the classes you name. `classify` and `embed_boxes` work on the rows of `detect` and `pose` in the same
 call; boxes of your own beside those two are refused, so send them in a call of their own. Each task has its own outcome: `OK`, `SKIPPED`, `DISABLED` or
 `FAILED`, and one that fails does not fail the others.
+
+`Plates` looks in the whole picture, in `vehicle_boxes` you send, or, in `Analyze`, inside the detections of the
+`vehicle_classes` you name. A vehicle gives at most two plates. The text comes from the plate reader (the line reader)
+alone; the app's own library reads each plate with the page text reader too and keeps what both agree on, so its text can
+differ. A text is empty when the plate is lower than 32 pixels, when 16 better plates of the picture were read, or
+when the reading is no plate (too short or too long, a run such as `123`, or a mean confidence under 0.6).
 
 ## Rules of every answer
 

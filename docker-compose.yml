@@ -185,6 +185,8 @@ services:
       - OP_FRAME_ENGINE_BUDGET_MIB=${OP_FRAME_ENGINE_BUDGET_MIB:-2048}
       - OP_FRAME_ENGINE_MAX_IN_FLIGHT=${OP_FRAME_ENGINE_MAX_IN_FLIGHT:-128}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      # off: no app of the task layer gets a plate either (SECURITY.md, "Privacy: plate text").
+      - OP_PLATE_TEXT_MAX_MODE=${OP_PLATE_TEXT_MAX_MODE:-}
       - OP_FRAME_ENGINE_CROP_MAX_SIDE=${OP_CROP_MAX_SIDE:-0}
       # Reads a photo by key: landing/... under the store's landing folder, source/... under the
       # sources parent, projects/<key>/originals/... under the store.

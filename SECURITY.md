@@ -301,8 +301,10 @@ is also plain data in the person's own photos. A project reads it by default: a 
 `plate_text` set marks its regions as such text, and each project then has a mode: `raw` stores the
 reading as text, and `off` reads, stores, shows and searches no text. A project gets the lower of its
 own mode and the deployment ceiling `OP_PLATE_TEXT_MAX_MODE` (default `raw`; `off` forces `off`
-everywhere), and a project with no mode of its own gets `raw` (owner decision, 6 December 2026). The
-people the project already serves see and search the text; what leaves the owner's hands is a choice:
+everywhere), and a project with no mode of its own gets `raw` (owner decision, 6 December 2026).
+Under a ceiling of `off` the engine also refuses `Plates`, alone and in `Analyze`, to every other app that
+calls it; its `Text` method reads any text in a picture and stays on.
+The people the project already serves see and search the text; what leaves the owner's hands is a choice:
 a share, link, guest answer or share zip carries it only when that share's own "include plate
 text" switch (`include_plate_text`) is on, off for a new share, and an export carries it only with
 the explicit include option. There is no mode that

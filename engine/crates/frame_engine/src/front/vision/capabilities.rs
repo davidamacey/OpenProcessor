@@ -30,12 +30,13 @@ use crate::settings::Settings;
 
 /// The tasks this engine has built. A method of any other task answers `TASK_NOT_BUILT`, and its
 /// capability says the same.
-const BUILT: [Task; 10] = [
+const BUILT: [Task; 11] = [
     Task::Detect,
     Task::Pose,
     Task::Classify,
     Task::Faces,
     Task::Text,
+    Task::Plates,
     Task::EmbedImage,
     Task::EmbedBoxes,
     Task::EmbedText,
@@ -247,23 +248,37 @@ impl View<'_> {
             Task::Detect => self.labelled(Kind::Detector, &t.detector.model),
             Task::Pose => self.labelled(Kind::Pose, &t.pose.model),
             Task::Classify => self.labelled(Kind::Classifier, &t.classify.model),
-            Task::Faces => self.faces(),
+            Task::Faces => {
+                let expressions = &t.expressions;
+                let names = [
+                    &*t.faces.detector,
+                    &t.faces.recogniser,
+                    &expressions.landmarker,
+                    &expressions.blendshapes,
+                ];
+                self.switched(&names, self.vision.faces_on)
+            }
             Task::Text => [&t.ocr.detector, &t.ocr.recogniser]
                 .map(|name| self.model(name, true))
                 .into(),
+            Task::Plates => self.switched(&t.plates.models(), self.vision.plates_on),
             Task::EmbedImage | Task::Score => self.image_towers(Subject::Frame),
             Task::EmbedBoxes => self.image_towers(Subject::Crop),
             Task::EmbedText => self.text_towers(),
             _ => Vec::new(),
         };
-        // the faces need their detector, which is the first, and text needs both of its models; any
-        // other task needs one of its models
+        // the faces need their detector, which is the first, text and plates need both of their models;
+        // any other task needs one of its models
         let ready = match task {
             Task::Faces => models.first().is_some_and(answers),
-            Task::Text => models.iter().all(answers),
+            Task::Text | Task::Plates => models.iter().all(answers),
             _ => models.iter().any(answers),
         };
-        let off = task == Task::Faces && !self.vision.faces_on;
+        let off = match task {
+            Task::Faces => !self.vision.faces_on,
+            Task::Plates => !self.vision.plates_on,
+            _ => false,
+        };
         let reason = if !built(task) {
             Some(Reason::TaskNotBuilt)
         } else if off {
@@ -352,23 +367,16 @@ impl View<'_> {
             .collect()
     }
 
-    /// The models of the faces, their detector first.
-    fn faces(&self) -> Vec<ModelCapability> {
-        let t = &self.vision.templates;
-        [
-            &t.faces.detector,
-            &t.faces.recogniser,
-            &t.expressions.landmarker,
-            &t.expressions.blendshapes,
-        ]
-        .map(|name| {
+    /// The models `names` of a task the operator can switch off, which is `on` or not.
+    fn switched(&self, names: &[&str], on: bool) -> Vec<ModelCapability> {
+        let model = |name: &&str| {
             let mut model = self.model(name, true);
-            if !self.vision.faces_on && model.state() != ModelState::NotInstalled {
+            if !on && model.state() != ModelState::NotInstalled {
                 model.set_state(ModelState::Off);
             }
             model
-        })
-        .into()
+        };
+        names.iter().map(model).collect()
     }
 
     /// The text towers of the image spaces, one each: two spaces may share a tower.

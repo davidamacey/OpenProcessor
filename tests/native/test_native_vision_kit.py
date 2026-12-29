@@ -60,10 +60,9 @@ NOT_SERVED = {
     'TASK_ORIENTED': 'its branch is not merged (card svc-oriented turns it on)',
     'TASK_SEGMENT': 'its kernel and branch are not built',
     'TASK_SEGMENT_PROMPT': 'it needs a second service',
-    'TASK_PLATES': 'second step: it changes the round order of every photo',
     'TASK_ANALYZE_VIDEO': 'second step: it needs a rotation reader, scratch files and card memory',
 }
-#: The kit's checks that look at nothing but one of those methods. The other four have no check of
+#: The kit's checks that look at nothing but one of those methods. The other three have no check of
 #: their own: ``test_a_method_the_engine_does_not_serve_refuses`` holds them.
 SKIPPED_CHECKS = dict.fromkeys(
     ('V1', 'V2', 'V3', 'V4', 'V5', 'P1', 'M1', 'M2', 'M3'), 'AnalyzeVideo is not served'
@@ -82,7 +81,6 @@ CALLS: dict[str, Callable[[Any], None]] = {
     'TASK_ORIENTED': lambda stub: stub.Oriented(pb.OrientedRequest(), timeout=10),
     'TASK_SEGMENT': lambda stub: stub.Segment(pb.SegmentRequest(), timeout=10),
     'TASK_SEGMENT_PROMPT': lambda stub: stub.SegmentPrompt(pb.SegmentPromptRequest(), timeout=10),
-    'TASK_PLATES': lambda stub: stub.Plates(pb.PlatesRequest(), timeout=10),
     'TASK_ANALYZE_VIDEO': _video_refused,
 }
 
@@ -122,6 +120,8 @@ _FIXED = (
     'pe_text_encoder',
     'paddleocr_det_trt_uint8',
     'paddleocr_rec_trt_uint8',
+    'plate_detector',
+    'plate_reader',
 )
 #: The tree ships no classifier: this is the form the exporter writes for one.
 _CLASSIFIER = """name: "yolo26_small_cls"

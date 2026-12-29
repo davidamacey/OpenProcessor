@@ -24,6 +24,7 @@ struct Results {
     classify: Slot<pb::ClassifyResult>,
     faces: Slot<pb::FacesResult>,
     text: Slot<pb::TextResult>,
+    plates: Slot<pb::PlatesResult>,
     embed_image: Slot<pb::EmbedImageResult>,
     embed_boxes: Slot<pb::EmbedBoxesResult>,
 }
@@ -68,6 +69,7 @@ pub(super) fn respond(
         classify: settled(Task::Classify, results.classify, &mut settle),
         faces: settled(Task::Faces, results.faces, &mut settle),
         text: settled(Task::Text, results.text, &mut settle),
+        plates: settled(Task::Plates, results.plates, &mut settle),
         embed_image: settled(Task::EmbedImage, results.embed_image, &mut settle),
         embed_boxes: settled(Task::EmbedBoxes, results.embed_boxes, &mut settle),
         ..AnalyzeResponse::default()
@@ -107,6 +109,7 @@ fn missed(asked: Asked) -> Results {
         classify: why(asked.classify),
         faces: why(asked.faces),
         text: why(asked.text),
+        plates: why(asked.plates),
         embed_image: why(asked.embed_image),
         embed_boxes: why(asked.embed_boxes),
     }
@@ -157,6 +160,13 @@ impl Rows {
     }
 }
 
+fn image_info((width, height): (u32, u32)) -> pb::ImageInfo {
+    pb::ImageInfo {
+        width_px: i32::try_from(width).unwrap_or(i32::MAX),
+        height_px: i32::try_from(height).unwrap_or(i32::MAX),
+    }
+}
+
 /// The detections or the people of an answer and the engine's row of each.
 type Found<R> = Slot<(R, Vec<usize>)>;
 
@@ -174,6 +184,7 @@ impl Reading<'_> {
             classify,
             faces: face_task,
             text: text_task,
+            plates: plate_task,
             embed_image,
             embed_boxes,
             own,
@@ -232,6 +243,11 @@ impl Reading<'_> {
             self.ran(&["ocr"])?;
             text(a, &task.asked, self.floors, task.models).map_err(|e| fault(&e))
         });
+        let plates = plate_task.map(|task| {
+            let task = task?;
+            holds(Task::Plates)?;
+            task.result(self.photo.plates.as_ref(), detect.as_ref())
+        });
         let embed_image = embed_image.map(|task| {
             let (_, space) = task?;
             holds(Task::EmbedImage)?;
@@ -250,17 +266,14 @@ impl Reading<'_> {
             });
             Ok(result)
         });
-        let (width, height) = a.size;
         Results {
-            image: Some(pb::ImageInfo {
-                width_px: i32::try_from(width).unwrap_or(i32::MAX),
-                height_px: i32::try_from(height).unwrap_or(i32::MAX),
-            }),
+            image: Some(image_info(a.size)),
             detect: detect.map(|found| found.map(|(result, _)| result)),
             pose: pose.map(|found| found.map(|(result, _)| result)),
             classify,
             faces,
             text,
+            plates,
             embed_image,
             embed_boxes,
         }
@@ -359,7 +372,7 @@ fn derived<'a>(
         })
 }
 
-fn origin(task: Task, at: usize) -> pb::BoxOrigin {
+pub(super) fn origin(task: Task, at: usize) -> pb::BoxOrigin {
     pb::BoxOrigin {
         task: task.into(),
         index: i32::try_from(at).unwrap_or(i32::MAX),
@@ -367,7 +380,7 @@ fn origin(task: Task, at: usize) -> pb::BoxOrigin {
 }
 
 /// A box the call sent, as an answer states boxes.
-fn clamped(area: &pb::Box) -> pb::Box {
+pub(super) fn clamped(area: &pb::Box) -> pb::Box {
     let [x1, y1, x2, y2] = [area.x1, area.y1, area.x2, area.y2].map(|v| v.clamp(0.0, 1.0));
     pb::Box { x1, y1, x2, y2 }
 }

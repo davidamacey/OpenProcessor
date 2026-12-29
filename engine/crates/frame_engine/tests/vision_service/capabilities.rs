@@ -150,6 +150,7 @@ async fn a_task_is_served_exactly_when_its_method_answers() {
         Task::Classify,
         Task::Faces,
         Task::Text,
+        Task::Plates,
         Task::EmbedImage,
         Task::EmbedBoxes,
         Task::EmbedText,

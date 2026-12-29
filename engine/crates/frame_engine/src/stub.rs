@@ -26,7 +26,8 @@
 //! two boxes again under that detector's own letterbox (so two detectors give two boxes each), the
 //! `det_source` of each, one `det_letterbox` row per detector and no `detector_errors`; a plan with
 //! `region` is answered with one box inside each given box, and one with `classify_crops` with the
-//! first `top_k` classes of every box. `--stub-decode` answers one detector
+//! first `top_k` classes of every box; one the task layer asks number plates of (`EnginePlan::plates`)
+//! with one plate in every box it searches. `--stub-decode` answers one detector
 //! only: its crops are cut from that detector's boxes, so it refuses a plan with `more_detectors`.
 //!
 //! A request with `derived` is answered with the names of the files it asks for (`derived_names`)
@@ -85,6 +86,8 @@ use detectors::{
     Found, above_floor, classify_tensor, detect_tensor, given_rect_tensor, pose_tensor,
     region_tensor,
 };
+#[path = "stub_plates.rs"]
+mod plates;
 #[path = "stub_steering.rs"]
 mod steering;
 use steering::{script, words};
@@ -500,6 +503,7 @@ fn plain_answer(
             .map(|b| (b, BranchState::Ok))
             .collect(),
         outputs,
+        plates: plates::plates(plan, det.as_ref().map(|found| &found.main), frame),
     };
     Ok((answer, files))
 }
@@ -532,6 +536,7 @@ fn refused_answer(plan: &EnginePlan, status: String) -> PhotoAnswer {
             .map(|b| (b, BranchState::Error(IMAGE_FAILED)))
             .collect::<BTreeMap<_, _>>(),
         outputs: Vec::new(),
+        plates: None,
     }
 }
 

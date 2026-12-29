@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use op_vision_proto::v1beta1::vision_service_client::VisionServiceClient;
-use op_vision_proto::v1beta1::{BoxFilter, DetectRequest, DetectSpec, ImageSource};
+use op_vision_proto::v1beta1::{
+    Box as Rect, BoxFilter, DetectRequest, DetectSpec, ImageSource, PlatesRequest, PlatesSpec,
+};
 use tonic::Status;
 
 use crate::door_host::{APP, Files, LIMIT, PRODUCT, Process, channel, within};
@@ -61,10 +63,30 @@ async fn a_log_line_holds_no_key() {
     ] {
         assert_eq!(reason(&end(request).await.expect_err(wanted)), wanted);
     }
+    // a plate is about a person: neither where it is nor what it says is told
+    let vehicle = Rect {
+        x1: 0.125,
+        y1: 0.432_198,
+        x2: 0.625,
+        y2: 0.932_198,
+    };
+    let read = client
+        .plates(app(PlatesRequest {
+            client_ref: REF.to_owned(),
+            image: Some(key(KEY, size)),
+            spec: Some(PlatesSpec {
+                vehicle_boxes: vec![vehicle],
+                ..PlatesSpec::default()
+            }),
+        }))
+        .await
+        .expect("plates");
+    let read = read.into_inner().result.expect("a result").plates;
+    assert_eq!(read[0].text, "STUB0");
     // a line per call: the client, the method, how it ended, how long and how large
     let calls = |log: &str| log.lines().filter(|l| l.contains("vision call")).count();
     assert!(
-        within(LIMIT, || calls(&process.log()) == 6).await,
+        within(LIMIT, || calls(&process.log()) == 7).await,
         "{}",
         process.log()
     );
@@ -73,6 +95,7 @@ async fn a_log_line_holds_no_key() {
         .lines()
         .find(|l| l.contains("MOUNT_NOT_ALLOWED"))
         .expect("the refused key");
+    assert!(log.contains("TASK_PLATES"), "{log}");
     for said in ["app", "TASK_DETECT", "bulk", "ms=", "image_bytes="] {
         assert!(line.contains(said), "{said}: {line}");
     }
@@ -89,6 +112,9 @@ async fn a_log_line_holds_no_key() {
         REF,
         CLASS,
         "unicorn",
+        "STUB0",
+        "0.432198",
+        "0.782198",
         APP,
         PRODUCT,
     ] {

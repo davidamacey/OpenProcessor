@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
+use frame_engine::branches::plates::PlatesAnswer;
 use frame_engine::engine::native::stub_repository;
 use frame_engine::engine::read_roots;
 use frame_engine::front::Front;
@@ -45,6 +46,9 @@ pub const ABSENT: &str = "absent_detector";
 pub const LINES: &str = "paddleocr_det_trt_uint8";
 pub const READER: &str = "paddleocr_rec_trt_uint8";
 pub const WORDS: &str = "pe_text_encoder";
+/// The models of the number plates.
+pub const PLATE_DETECTOR: &str = "plate_detector";
+pub const PLATE_READER: &str = "plate_reader";
 /// The photo of the landing folder, and one beside it that the app may not read.
 pub const KEY: &str = "landing/open/photo.jpg";
 pub const CLOSED: &str = "landing/closed/photo.jpg";
@@ -176,6 +180,9 @@ impl Pipeline for Steered {
         if let Some(state) = failing.and_then(|branch| answer.branches.get_mut(branch)) {
             *state = BranchState::Error(MODEL_ERROR);
         }
+        if failing == Some("plates") {
+            answer.plates = Some(PlatesAnswer::none(BranchState::Error(MODEL_ERROR)));
+        }
         Ok(answer)
     }
 
@@ -267,6 +274,8 @@ pub fn furnish(root: &Path) {
         LINES,
         READER,
         WORDS,
+        PLATE_DETECTOR,
+        PLATE_READER,
     ] {
         let manifest = format!("{{\"name\": \"{name}\"}}");
         write(name, &config(name), Some(manifest));

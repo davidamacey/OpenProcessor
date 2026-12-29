@@ -366,7 +366,7 @@ impl Job {
             })
             .collect();
         FrameResult {
-            plates: plates.map(|spec| analyze::plated(spec, detections, &seed)),
+            plates: plates.map(|spec| analyze::plated(spec, detections, &seed, &self.state)),
             time_offset,
             image: Some(IMAGE),
             outcomes: asked

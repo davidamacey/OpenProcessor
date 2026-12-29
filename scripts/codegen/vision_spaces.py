@@ -4,8 +4,10 @@
 Writes ``contracts/json/vision_spaces.json``. Nothing in it is typed here: the image spaces come
 from ``src/services/core_encoder.py`` (the catalogue ``examples/embedding/catalog.tsv``), the face
 space from ``src/config/faces.py``, each default model from ``ServedModels`` with the plan spec the
-product sends the engine, the text floors from the ``POST /ocr/predict`` route, and the text towers'
-context length, padding and cleaning from what the product's own text calls hand the tokenizer.
+product sends the engine, the text floors from the ``POST /ocr/predict`` route, the plates from the
+library's built-in profile (``src/config/library_plates.py``) and the rules its readings are held to, and
+the text towers' context length, padding and cleaning from what the product's own text calls hand the
+tokenizer.
 
 The values are those of a deployment with no model setting: the generator runs in a clean
 environment. Text token numbers are ``tests/fixtures/vision/token_ids.json``.
@@ -21,11 +23,14 @@ import inspect
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from _vision_files import render_json, run
 
+
+if TYPE_CHECKING:
+    from src.config import DetectionProfile
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'contracts' / 'json' / 'vision_spaces.json'
@@ -154,6 +159,71 @@ def _face_space() -> dict[str, Any]:
     }
 
 
+def _plate_text(profile: DetectionProfile) -> dict[str, Any]:
+    """The rules a reading of a plate is held to: the profile's own, with the product's words for "no
+    reading". The product adds the words its VLM prompt quotes, which no line reader can echo.
+
+    Raises:
+        RuntimeError: the profile has a rule this file does not carry.
+    """
+    from src.services.detection import region_text_rules as product
+
+    rules = product.RegionTextRules.from_profile(profile)
+    allowed = ''.join(c for c in map(chr, range(128)) if rules.normalizer.normalize(c) == c)
+    if rules.format or rules.stopwords or not rules.reject_sequences:
+        msg = 'src/config/library_plates.py has a text rule the engine does not know'
+        raise RuntimeError(msg)
+    if not rules.normalizer.uppercase or product.text_key(allowed) != allowed:
+        msg = 'the engine compares a plate as capital letters and digits alone'
+        raise RuntimeError(msg)
+    return {
+        'allowed': allowed,
+        'len_min': rules.len_min,
+        'len_max': rules.len_max,
+        'min_confidence': profile.text_min_confidence,
+        'no_reading_words': sorted(product.NO_READING_WORDS),
+        'placeholders': sorted(rules.placeholders),
+        'placeholder_prefix_min': product._PLACEHOLDER_PREFIX_MIN,
+        'run_min': product._SEQUENCE_MIN,
+    }
+
+
+def _plates() -> dict[str, Any]:
+    """The library's plate pass: the detector and the line reader as its plans write them, its bounds
+    and its text rules."""
+    from src.config import library_plates
+    from src.domain import frame_engine_wire as wire
+    from src.services import engine_inference
+    from src.services.detection.cascade_detect.region_detector import RegionDetector
+    from src.services.models import suppression
+
+    profile = library_plates.LIBRARY_PLATE_PROFILE
+    head = suppression.parse_head(
+        profile.detector_model, {'spec': {'postprocess': {'kind': 'topk'}}}
+    )
+    # no manifest to read here, and no settings of a user
+    with (
+        mock.patch.object(suppression, 'head_of', mock.AsyncMock(return_value=head)),
+        mock.patch.object(suppression, 'stored_for', mock.AsyncMock(return_value={})),
+    ):
+        searched = asyncio.run(RegionDetector(profile)._plan())
+    reader = engine_inference.line_reader_spec(profile.text_line_reader_model)
+    read = wire.EnginePlan(
+        branches=('ocr',),
+        ocr=dataclasses.replace(engine_inference.ocr_spec(), line_reader=reader),
+    )
+    return {
+        'detector': json.loads(searched.to_json())['region_detector'],
+        'line_reader': json.loads(read.to_json())['ocr']['line_reader'],
+        'margin': profile.text_crop_margin,
+        'per_vehicle': library_plates.BOXES_PER_VEHICLE,
+        'read_per_photo': library_plates.BOXES_READ_PER_PHOTO,
+        'read_min_px': library_plates.PLATE_READ_MIN_PX,
+        'duplicate_iou': library_plates.PLATE_DUPLICATE_IOU,
+        'text': _plate_text(profile),
+    }
+
+
 def _defaults() -> dict[str, Any]:
     """Each default model as the plan the product sends the engine writes it."""
     from src.config.settings import ServedModels
@@ -189,6 +259,7 @@ def _defaults() -> dict[str, Any]:
         'expressions': sent['expressions'],
         'text': sent['ocr'],
         'text_floors': {name: route[name].default for name in ('min_det_score', 'min_rec_score')},
+        'plates': _plates(),
     }
 
 

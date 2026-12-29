@@ -15,7 +15,7 @@ use op_vision_fake::Defect;
 const AT_ONCE: usize = 4;
 
 /// Each defect and the checks that must fail.
-const EXPECTED: [(Defect, &[&str]); 36] = [
+const EXPECTED: [(Defect, &[&str]); 37] = [
     (Defect::BoxAboveOne, &["G1"]),
     (Defect::FacePointOutOfRange, &["G2"]),
     (Defect::OrientedBoundsWrong, &["G2"]),
@@ -50,6 +50,7 @@ const EXPECTED: [(Defect, &[&str]); 36] = [
     (Defect::SlotKeptOnCancel, &["V4"]),
     (Defect::StreamDeadlineNotKept, &["V5"]),
     (Defect::ClipPlatesDropped, &["P1"]),
+    (Defect::PlateInVehicleCoordinates, &["P2"]),
     (Defect::EndOffsetIgnored, &["M1"]),
     (Defect::GridFromZero, &["M1"]),
     (Defect::EveryZeroIsDefault, &["M2"]),

@@ -216,12 +216,16 @@ The operator installs the model group of the method, in the install folder:
 | `Pose` | `pose` | `./openprocessor models install --only pose` |
 | `Faces` | `faces` | `./openprocessor models install --only faces` |
 | `Text` | `ocr` | `./openprocessor models install --only ocr` |
+| `Plates` | `plate_detector`, `plate_reader` | `./openprocessor models install --only plate_detector`, then the same for `plate_reader`; the detector's weights are not published, so the operator supplies one |
 | `EmbedImage`, `EmbedBoxes`, `EmbedText`, `Score` | `pe` (or `mobileclip`) | `./openprocessor models install --only pe` |
 | `Classify` | none | no install step brings a classification model |
 
 `./openprocessor models status` shows what is installed. A new install with `--tiers engine` brings these groups,
-except the classification model. `Classify` answers `MODEL_NOT_INSTALLED` until a converted classification model
-is in the model repository. A model the operator switched off answers `TASK_DISABLED`.
+except the two plate models and the classification model. `Classify` answers `MODEL_NOT_INSTALLED` until a
+converted classification model is in the model repository. A model the operator switched off answers `TASK_DISABLED`.
+
+With `OP_PLATE_TEXT_MAX_MODE=off` the operator turns `Plates` off for every app, alone and in `Analyze`. `Text` stays
+on: it reads any text in a picture, a number plate included.
 
 A model that is not loaded at start loads on its first use. That call can answer `MODEL_LOADING`; wait and send it
 again ([busy answers](#when-the-engine-is-busy)).
@@ -380,7 +384,6 @@ takes `queue_class='interactive'`; set it in the sign-in entry if you call witho
 | `Oriented` | the engine loads oriented-box models, but this method is not built |
 | `Segment` | instance masks are not built |
 | `SegmentPrompt` | masks from a text prompt need the separate segmenter service, which this method does not use yet |
-| `Plates` | not built yet; `Detect` and `Text` are served |
 | `AnalyzeVideo` | not built yet; send frames as pictures |
 | An HTTP form, mask prompts, masks over video | not part of the interface |
 | Raw model calls (the tensor service on the same port) | running, loading and unloading models there is for operators only |

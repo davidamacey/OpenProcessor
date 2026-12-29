@@ -35,16 +35,16 @@ pub struct LineRead {
     pub lowest: f32,
 }
 
-/// The reader's input for a frame of `w x h`: the whole frame stretched to the reader's size with
-/// the plain triangle filter (OpenCV `INTER_LINEAR`, what the reader's package resizes with), the
-/// planes in the frame's order (RGB).
+/// The reader's input for the frame rectangle `rect` (`x1, y1, x2, y2`, the last two exclusive; the
+/// whole frame where the picture is one line), stretched to the reader's size with the plain triangle
+/// filter (OpenCV `INTER_LINEAR`, what the reader's package resizes with), the planes in the frame's
+/// order (RGB).
 ///
 /// # Errors
 /// A reader size past the address range.
 pub fn read_canvas(
     reader: &LineReaderSpec,
-    w: u32,
-    h: u32,
+    [x1, y1, x2, y2]: [i64; 4],
 ) -> Result<(InputSpec, Resample), String> {
     let (rw, rh) = (i64::from(reader.width), i64::from(reader.height));
     Ok((
@@ -53,7 +53,7 @@ pub fn read_canvas(
             shape: [1, 3, rh, rw],
         },
         Resample {
-            roi: [0, 0, i64::from(w), i64::from(h)],
+            roi: [x1, y1, x2 - x1, y2 - y1],
             size: [rw, rh],
             window: [0, 0, rw, rh],
             dst_offset: 0,
@@ -64,18 +64,21 @@ pub fn read_canvas(
     ))
 }
 
-/// The picture's corners as the line's box (top-left, top-right, bottom-right, bottom-left), and
+/// The corners of `rect` as the line's box (top-left, top-right, bottom-right, bottom-left), and
 /// the score a line no detector scored has: 1.0.
 ///
 /// # Errors
 /// A frame side past `i32`.
-pub fn picture_box(w: u32, h: u32) -> Result<TextBox, String> {
-    let (w, h) = (
-        i32::try_from(w).map_err(|e| e.to_string())?,
-        i32::try_from(h).map_err(|e| e.to_string())?,
+pub fn line_box(rect: [i64; 4]) -> Result<TextBox, String> {
+    let side = |v: i64| i32::try_from(v).map_err(|e| e.to_string());
+    let (x1, y1, x2, y2) = (
+        side(rect[0])?,
+        side(rect[1])?,
+        side(rect[2])?,
+        side(rect[3])?,
     );
     Ok(TextBox {
-        quad: [[0, 0], [w, 0], [w, h], [0, h]],
+        quad: [[x1, y1], [x2, y1], [x2, y2], [x1, y2]],
         score: 1.0,
     })
 }
@@ -124,20 +127,19 @@ pub fn decode(
     }))
 }
 
-/// The photo's lines for a reader's answer: one line with the picture's corners and the reading,
+/// The lines of a reader's answer about `rect`: one line with its corners and the reading,
 /// or none when every slot is empty.
 ///
 /// # Errors
-/// What [`decode`] and [`picture_box`] refuse.
+/// What [`decode`] and [`line_box`] refuse.
 pub fn settle_line(
     answer: &[OutputTensor],
     reader: &LineReaderSpec,
-    w: u32,
-    h: u32,
+    rect: [i64; 4],
 ) -> Result<Settled, String> {
     Ok(match decode(answer, reader)? {
         Some(read) => Settled {
-            boxes: vec![picture_box(w, h)?],
+            boxes: vec![line_box(rect)?],
             overflow: 0,
             read: Some(read),
         },

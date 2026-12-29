@@ -189,7 +189,12 @@ pub(super) fn defaults() -> Result<&'static Defaults, SpacesError> {
     Ok(&file()?.defaults)
 }
 
-fn one_of<'a, T: std::fmt::Display + 'a>(
+/// The value of `allowed` that `value`, the text of the variable `name`, is.
+///
+/// # Errors
+///
+/// It is none of them.
+pub(super) fn one_of<'a, T: std::fmt::Display + 'a>(
     name: &'static str,
     value: &str,
     allowed: impl IntoIterator<Item = &'a T> + Clone,

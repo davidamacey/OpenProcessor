@@ -1717,9 +1717,10 @@ Advanced: the highest mode of plate text (a registration mark, a serial number) 
 deployment may use. off: nothing is read, stored, shown or searched; raw (the default): the reading is
 stored as text. A project gets the lower of this and its own setting, and a project with no setting of its
 own gets raw, so plate text is read by default; set this to off to turn it off everywhere. A value other
-than off or raw refuses startup.
+than off or raw refuses startup, of the API and of the frame engine. The engine reads it at its start: under off
+the Plates method other apps call is off, alone and in Analyze.
 """
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "OP_S3_ALLOWED"

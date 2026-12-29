@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from typing import TYPE_CHECKING, Any
 
+import pytest
 import vision_spaces as gen
 
 
@@ -55,3 +57,32 @@ def test_the_two_text_towers_differ_in_context_and_cleaning() -> None:
     assert (towers['pe']['context_length'], towers['pe']['clean']) == (32, True)
     assert (towers['mobileclip']['context_length'], towers['mobileclip']['clean']) == (77, False)
     assert {t['pad_id'] for t in towers.values()} == {0}
+
+
+def test_the_plates_are_the_librarys_own_pass() -> None:
+    from src.config import library_plates as product
+
+    plates = COMMITTED['defaults']['plates']
+    profile = product.LIBRARY_PLATE_PROFILE
+    detector, reader = plates['detector'], plates['line_reader']
+    assert (detector['model'], reader['model']) == (
+        profile.detector_model,
+        profile.text_line_reader_model,
+    )
+    assert detector['confidence_floor'] == product.PLATE_DETECTOR_FLOOR
+    assert detector['suppression']['conf'] == product.PLATE_DETECTOR_FLOOR
+    assert plates['per_vehicle'] == product.BOXES_PER_VEHICLE
+    assert plates['read_per_photo'] == product.BOXES_READ_PER_PHOTO
+    assert plates['read_min_px'] == product.PLATE_READ_MIN_PX
+    assert (plates['text']['len_min'], plates['text']['len_max']) == (2, 10)
+
+
+@pytest.mark.parametrize(
+    'rule',
+    [{'text_format': '[A-Z]+'}, {'text_stopwords': frozenset({'TAXI'})}, {'text_charset': '.'}],
+)
+def test_a_rule_the_engine_does_not_know_stops_the_generator(rule: dict[str, Any]) -> None:
+    from src.config.library_plates import LIBRARY_PLATE_PROFILE
+
+    with pytest.raises(RuntimeError, match='engine'):
+        gen._plate_text(dataclasses.replace(LIBRARY_PLATE_PROFILE, **rule))

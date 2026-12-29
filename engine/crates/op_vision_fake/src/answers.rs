@@ -461,7 +461,11 @@ pub(crate) fn text(seed: &Seed, max_lines: Option<i32>) -> TextResult {
 }
 
 /// One plate per vehicle, or one in the whole image when no vehicle is named.
-pub(crate) fn plates(seed: &Seed, vehicles: Option<Vec<(Rect, BoxOrigin)>>) -> PlatesResult {
+pub(crate) fn plates(
+    seed: &Seed,
+    vehicles: Option<Vec<(Rect, BoxOrigin)>>,
+    state: &State,
+) -> PlatesResult {
     let regions: Vec<Region> = match vehicles {
         None => vec![None],
         Some(vehicles) => vehicles.into_iter().map(Some).collect(),
@@ -471,6 +475,12 @@ pub(crate) fn plates(seed: &Seed, vehicles: Option<Vec<(Rect, BoxOrigin)>>) -> P
         .enumerate()
         .map(|(i, region)| {
             let inside = match &region {
+                Some(_) if planted!(state, PlateInVehicleCoordinates) => Rect {
+                    x1: 0.3,
+                    y1: 0.7,
+                    x2: 0.7,
+                    y2: 0.9,
+                },
                 Some((area, _)) => Rect {
                     x1: at(area, 0.3, 0.7).x,
                     y1: at(area, 0.3, 0.7).y,

@@ -132,6 +132,10 @@ impl<D: Device> Work<'_, D> {
             .settle_conditional(plan, &mut round1.faces, &sent, |b| !early(b))
             .await?;
         let then = self.round2_conditional(plan, runs, settled, &frame).await?;
+        if let Some(spec) = &plan.plates {
+            let plates = self.run_plates(spec, cut.as_ref(), &frame).await?;
+            self.answers.plates = Some(plates);
+        }
         drop(frame);
         Ok(Later {
             cut: cut.is_some(),

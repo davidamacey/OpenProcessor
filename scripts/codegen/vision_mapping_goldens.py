@@ -9,6 +9,8 @@ tensors to messages:
 * ``text.json``: ``engine_inference.ocr_result``, unfiltered and at the floors of ``POST /ocr``;
 * ``pose.json``: ``ingest_pose_items.pose_rows``;
 * ``classify.json``: ``ingest_classify_items.classifications``;
+* ``plate_text.json``: ``region_text.read_dominant_text`` and ``RegionTextRules`` under the library's
+  plate profile, for what a line reader alone read (no tensors: the reading and its confidence);
 * ``vectors.json``: ``near_duplicates.candidates.unit_rows``, the unit length of every vector the
   core routes answer.
 
@@ -380,6 +382,52 @@ def _text_cases() -> list[dict[str, Any]]:
     ]
 
 
+# --- the text of a plate ------------------------------------------------------------------------
+
+
+def _plate_text_cases() -> list[dict[str, Any]]:
+    from src.config.library_plates import LIBRARY_PLATE_PROFILE
+    from src.services.detection.region_text import DominantTextConfig, OcrLine, read_dominant_text
+    from src.services.detection.region_text_rules import NO_READING_WORDS, RegionTextRules
+
+    config = DominantTextConfig.from_profile(LIBRARY_PLATE_PROFILE)
+    rules = RegionTextRules.from_profile(LIBRARY_PLATE_PROFILE)
+    readings = [
+        ('7ABC123', 0.97),
+        ('7abc123', 0.97),
+        ('AB-12 CD', 0.8),
+        ('ÄB12', 0.9),
+        ('STRAßE1', 0.9),
+        ('A', 0.99),
+        ('--', 0.99),
+        ('A1', 0.99),
+        ('AB12345678', 0.99),
+        ('AB123456789', 0.99),
+        ('XK42', 0.6),
+        ('XK42', 0.5999),
+        ('NO PLATE', 0.99),
+        ('NOP', 0.99),
+        ('NO', 0.99),
+        ('NOPLATE1', 0.99),
+        ('999', 0.99),
+        ('99', 0.99),
+        ('12345', 0.99),
+        ('CBA', 0.99),
+        ('ABD', 0.99),
+        ('135', 0.99),
+        ('AB1', 0.99),
+        ('N/A', 0.99),
+        *((word, 0.99) for word in sorted(NO_READING_WORDS)),
+    ]
+    cases = []
+    for text, confidence in readings:
+        line = OcrLine(box=(0.0, 0.0, 1.0, 1.0), text=text, score=confidence)
+        read = read_dominant_text([line], config).text
+        answer = '' if read is None or rules.invalid_reason(read) else read
+        cases.append({'reading': text, 'confidence': confidence, 'text': answer})
+    return cases
+
+
 # --- pose and classify -------------------------------------------------------------------------
 
 
@@ -532,6 +580,10 @@ FILES = {
     'classify.json': (
         'src.services.curation.ingest_classify_items.classifications',
         _classify_cases,
+    ),
+    'plate_text.json': (
+        'src.services.detection.region_text.read_dominant_text',
+        _plate_text_cases,
     ),
     'vectors.json': ('src.services.near_duplicates.candidates.unit_rows', _vector_cases),
 }

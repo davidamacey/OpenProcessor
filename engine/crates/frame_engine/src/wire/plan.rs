@@ -21,12 +21,14 @@ mod classify;
 mod detectors;
 mod expressions;
 mod line_reader;
+mod plates;
 mod suppression;
 
 pub use self::classify::CropClassifySpec;
 pub use self::detectors::{DetectorSpec, ExtraDetectorSpec, PoseSpec, RegionDetectorSpec};
 pub use self::expressions::{ExpressionSpec, GivenFace, MAX_GIVEN_FACES};
 pub use self::line_reader::LineReaderSpec;
+pub use self::plates::{PlateRules, PlateSearch, PlateTextRules, PlatesSpec};
 pub use self::suppression::SuppressionSpec;
 
 /// The fault names of the contract (`plan.faults`).
@@ -259,6 +261,9 @@ pub struct EnginePlan {
     /// Classifier settings; present when `classify_crops` runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub crop_classify: Option<CropClassifySpec>,
+    /// The number plates; no plan text asks for them ([`PlatesSpec`]).
+    #[serde(skip)]
+    pub plates: Option<PlatesSpec>,
 }
 
 impl EnginePlan {
@@ -869,6 +874,7 @@ pub fn parse_plan(text: &[u8], has_boxes: bool, derived_work: bool) -> Parsed<En
         crop_classify: get(body, "crop_classify")
             .map(classify::crop_classify)
             .transpose()?,
+        plates: None,
     };
     check_dependencies(&plan, has_boxes)?;
     Ok(plan)

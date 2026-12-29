@@ -7,12 +7,13 @@ use std::collections::BTreeSet;
 use op_vision_proto::v1beta1::BoxFilter;
 
 use super::map::Floors;
+use super::plates::PlateDefaults;
 use super::spaces::{ImageSpace, SpacesError, Square, defaults};
 use crate::settings::{Env, SettingsError};
 use crate::wire::contract::contract;
 use crate::wire::plan::{
     CropClassifySpec, CropEmbedSpec, Crops, DetectorSpec, EmbedSpec, EnginePlan, ExpressionSpec,
-    FaceSpec, OcrSpec, PlanError, PoseSpec, SuppressionSpec, parse_plan,
+    FaceSpec, OcrSpec, PlanError, PlatesSpec, PoseSpec, SuppressionSpec, parse_plan,
 };
 
 /// The variables the product names its default detector, pose model and text readers by.
@@ -50,6 +51,7 @@ pub(super) struct Templates {
     pub(super) ocr: OcrSpec,
     /// The scores under which the product answers no line of text.
     pub(super) text_floors: Floors,
+    pub(super) plates: PlateDefaults,
     crop_batch: u32,
 }
 
@@ -96,6 +98,7 @@ impl Templates {
             expressions: plan.expressions.ok_or_else(|| missing("expressions"))?,
             ocr,
             text_floors: defaults.text_floors,
+            plates: PlateDefaults::of(defaults)?,
             crop_batch: defaults.crop_batch,
         })
     }
@@ -176,6 +179,7 @@ pub(super) struct Work {
     pub(super) classify: Option<CropClassifySpec>,
     pub(super) faces: Option<FaceWork>,
     pub(super) text: Option<OcrWork>,
+    pub(super) plates: Option<PlatesSpec>,
     pub(super) embed_image: Option<EmbedSpec>,
     pub(super) embed_boxes: Option<CropEmbedSpec>,
     /// The class numbers of the detector that get a vector; `None` is every box.
@@ -200,7 +204,7 @@ impl Work {
         };
         let c = contract();
         let branches: Vec<String> = c.branches.iter().filter(|b| runs(b)).cloned().collect();
-        if branches.is_empty() {
+        if branches.is_empty() && self.plates.is_none() {
             return None;
         }
         let embed_classes = self
@@ -235,6 +239,7 @@ impl Work {
             region_detector: None,
             pose: self.pose,
             crop_classify: self.classify,
+            plates: self.plates,
         })
     }
 }
@@ -242,6 +247,7 @@ impl Work {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::plan::PlateSearch;
 
     fn templates() -> Templates {
         Templates::from_settings(&|_| None).expect("the embedded file")
@@ -266,6 +272,7 @@ mod tests {
                 spec: t.ocr.clone(),
                 if_detected: Some(vec![2]),
             }),
+            plates: None,
             embed_image: Some(Templates::embed(
                 frame,
                 frame.frame.as_ref().expect("a frame"),
@@ -329,6 +336,27 @@ mod tests {
             let plan = work.plan().expect("work");
             assert_eq!(read_back(&plan, has_boxes).expect("a valid plan"), plan);
         }
+    }
+
+    /// The plan's text never holds them: they are the task layer's own.
+    #[test]
+    fn plates_alone_are_a_plan_of_no_branch() {
+        let t = templates();
+        let plates = PlatesSpec {
+            detector: t.plates.detector.clone(),
+            reader: t.plates.reader.clone(),
+            inside: PlateSearch::WholeFrame,
+            if_detected: None,
+            rules: t.plates.rules,
+        };
+        let work = Work {
+            plates: Some(plates.clone()),
+            ..Work::default()
+        };
+        let plan = work.plan().expect("work");
+        assert_eq!((plan.branches.len(), &plan.plates), (0, &Some(plates)));
+        let text = serde_json::to_string(&plan).expect("a plan is JSON");
+        assert!(!text.contains("plate"), "{text}");
     }
 
     #[test]

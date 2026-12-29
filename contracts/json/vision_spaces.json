@@ -151,6 +151,40 @@
   "text_floors": {
    "min_det_score": 0.5,
    "min_rec_score": 0.8
+  },
+  "plates": {
+   "detector": {
+    "confidence_floor": 0.5022,
+    "input_size": 640,
+    "letterbox_fill": 114,
+    "model": "plate_detector",
+    "suppression": {
+     "conf": 0.5022,
+     "max_det": 300
+    }
+   },
+   "line_reader": {
+    "alphabet": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_",
+    "height": 64,
+    "model": "plate_reader",
+    "pad_char": "_",
+    "width": 128
+   },
+   "margin": 0.0,
+   "per_vehicle": 2,
+   "read_per_photo": 16,
+   "read_min_px": 32,
+   "duplicate_iou": 0.5,
+   "text": {
+    "allowed": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "len_min": 2,
+    "len_max": 10,
+    "min_confidence": 0.6,
+    "no_reading_words": ["BLANK", "EMPTY", "ILLEGIBLE", "NA", "NAN", "NIL", "NONE", "NOTAPPLICABLE", "NOTAVAILABLE", "NOTEXT", "NOTLEGIBLE", "NOTREADABLE", "NOTVISIBLE", "NULL", "OBSCURED", "REDACTED", "UNKNOWN", "UNREADABLE"],
+    "placeholders": ["NOPLATE"],
+    "placeholder_prefix_min": 3,
+    "run_min": 3
+   }
   }
  }
 }

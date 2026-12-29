@@ -9,6 +9,7 @@
 //! | `people` | poses |
 //! | `faces` | faces |
 //! | `text` | text lines |
+//! | `plates` | number plates |
 //! | `vectors` | picture vectors, unit length |
 //! | `classes` | classified regions |
 //! | `status` | a photo's status and a branch's state as reasons |
@@ -17,6 +18,7 @@ mod boxes;
 mod classes;
 mod faces;
 mod people;
+mod plates;
 mod status;
 mod text;
 mod vectors;
@@ -28,6 +30,7 @@ pub use self::boxes::{Filter, detections};
 pub use self::classes::classes;
 pub use self::faces::{FaceModels, faces};
 pub use self::people::people;
+pub use self::plates::plates;
 pub use self::status::{branch_outcome, photo_refusal};
 pub use self::text::{Floors, text};
 pub use self::vectors::{box_vectors, image_vector, unit};

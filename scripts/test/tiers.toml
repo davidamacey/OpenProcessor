@@ -389,6 +389,7 @@ needs = [
     "input:OP_TRT_TEST_MODELS",
     "input:OP_TEST_FACE_IMAGES",
     "input:OP_TEST_PHOTO_DIR",
+    "input:OP_PLATE_TEST_PHOTOS",
     "input:OP_TEST_FACE_DETECTOR",
     "input:OP_TEST_FACE_RECOGNISER",
     "input:OP_TEST_OPENALPR_ROOT",

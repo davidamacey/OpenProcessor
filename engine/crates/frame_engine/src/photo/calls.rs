@@ -31,6 +31,7 @@ use tokio::time::Instant;
 use super::Stop;
 use super::clock::StageClock;
 use super::device::{CallInput, Device, ModelCall, ValuesSpec};
+use super::plates;
 use crate::admission::Overload;
 use crate::branches::InputSpec;
 use crate::branches::detect;
@@ -484,8 +485,8 @@ fn asked(spec: &SuppressionSpec) -> CallSuppression {
 }
 
 /// What `plan` asks each detector's suppression to use, by the owner of the detector's calls: the
-/// main detector (`detect`), each later one ([`detect::later_owner`]), the region detector and the
-/// pose model (`pose`).
+/// main detector (`detect`), each later one ([`detect::later_owner`]), the region detector, the
+/// pose model (`pose`) and the plate detector (`plates`).
 /// A detector the plan asks nothing of is not listed.
 pub fn asked_by(plan: &EnginePlan) -> Vec<(&'static str, CallSuppression)> {
     let mut out = Vec::new();
@@ -507,13 +508,22 @@ pub fn asked_by(plan: &EnginePlan) -> Vec<(&'static str, CallSuppression)> {
     if let Some(s) = plan.pose.as_ref().and_then(|p| p.suppression.as_ref()) {
         out.push(("pose", asked(s)));
     }
+    if let Some(s) = plan
+        .plates
+        .as_ref()
+        .and_then(|p| p.detector.suppression.as_ref())
+    {
+        out.push((plates::SEARCH, asked(s)));
+    }
     out
 }
 
 #[cfg(test)]
 mod tests {
     use super::{asked_by, status_code};
+    use crate::branches::plates::tests::spec as plates_spec;
     use crate::wire::parse_plan;
+    use crate::wire::plan::{PlateSearch, SuppressionSpec};
     use gpu_frame::CallSuppression;
 
     const MAIN_AND_LATER: &str = r#"{"version": 1, "branches": ["detect", "embed_frame", "embed_crops"],
@@ -525,6 +535,30 @@ mod tests {
                             "suppression": {"conf": 0.5, "max_det": 7}}],
         "embed": {"model": "pe", "size": 336},
         "crop_embed": {"model": "pe_crop", "size": 224, "batch": 32}}"#;
+
+    #[test]
+    fn the_plate_detector_is_asked_of_its_own_suppression() {
+        let mut plan = parse_plan(MAIN_AND_LATER.as_bytes(), false, false).expect("plan");
+        let before = asked_by(&plan);
+        let mut plates = plates_spec(PlateSearch::WholeFrame, None);
+        plan.plates = Some(plates.clone());
+        assert_eq!(asked_by(&plan), before);
+        plates.detector.suppression = Some(SuppressionSpec {
+            conf: Some(0.5),
+            max_det: Some(3),
+            ..SuppressionSpec::default()
+        });
+        plan.plates = Some(plates);
+        let asked = asked_by(&plan);
+        assert_eq!(asked[..before.len()], before);
+        let [(owner, asked)] = &asked[before.len()..] else {
+            panic!("one more detector: {asked:?}");
+        };
+        assert_eq!(
+            (*owner, asked.conf, asked.max_det),
+            ("plates", Some(0.5), Some(3))
+        );
+    }
 
     #[test]
     fn a_plans_suppression_is_asked_of_the_calls_of_its_detector_alone() {

@@ -10,6 +10,7 @@ mod identity;
 mod keys;
 mod layer1;
 mod names;
+mod plates;
 mod refusals;
 mod replies;
 mod sampling;
@@ -65,7 +66,7 @@ macro_rules! check {
 
 /// In the order they run. V4 is after every check that needs the caller's places, because an engine
 /// that fails it keeps them; E1 is last, because it looks at every refusal seen.
-const CHECKS: [Check; 35] = [
+const CHECKS: [Check; 36] = [
     check!("C1", "Capabilities", capabilities::c1),
     check!("C2", "every method", capabilities::c2),
     check!("I1", "every method", identity::i1),
@@ -95,6 +96,7 @@ const CHECKS: [Check; 35] = [
     check!("V3", "video size", video::v3),
     check!("V5", "video deadline", video::v5),
     check!("P1", "video plates", video::p1),
+    check!("P2", "plates of vehicles", plates::p2),
     check!("M1", "video range", sampling::m1),
     check!("M2", "every video frame", sampling::m2),
     check!("M3", "video in parts", sampling::m3),

@@ -18,6 +18,7 @@ use super::labels::Labels;
 use super::map::{FaceModels, Filter};
 use super::models::{Facts, Found, Kind, NoModel};
 use super::plan::{FaceWork, OcrWork, Templates, Work, suppression};
+use super::plates::{self, PlateTask};
 use super::spaces::{ImageSpace, Subject};
 use crate::wire::plan::{CropClassifySpec, CropEmbedSpec, DetectorSpec, EmbedSpec, PoseSpec};
 
@@ -117,6 +118,7 @@ pub(super) struct Asked {
     pub(super) classify: Slot<CropTask<CropClassifySpec, Arc<Labels>>>,
     pub(super) faces: Slot<FaceTask>,
     pub(super) text: Slot<TextTask>,
+    pub(super) plates: Slot<PlateTask>,
     pub(super) embed_image: Slot<(EmbedSpec, pb::VectorSpace)>,
     pub(super) embed_boxes: Slot<CropTask<CropEmbedSpec, pb::VectorSpace>>,
     /// The boxes the call sent, those of `classify` first.
@@ -220,10 +222,16 @@ pub(super) fn check(request: &AnalyzeRequest, one: Option<Task>) -> Result<(), R
             return Err(malformed(&field));
         }
     }
-    Ok(())
+    let plates = request.plates.as_ref();
+    match plates
+        .and_then(|spec| plates::broken_field(spec, one.is_some(), request.detect.is_some()))
+    {
+        Some(field) => Err(malformed(&paths.field(Task::Plates, field))),
+        None => Ok(()),
+    }
 }
 
-fn is_a_box(b: &pb::Box) -> bool {
+pub(super) fn is_a_box(b: &pb::Box) -> bool {
     [b.x1, b.y1, b.x2, b.y2].iter().all(|v| v.is_finite()) && b.x1 <= b.x2 && b.y1 <= b.y2
 }
 
@@ -282,6 +290,9 @@ pub(super) fn names<'a>(
     }
     if request.text.is_some() {
         models.extend(text_models(t).map(|name| (name, Kind::Plain)));
+    }
+    if request.plates.is_some() && vision.plates_on {
+        models.extend(t.plates.models().map(|name| (name, Kind::Plain)));
     }
     let frame = request.embed_image.as_ref().map(|spec| {
         let field = paths.field(Task::EmbedImage, "space");
@@ -481,12 +492,17 @@ pub(super) fn resolve(
     let text = request
         .text
         .map(|spec| text_task(vision, spec, &models, &request.conditions, detect.as_ref()));
+    let plates = request
+        .plates
+        .map(|spec| plate_task(vision, spec, &models, &request.conditions, detect.as_ref()))
+        .transpose()?;
     let mut asked = Asked {
         detect,
         pose,
         classify,
         faces,
         text,
+        plates,
         embed_image,
         embed_boxes,
         own,
@@ -580,6 +596,48 @@ fn text_task(
     })
 }
 
+/// # Errors
+///
+/// A vehicle class the detector of the call does not have.
+fn plate_task(
+    vision: &Vision,
+    asked: pb::PlatesSpec,
+    models: &Models<'_>,
+    conditions: &[pb::Condition],
+    detect: Option<&Result<BoxTask<DetectorSpec>, Miss>>,
+) -> Result<Result<PlateTask, Miss>, Refusal> {
+    if !vision.plates_on {
+        return Ok(Err(Miss::Disabled(Reason::TaskDisabled)));
+    }
+    let mut classes = BTreeSet::new();
+    if let Some(Ok(detector)) = detect {
+        let names = &asked.vehicle_classes;
+        if !names.iter().all(|name| detector.labels.has(name)) {
+            let field = models.paths.field(Task::Plates, "vehicle_classes");
+            return Err(Refusal::new(Reason::ClassNameUnknown).field(&field));
+        }
+        // a class the filter of `detect` leaves out gives no row that is answered
+        let kept = |class: &u32| {
+            detector
+                .classes
+                .as_ref()
+                .is_none_or(|kept| kept.contains(class))
+        };
+        classes = detector.labels.numbers(names).filter(kept).collect();
+    }
+    let defaults = &vision.templates.plates;
+    let refs = defaults.models();
+    let refs = refs.map(|name| models.own(name).map(|facts| facts.model.clone()));
+    Ok(refs
+        .into_iter()
+        .collect::<Result<Vec<_>, Miss>>()
+        .map(|refs| {
+            let seen = condition_of(Task::Plates, conditions, detect);
+            let seen = seen.map(|classes| classes.into_iter().collect());
+            PlateTask::new(defaults, asked, classes, seen, refs)
+        }))
+}
+
 /// The class numbers of `detect` a condition on `task` waits for.
 fn condition_of(
     task: Task,
@@ -655,7 +713,7 @@ fn starve<T>(slot: &mut Slot<T>) {
 
 impl Asked {
     /// Fails every task whose source task is asked and has no result: the rows of `detect` and `pose`
-    /// for the crops, the classes of `detect` for a condition.
+    /// for the crops, those of `detect` for the plates of its vehicles, the classes of `detect` for a condition.
     fn follow_sources(&mut self) {
         if failed(self.detect.as_ref()) {
             for condition in &self.conditions {
@@ -664,11 +722,17 @@ impl Asked {
                     Task::Classify => starve(&mut self.classify),
                     Task::Faces => starve(&mut self.faces),
                     Task::Text => starve(&mut self.text),
+                    Task::Plates => starve(&mut self.plates),
                     Task::EmbedImage => starve(&mut self.embed_image),
                     Task::EmbedBoxes => starve(&mut self.embed_boxes),
                     _ => {}
                 }
             }
+        }
+        if failed(self.detect.as_ref())
+            && runs(self.plates.as_ref()).is_some_and(PlateTask::on_rows)
+        {
+            starve(&mut self.plates);
         }
         if failed(self.detect.as_ref()) || failed(self.pose.as_ref()) {
             starve(&mut self.classify);
@@ -685,10 +749,12 @@ impl Asked {
     fn models(&self) -> impl Iterator<Item = &str> {
         let faces = runs(self.faces.as_ref());
         let text = runs(self.text.as_ref());
+        let plates = runs(self.plates.as_ref());
         let refs = faces
             .into_iter()
             .flat_map(|task| &task.made_by.models)
-            .chain(text.into_iter().flat_map(|task| &task.models));
+            .chain(text.into_iter().flat_map(|task| &task.models))
+            .chain(plates.into_iter().flat_map(|task| &task.models));
         [
             runs(self.detect.as_ref()).map(|task| task.spec.model.as_str()),
             runs(self.pose.as_ref()).map(|task| task.spec.model.as_str()),
@@ -732,6 +798,9 @@ impl Asked {
         lose(&mut self.text, miss, |task| {
             task.models.iter().any(|m| m.name == model)
         });
+        lose(&mut self.plates, miss, |task| {
+            task.models.iter().any(|m| m.name == model)
+        });
         self.follow_sources();
     }
 
@@ -744,6 +813,7 @@ impl Asked {
             classify: runs(self.classify.as_ref()).map(|task| task.spec.clone()),
             faces: faces.map(|task| task.work.clone()),
             text: runs(self.text.as_ref()).map(|task| task.work.clone()),
+            plates: runs(self.plates.as_ref()).map(|task| task.spec.clone()),
             embed_image: runs(self.embed_image.as_ref()).map(|(spec, _)| spec.clone()),
             embed_boxes: runs(self.embed_boxes.as_ref()).map(|task| task.spec.clone()),
             embed_classes: detect.and_then(|task| task.classes.clone()),

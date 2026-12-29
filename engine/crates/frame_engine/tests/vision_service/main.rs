@@ -15,5 +15,6 @@ mod host;
 mod log;
 mod methods;
 mod on_demand;
+mod plates;
 mod text;
 mod words;

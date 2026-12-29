@@ -127,6 +127,7 @@ pub(crate) fn plated(
     spec: &PlatesSpec,
     detect: Option<&DetectResult>,
     seed: &Seed,
+    state: &State,
 ) -> PlatesResult {
     let (searched, truncated) = if !spec.vehicle_boxes.is_empty() {
         (Some(own_boxes(&spec.vehicle_boxes)), false)
@@ -136,7 +137,7 @@ pub(crate) fn plated(
         let (boxes, truncated) = vehicles(detect, &spec.vehicle_classes);
         (Some(boxes), truncated)
     };
-    let mut result = answers::plates(seed, searched);
+    let mut result = answers::plates(seed, searched, state);
     result.truncated = truncated;
     result
 }
@@ -201,7 +202,7 @@ fn run(request: &AnalyzeRequest, call: &Call<'_>, seed: Seed) -> AnalyzeResponse
         Task::Plates,
         request.plates.as_ref(),
         holds(Task::Plates),
-        |spec| plated(spec, detect.as_ref(), &seed),
+        |spec| plated(spec, detect.as_ref(), &seed, state),
     );
     let faces = outcomes.step(
         Task::Faces,
