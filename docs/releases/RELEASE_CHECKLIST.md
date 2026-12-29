@@ -193,8 +193,8 @@ alone take more than 30 minutes). From the first round of a release until the ta
 - Never edit `export/**` or the `uint8` input writer between rounds. Each such edit rebuilds every engine in every
   install. A fix that has to is batched with the other export fixes and lands before the next full run, and the
   person cutting the release is told it costs a full engine rebuild.
-- `--true-fresh`, which builds without the cache, runs once: the last round before the publish. Its images are the
-  published ones ([step 5](#steps)).
+- `--true-fresh`, whose installs use no model, converted file or engine of an earlier round, runs once: the last
+  round before the publish. Its images are the published ones ([step 5](#steps)).
 
 ## Release rehearsal
 
@@ -286,7 +286,7 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
 5. The images are built once, by the last round, and published as they are: what was tested is what ships.
    Commit everything first, the changelog dates and release notes included: a commit after that round means
    another round, because the push refuses a record of another commit. Run the last round with
-   `--scan always --true-fresh` (no build cache, today's OS packages). Its build step is
+   `--scan always --true-fresh` (today's OS packages, every image scanned, installs that start from nothing). Its build step is
    `build_and_publish.sh --dry-run`: it builds all ten images from an archive of the committed revision (the
    first build also makes the local ffmpeg base image, `scripts/release/build_ffmpeg_base.sh`, about 2 h),
    audits each one (`scripts/release/audit_image_files.py`: every file of a directory the image copies from
