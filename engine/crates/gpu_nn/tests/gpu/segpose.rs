@@ -1,19 +1,25 @@
 //! The segmentation and pose kernels of the `yolo` area on a real device (card P4.1, K11): each kernel
 //! against the f64 oracle under its row of `engine/kernels/tolerances.toml` (the device's figure, which sets
-//! the provisional limits for good), and against the host emulation (printed).
+//! the provisional limits for good), and against the host emulation (printed). The mask grid is class
+//! `exact`: the card's bytes against the FP32 host reference, over the cases of the host test `mask_grid.rs`
+//! and random maps of real size.
 //!
 //! Pending wave run: needs `--features kernels`, the `yolo` area built in the pinned builder image and
 //! `CUDAKIT_REQUIRE_GPU=1`.
 //! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- segpose`
 
+use std::sync::Arc;
+
 use cudakit::Error;
+use cudakit::cudarc::driver::CudaStream;
 use gpu_nn::kernels::conv::Operand;
-use gpu_nn::kernels::yolo::{MaskDims, Target, YoloTask};
-use gpu_nn::reference::segpose::{convt2, keypoints, mask_logits, masks, unpack};
+use gpu_nn::kernels::yolo::{MaskDims, MaskGrid, MaskGridDims, Target, YoloTask};
+use gpu_nn::reference::segpose::{MASK_GRID_BYTES, convt2, keypoints, mask_logits, masks, unpack};
 use gpu_nn::shape::{KeypointForm, Layout, Levels, MapShape};
 
 use crate::common::{cmp32, passes, round32, values, wide32};
 use crate::device::open;
+use crate::mask_cases::{self, Case, FIXTURES};
 
 const BATCH: usize = 2;
 const ANCHORS: usize = 84;
@@ -188,5 +194,138 @@ fn the_masks_match_the_oracle() -> Result<(), Error> {
         "2 x 3 masks of 32 x 32",
         &cmp32(&got, &want),
     );
+    Ok(())
+}
+
+fn grid_dims(case: &Case) -> MaskGridDims {
+    MaskGridDims {
+        batch: case.rows.len() / (case.k * (6 + case.nm)),
+        k: case.k,
+        nm: case.nm,
+        proto_hw: case.proto_hw,
+        input_hw: case.input_hw,
+        row_stride: 6 + case.nm,
+    }
+}
+
+/// The card's grids of a case's pairs.
+fn card_grids(kernel: &MaskGrid, stream: &Arc<CudaStream>, case: &Case) -> Result<Vec<u8>, Error> {
+    let protos = stream.clone_htod(&case.protos)?;
+    let rows = stream.clone_htod(&case.rows)?;
+    let mut words = stream.alloc_zeros::<u32>(2 * case.pairs.len())?;
+    let mut grids = stream.alloc_zeros::<u8>(case.pairs.len() * MASK_GRID_BYTES)?;
+    kernel.launch(
+        stream,
+        (&protos.as_view(), case.layout),
+        &rows.as_view(),
+        &case.pairs,
+        (grid_dims(case), &mut words, &mut grids.as_view_mut()),
+    )?;
+    Ok(stream.clone_dtoh(&grids)?)
+}
+
+/// Random maps of 32 channels at a model's size and 300 rows an image, up to the last row of the last image,
+/// with boxes inside, across and wholly outside the input. The map is padded to 36 channels a texel, so the
+/// strides count.
+fn full_size(proto_hw: (usize, usize), input_hw: (usize, usize), seed: u32) -> Case {
+    let (batch, k, nm, pix) = (2usize, 300usize, 32usize, 36usize);
+    let (mh, mw) = proto_hw;
+    let (in_h, in_w) = (input_hw.0 as f32, input_hw.1 as f32);
+    let protos = values(batch * mh * mw * pix, seed, -1.5, 1.5);
+    let mut rows = values(batch * k * (6 + nm), seed + 2, -1.0, 1.0);
+    let boxes = [
+        // smaller than the grid: the prototypes are upsampled
+        (0, 0, [100.3, 50.7, 131.9, 77.2]),
+        (1, 299, [3.1, 2.2, in_w - 1.7, in_h - 0.9]),
+        // wholly outside, past the far corner and before the near one
+        (
+            0,
+            2,
+            [in_w + 100.0, in_h + 80.0, in_w + 300.0, in_h + 200.0],
+        ),
+        (1, 1, [-500.5, -400.25, -120.5, -40.0]),
+        (1, 0, [-40.5, 200.25, 90.5, in_h + 60.0]),
+    ];
+    for &(image, rank, bbox) in &boxes {
+        rows[(image * k + rank) * (6 + nm)..][..4].copy_from_slice(&bbox);
+    }
+    Case {
+        protos,
+        layout: Layout {
+            pix,
+            img: mh * mw * pix,
+        },
+        proto_hw,
+        nm,
+        rows,
+        k,
+        input_hw,
+        pairs: boxes
+            .iter()
+            .map(|&(image, rank, _)| (image, rank))
+            .collect(),
+    }
+}
+
+#[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+fn the_mask_grid_is_the_reference_byte_for_byte() -> Result<(), Error> {
+    let runtime = open()?;
+    let stream = runtime.stream();
+    let kernel = MaskGrid::load(&runtime)?;
+    let mut cases = vec![
+        ("disc", mask_cases::disc()),
+        ("halfway disc", mask_cases::halfway()),
+        ("box over the edge", mask_cases::over_the_edge()),
+        ("empty and full", mask_cases::flat()),
+        ("tie", mask_cases::tie()),
+        ("channel order", mask_cases::channel_order()),
+        ("tap order", mask_cases::tap_order()),
+        ("160 x 160 map", full_size((160, 160), (640, 640), 701)),
+        ("96 x 160 map", full_size((96, 160), (384, 640), 801)),
+    ];
+    cases.extend(FIXTURES.map(|name| (name, mask_cases::fixture(name).case)));
+    let wide = |bytes: Vec<u8>| bytes.into_iter().map(f32::from).collect::<Vec<_>>();
+    for (name, case) in &cases {
+        let got = wide(card_grids(&kernel, stream, case)?);
+        passes(
+            "yolo_mask_grid_u8",
+            name,
+            &cmp32(&got, &wide(case.reference())),
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+fn the_mask_grid_queues_nothing_for_no_pair_and_refuses_what_does_not_fit() -> Result<(), Error> {
+    let runtime = open()?;
+    let stream = runtime.stream();
+    let kernel = MaskGrid::load(&runtime)?;
+    // one image of two rows
+    let case = mask_cases::flat();
+    let protos = stream.clone_htod(&case.protos)?;
+    let rows = stream.clone_htod(&case.rows)?;
+    let mut words = stream.alloc_zeros::<u32>(4)?;
+    let untouched = vec![0xa5u8; MASK_GRID_BYTES];
+    let mut grids = stream.clone_htod(&untouched)?;
+    let mut launch = |pairs: &[(usize, usize)]| {
+        kernel.launch(
+            stream,
+            (&protos.as_view(), case.layout),
+            &rows.as_view(),
+            pairs,
+            (grid_dims(&case), &mut words, &mut grids.as_view_mut()),
+        )
+    };
+    launch(&[])?;
+    assert!(launch(&[(1, 0)]).is_err(), "an image past the batch");
+    assert!(launch(&[(0, 2)]).is_err(), "a rank past the rows");
+    assert!(
+        launch(&[(0, 0), (0, 1)]).is_err(),
+        "two grids into the bytes of one"
+    );
+    assert_eq!(stream.clone_dtoh(&grids)?, untouched);
     Ok(())
 }

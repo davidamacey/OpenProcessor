@@ -1,8 +1,13 @@
 //! Launchers of the segmentation and pose kernels of the `yolo` area (card P4.1, K11): the prototype
-//! head's transposed convolution, the one-to-one rows with their extras, the keypoint decode and the
-//! two mask kernels. Host references and emulations: [`crate::reference::segpose`]; device code:
+//! head's transposed convolution, the one-to-one rows with their extras, the keypoint decode, the two
+//! mask kernels and the mask grid. Host references and emulations: [`crate::reference::segpose`]; device code:
 //! `engine/kernels/op-nn-kernels/src/yolo/{convt,rows_extra,kpts,masks}.rs`.
 
+#[cfg(any(test, feature = "test-support"))]
+use std::sync::Arc;
+
+#[cfg(any(test, feature = "test-support"))]
+use cudakit::cudarc::driver::CudaSlice;
 use cudakit::cudarc::driver::{CudaFunction, CudaStream, CudaView, CudaViewMut, PushKernelArg};
 use cudakit::{Error, check_len};
 
@@ -10,6 +15,8 @@ use super::Target;
 use crate::kernels::conv::{Operand, check_holds, scalars_of, view_len};
 use crate::kernels::launch::{elements, unsupported};
 use crate::kernels::{NnKernels, NnRuntime};
+#[cfg(any(test, feature = "test-support"))]
+use crate::reference::segpose::MASK_GRID_BYTES;
 use crate::shape::{KeypointForm, Layout, Levels, MapShape};
 
 /// The sizes of the one-to-one rows with extras.
@@ -393,6 +400,154 @@ impl YoloTask {
         // `u32`; the buffers are the sizes checked above and the words land at `word_col..word_col +
         // words` of each row; one thread per word, each writing its own.
         unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+}
+
+/// The sizes of the mask grid kernel.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MaskGridDims {
+    /// Images.
+    pub batch: usize,
+    /// Answer rows per image.
+    pub k: usize,
+    /// Prototypes per texel and coefficients per row.
+    pub nm: usize,
+    /// Prototype map height and width.
+    pub proto_hw: (usize, usize),
+    /// Input height and width, the pixels of the rows' boxes.
+    pub input_hw: (usize, usize),
+    /// The answer row's width in columns.
+    pub row_stride: usize,
+}
+
+/// The mask grid kernel (`yolo_mask_grid_u8`), loaded for one device.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug)]
+pub struct MaskGrid {
+    grid: CudaFunction,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl MaskGrid {
+    /// Loads the entry from the `yolo` area.
+    ///
+    /// # Errors
+    ///
+    /// cudakit's error when the area is not compiled in or not built for this device.
+    pub fn load(runtime: &NnRuntime) -> Result<Self, Error> {
+        let kernels = runtime.load_embedded(NnKernels::Yolo)?;
+        Ok(Self {
+            grid: kernels.function("yolo_mask_grid_u8")?,
+        })
+    }
+
+    /// The bit grids of the `(image, rank)` pairs, [`MASK_GRID_BYTES`] bytes each, from the start of
+    /// `grids` in the pairs' order. `protos` is the FP32 prototype map (`dims.proto_hw` texels of `dims.nm`
+    /// channels, its strides), `rows` the answer rows `[batch][k]` (`dims.row_stride` wide, the box in input
+    /// pixels in columns `0..4`, coefficients at columns `6..6 + nm`). `pair_words` is the caller's device
+    /// memory for the pairs, at least two words a pair: the pairs are written there on `stream` before the
+    /// launch is queued on it, so a launch queued earlier reads its own (a pageable host copy is staged
+    /// before the call returns, CUDA Driver API, "API synchronization behavior"). No pair queues nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty shape, a row narrower than its coefficients or a pair outside
+    /// `dims.batch` images of `dims.k` rows; [`Error::BufferLength`] for a buffer of the wrong size; a copy
+    /// or launch error.
+    pub fn launch(
+        &self,
+        stream: &Arc<CudaStream>,
+        (protos, proto_layout): (&CudaView<'_, f32>, Layout),
+        rows: &CudaView<'_, f32>,
+        pairs: &[(usize, usize)],
+        (dims, pair_words, grids): (MaskGridDims, &mut CudaSlice<u32>, &mut CudaViewMut<'_, u8>),
+    ) -> Result<(), Error> {
+        let context = "mask_grid";
+        let MaskGridDims {
+            batch,
+            k,
+            nm,
+            proto_hw: (mh, mw),
+            input_hw: (input_h, input_w),
+            row_stride,
+        } = dims;
+        if [batch, k, mh, mw, nm, input_h, input_w].contains(&0) || row_stride < 6 + nm {
+            return Err(unsupported(
+                context,
+                "empty shape or a row narrower than its coefficients",
+            ));
+        }
+        check_holds(
+            context,
+            view_len(proto_layout, batch, mh * mw, nm),
+            protos.len(),
+        )?;
+        check_len(context, batch * k * row_stride, rows.len())?;
+        let mut words = Vec::with_capacity(2 * pairs.len());
+        for &(image, rank) in pairs {
+            if image >= batch || rank >= k {
+                return Err(unsupported(
+                    context,
+                    format!("pair ({image}, {rank}) is outside {batch} images of {k} rows"),
+                ));
+            }
+            words.extend([image, rank]);
+        }
+        let words = scalars_of(context, &words)?;
+        let bytes = pairs.len() * MASK_GRID_BYTES;
+        check_holds(context, words.len(), pair_words.len())?;
+        check_holds(context, bytes, grids.len())?;
+        if pairs.is_empty() {
+            return Ok(());
+        }
+        let short = || Error::BufferLength {
+            context,
+            expected: words.len(),
+            actual: 0,
+        };
+        let mut front = pair_words.try_slice_mut(..words.len()).ok_or_else(short)?;
+        stream.memcpy_htod(&words, &mut front)?;
+        let queued = pair_words.try_slice(..words.len()).ok_or_else(short)?;
+        let scalars = scalars_of(
+            context,
+            &[
+                k,
+                mh,
+                mw,
+                input_h,
+                input_w,
+                nm,
+                row_stride,
+                proto_layout.pix,
+                proto_layout.img,
+            ],
+        )?;
+        let threads = elements(context, bytes)?;
+        let lens = [
+            protos.len() as u64,
+            rows.len() as u64,
+            queued.len() as u64,
+            grids.len() as u64,
+        ];
+        let mut launch = stream.launch_builder(&self.grid);
+        launch
+            .arg(protos)
+            .arg(&lens[0])
+            .arg(rows)
+            .arg(&lens[1])
+            .arg(&queued)
+            .arg(&lens[2])
+            .arg(&mut *grids)
+            .arg(&lens[3]);
+        for word in &scalars {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `yolo_mask_grid_u8` of `ABI`: four slices (pointer, `u64` length) and nine
+        // `u32`; every pair is inside `batch` images of `k` rows, whose rows and prototypes were checked
+        // above; `grids` holds `MASK_GRID_BYTES` bytes per pair; one thread per byte, each writing its own.
+        unsafe { launch.launch(threads) }?;
         Ok(())
     }
 }

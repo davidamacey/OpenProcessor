@@ -571,6 +571,14 @@ fn constant(source: &str, name: &str) -> usize {
 }
 
 #[test]
+fn the_mask_grid_launch_shares_the_device_side() {
+    assert_eq!(
+        constant(MASKS, "MASK_GRID"),
+        gpu_nn::reference::segpose::MASK_GRID
+    );
+}
+
+#[test]
 fn the_tiled_launch_shapes_share_the_device_constants() {
     assert_eq!(
         constant(CONV, "DENSE_THREADS"),

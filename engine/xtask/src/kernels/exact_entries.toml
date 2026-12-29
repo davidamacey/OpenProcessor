@@ -17,4 +17,3 @@
 [[entry]]
 name = "yolo_mask_grid_u8"
 reason = "Its mask bits are compared byte for byte with the host reference of the mask grid."
-planned_in = "../docs/design/v080_rust/34_engine_families_and_kernels_plan.md"

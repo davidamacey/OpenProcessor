@@ -37,6 +37,12 @@ mod gelu;
 #[path = "../common/letterbox_cases.rs"]
 mod letterbox_cases;
 mod linear;
+#[expect(
+    dead_code,
+    reason = "the device leg judges against the FP32 reference; PyTorch's bits are the host test's"
+)]
+#[path = "../common/mask_cases.rs"]
+mod mask_cases;
 mod net_cuda;
 #[expect(
     dead_code,
