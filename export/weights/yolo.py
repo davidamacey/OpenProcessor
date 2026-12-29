@@ -16,7 +16,8 @@ NMS; the oriented-box head with its angle branch; the segmentation head with its
 prototypes; the pose head with its keypoint branch; the classification head with its softmax), the task is read
 from the head class and recorded in ``model.json``, and the written folder is verified: structure against the architecture the source defines, then a NumPy
 forward built only from the safetensors against the source framework (PyTorch for a ``.pt``, ONNX Runtime
-for an ONNX) per layer and on the final rows, on two public images, at 1e-4 relative. Anything off leaves
+for an ONNX) per layer and on the final rows, on two public images, at 1e-4 relative (a ``.pt`` is compared in
+float64 on both sides, :func:`numeric_checks`). Anything off leaves
 ``verification.passed`` false and exits non-zero. Plan: ``docs/design/v080_rust/00_plan.md`` section 6.6.
 
 Docs read: Ultralytics 8.4.220 ``cfg/models/v8/yolov8.yaml``, ``cfg/models/v8/yolov8-p6.yaml``, ``cfg/models/v5/yolov5.yaml``,
@@ -30,10 +31,11 @@ Docs read: Ultralytics 8.4.220 ``cfg/models/v8/yolov8.yaml``, ``cfg/models/v8/yo
 from __future__ import annotations
 
 import argparse
+import contextlib
 import functools
 import itertools
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
@@ -400,7 +402,7 @@ def _served_obb(model: Any, head: Any, x: Any, end2end: bool) -> np.ndarray:
     kept = non_max_suppression(
         decoded, NMS_CONF, NMS_IOU, agnostic=False, max_det=MAX_DET, nc=head.nc, rotated=True
     )
-    out = np.zeros((x.shape[0], MAX_DET, 7), dtype=np.float32)
+    out = np.asarray(x.new_zeros((x.shape[0], MAX_DET, 7)).numpy())
     for i, rows in enumerate(kept):
         out[i, : len(rows)] = rows.numpy()
     return out
@@ -564,15 +566,17 @@ def _mask_errors(
         return {}
     if n == 0:
         return {f'{image}.masks': float((mine['output'][0, :, 4] >= _FOUND_FLOOR).any())}
-    theirs, ours = ref['output'][0, :n], mine['output'][0, :n]
+    # `process_mask` casts the prototypes to float32 itself, so both sides assemble in float32.
+    theirs, ours = (side['output'][0, :n].astype(np.float32) for side in (ref, mine))
     want = process_mask(
-        torch.from_numpy(ref['head.protos'][0]),
-        torch.from_numpy(theirs[:, 6:].copy()),
-        torch.from_numpy(theirs[:, :4].copy()),
+        torch.from_numpy(ref['head.protos'][0]).float(),
+        torch.from_numpy(theirs[:, 6:]),
+        torch.from_numpy(theirs[:, :4]),
         size,
         upsample=True,
     ).numpy()
-    got = yolo_numpy.process_masks(mine['head.protos'][0], ours[:, 6:], ours[:, :4], size)
+    protos = mine['head.protos'][0].astype(np.float32)
+    got = yolo_numpy.process_masks(protos, ours[:, 6:], ours[:, :4], size)
     return {f'{image}.masks': float((got != want).mean())}
 
 
@@ -600,6 +604,21 @@ def _in_layout_of(ref: np.ndarray, mine: np.ndarray) -> np.ndarray:
     return mine if err[0] <= err[1] else centre
 
 
+@contextlib.contextmanager
+def _in_float64(model: Any) -> Iterator[None]:
+    """The torch ``model`` in float64 inside the block and in its own type again after it (callers use it later).
+    ``None`` (no torch source): nothing."""
+    if model is None:
+        yield
+        return
+    dtype = next(model.parameters()).dtype
+    model.double()
+    try:
+        yield
+    finally:
+        model.to(dtype)
+
+
 def numeric_checks(
     folder: Path, src: Loaded, images: dict[str, np.ndarray]
 ) -> tuple[dict[str, float], dict[str, float]]:
@@ -608,48 +627,56 @@ def numeric_checks(
     Module errors are the worst over the images; final outputs are per image and per column group (boxes,
     scores, classes, and the angle of an oriented box), so a score error is not hidden by the pixel scale of
     the boxes.
+
+    A torch source is compared in float64 on both sides: the limit is there to tell whether the file holds the
+    model, and the float32 rounding of the two forwards alone passes it on a large oriented-box model. An ONNX
+    source is a float32 graph that ONNX Runtime runs as such; ours stays float32 beside it, as float64 on our
+    side alone came no closer on real exports (worst near 4e-6 either way).
     """
-    net = YoloNumpy(src.spec, _file_tensors(folder))
+    dtype = np.float32 if src.model is None else np.float64
+    net = YoloNumpy(src.spec, {k: v.astype(dtype) for k, v in _file_tensors(folder).items()})
     modules: dict[str, float] = {}
     outputs: dict[str, float] = {}
     compared_rows = 0
-    for image, x in images.items():
-        mine = net.run(x)
-        ref = (
-            src.torch_reference(x)
-            if src.torch_reference is not None
-            else _torch_reference(src.model, src.spec, x)
-            if src.model is not None
-            else _ort_reference(cast('Path', src.onnx_path), src.spec, x)
-        )
-        if 'head.decoded' in ref:
-            mine = {
-                **mine,
-                'head.decoded': _in_layout_of(ref['head.decoded'], mine['head.decoded']),
-            }
-        cuts = {k: v for k, v in ref.items() if k != 'output'}
-        errs = reference.compare_modules(cuts, {k: mine[k] for k in cuts}, rtol=float('inf'))
-        for key, err in errs.items():
-            modules[key] = max(modules.get(key, 0.0), err)
-        head = src.spec['layers'][-1]
-        raw = _raw_errors(image, ref, mine)
-        outputs.update(raw)
-        rows = ref.get(
-            'output'
-        )  # a non-end2end ONNX export serves the raw head: nothing more to select
-        if (
-            rows is not None and not raw and rows.ndim == 3
-        ):  # no raw head to lean on: rows must compare
-            n = _solid_rows(rows)
-            if n == 0 and not _nothing_found(rows):
-                raise common.ConversionError(
-                    'the final rows have no well-separated leading rows to compare'
-                )
-            compared_rows += n
-        if rows is not None:
-            outputs.update(_output_errors(image, rows, mine['output'], head))
-        if head['type'] in ('Segment', 'Segment26'):
-            outputs.update(_mask_errors(image, ref, mine, x.shape[2:]))
+    with _in_float64(src.model):
+        for image, photo in images.items():
+            x = photo.astype(dtype)
+            mine = net.run(x)
+            ref = (
+                src.torch_reference(x)
+                if src.torch_reference is not None
+                else _torch_reference(src.model, src.spec, x)
+                if src.model is not None
+                else _ort_reference(cast('Path', src.onnx_path), src.spec, x)
+            )
+            if 'head.decoded' in ref:
+                mine = {
+                    **mine,
+                    'head.decoded': _in_layout_of(ref['head.decoded'], mine['head.decoded']),
+                }
+            cuts = {k: v for k, v in ref.items() if k != 'output'}
+            errs = reference.compare_modules(cuts, {k: mine[k] for k in cuts}, rtol=float('inf'))
+            for key, err in errs.items():
+                modules[key] = max(modules.get(key, 0.0), err)
+            head = src.spec['layers'][-1]
+            raw = _raw_errors(image, ref, mine)
+            outputs.update(raw)
+            rows = ref.get(
+                'output'
+            )  # a non-end2end ONNX export serves the raw head: nothing more to select
+            if (
+                rows is not None and not raw and rows.ndim == 3
+            ):  # no raw head to lean on: rows must compare
+                n = _solid_rows(rows)
+                if n == 0 and not _nothing_found(rows):
+                    raise common.ConversionError(
+                        'the final rows have no well-separated leading rows to compare'
+                    )
+                compared_rows += n
+            if rows is not None:
+                outputs.update(_output_errors(image, rows, mine['output'], head))
+            if head['type'] in ('Segment', 'Segment26'):
+                outputs.update(_mask_errors(image, ref, mine, x.shape[2:]))
     no_raw = not any('.raw.' in k for k in outputs)
     if images and compared_rows == 0 and no_raw and src.spec['layers'][-1]['type'] != 'Classify':
         raise common.ConversionError(

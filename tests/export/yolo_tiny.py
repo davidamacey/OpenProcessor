@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import torch
 from torch import nn
 from ultralytics import YOLO
@@ -13,6 +14,16 @@ from ultralytics.nn.tasks import DetectionModel
 
 
 SIZE = 64
+
+
+def images() -> dict[str, np.ndarray]:
+    """Two inputs of blocky patches: a flat noise image gives every anchor the same answer."""
+    rng = np.random.default_rng(5)
+    blocks = {i: rng.random((1, 3, 8, 8), dtype=np.float32) ** i for i in (1, 2)}
+    return {
+        f'img{i}': np.kron(b, np.ones((1, 1, SIZE // 8, SIZE // 8), np.float32))
+        for i, b in blocks.items()
+    }
 
 
 def synthetic(
