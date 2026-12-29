@@ -6,9 +6,13 @@
 //!
 //! The same for a converted oriented-box model (`OP_OBB_TEST_MODEL_DIR`): the rotated boxes it
 //! serves over the route are the host's.
+//!
+//! The classifier on TensorRT against `rust`, on photos (`OP_TRT_TEST_PHOTOS`, `OP_TRT_LIB_DIR`): its folder then
+//! also holds the engines `export/trt/build_engines.py --needed` built for it (`trt/`).
 #![cfg(feature = "gpu-tests")]
 
 mod classifier_rig;
+mod device_rig;
 mod oriented_rig;
 mod yolo_card;
 
@@ -18,6 +22,7 @@ use std::sync::Arc;
 use frame_engine::engine::Gpu;
 use frame_engine::front::door::let_in;
 use frame_engine::front::{Front, FrontConfig};
+use frame_engine::metrics::Metrics;
 use frame_engine::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError, TensorCall};
 use frame_engine::proto::grpc_inference_service_server::GrpcInferenceService;
 use frame_engine::proto::model_infer_request::InferInputTensor;
@@ -34,6 +39,7 @@ use yolors::manifest::Manifest;
 use yolors::reference::{Tensor, Weights, forward};
 
 use self::classifier_rig::classifier_repository;
+use self::device_rig::{native_on_tensorrt_at, photos, planes};
 use self::oriented_rig::oriented_repository;
 use self::yolo_card::Card;
 
@@ -81,16 +87,21 @@ impl Pipeline for TensorSide {
     }
 }
 
-/// The front over the repository at `root`, its sessions built at `precision`.
-fn card_front(
-    root: &Path,
-    precision: Precision,
-) -> (Front<TensorSide>, NativeRepository<CudaDevice>) {
+/// The card side over the repository at `root` with every family on TensorRT: the engine of `precision` beside
+/// each model's weights, or the model is refused.
+fn tensorrt_card(root: &Path, precision: Precision) -> Card {
+    let (native, _) = native_on_tensorrt_at(&yolo_card::config(root), None, precision)
+        .expect("the engine starts on TensorRT");
+    yolo_card::over(native, Metrics::new())
+}
+
+/// The front over a started card.
+fn card_front(card: Card) -> (Front<TensorSide>, NativeRepository<CudaDevice>) {
     let Card {
         gpu,
         repository,
         metrics,
-    } = yolo_card::card(root, precision);
+    } = card;
     let pipeline = Arc::new(TensorSide {
         gpu,
         repository: repository.clone(),
@@ -105,54 +116,61 @@ fn card_front(
     (front, repository)
 }
 
-/// What `ModelInfer` answers for `images` (`[BATCH, 3, h, w]`) once the model is loaded at
-/// `precision`: the values of `output0`, whose shape is checked to be `[BATCH, classes]`.
+/// What `ModelInfer` answers for each of `batches` (`[BATCH, 3, h, w]` each) once model `name` of `card`'s
+/// repository is loaded: the values of `output0`, whose shape is checked to be `[BATCH, row..]`.
 async fn served(
-    root: &Path,
-    precision: Precision,
-    ((h, w), classes): ((usize, usize), usize),
-    images: &[u8],
-) -> Vec<f32> {
-    let (front, repository) = card_front(root, precision);
+    card: Card,
+    name: &str,
+    (h, w): (usize, usize),
+    row: &[usize],
+    batches: &[Vec<u8>],
+) -> Vec<Vec<f32>> {
+    let (front, repository) = card_front(card);
     front
         .repository_model_load(Request::new(RepositoryModelLoadRequest {
-            model_name: NAME.into(),
+            model_name: name.into(),
             ..Default::default()
         }))
         .await
-        .expect("the classifier loads");
+        .expect("the model loads");
     let dim = |v: usize| i64::try_from(v).expect("a dimension");
-    let answer = front
-        .model_infer(let_in(ModelInferRequest {
-            model_name: NAME.into(),
-            inputs: vec![InferInputTensor {
-                name: "images".into(),
-                datatype: "UINT8".into(),
-                shape: vec![dim(BATCH), 3, dim(h), dim(w)],
+    let shape: Vec<i64> = [BATCH].iter().chain(row).map(|&v| dim(v)).collect();
+    let mut all = Vec::with_capacity(batches.len());
+    for images in batches {
+        let answer = front
+            .model_infer(let_in(ModelInferRequest {
+                model_name: name.into(),
+                inputs: vec![InferInputTensor {
+                    name: "images".into(),
+                    datatype: "UINT8".into(),
+                    shape: vec![dim(BATCH), 3, dim(h), dim(w)],
+                    ..Default::default()
+                }],
+                raw_input_contents: vec![bytes::Bytes::copy_from_slice(images)],
                 ..Default::default()
-            }],
-            raw_input_contents: vec![bytes::Bytes::copy_from_slice(images)],
-            ..Default::default()
-        }))
-        .await
-        .expect("answered")
-        .into_inner();
-    assert_eq!(answer.outputs.len(), 1);
-    assert_eq!(answer.outputs[0].name, "output0");
-    assert_eq!(answer.outputs[0].datatype, "FP32");
-    assert_eq!(answer.outputs[0].shape, [dim(BATCH), dim(classes)]);
-    let values = answer.raw_output_contents[0]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| f32::from_le_bytes(*b))
-        .collect();
+            }))
+            .await
+            .expect("answered")
+            .into_inner();
+        assert_eq!(answer.outputs.len(), 1);
+        assert_eq!(answer.outputs[0].name, "output0");
+        assert_eq!(answer.outputs[0].datatype, "FP32");
+        assert_eq!(answer.outputs[0].shape, shape);
+        all.push(
+            answer.raw_output_contents[0]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b))
+                .collect(),
+        );
+    }
     // every model thread ends before the card side is dropped, as at the engine's close
     let unload = tokio::task::spawn_blocking(move || repository.unload_all());
     let failed = unload.await.expect("the unload ran");
     assert!(failed.is_empty(), "{failed:?}");
     drop(front);
-    values
+    all
 }
 
 /// The probabilities the reference implementation gives in FP32, image after image.
@@ -209,16 +227,23 @@ async fn a_classifier_loaded_by_name_answers_its_class_probabilities_over_the_te
         .collect();
     let repository = classifier_repository(NAME, &source, &manifest, shape);
 
-    let fp32 = served(repository.path(), Precision::Fp32, shape, &images).await;
+    let answer = async |precision| {
+        let card = yolo_card::card(repository.path(), precision);
+        let one = std::slice::from_ref(&images);
+        served(card, NAME, hw, &[shape.1], one).await.concat()
+    };
+    let fp32 = answer(Precision::Fp32).await;
     let want = reference_fp32(&spec, &source.join(&manifest.file.name), hw, &images);
     assert_within("FP32", &fp32, &want, FP32_WITHIN);
 
-    let fp16 = served(repository.path(), Precision::Fp16, shape, &images).await;
+    let fp16 = answer(Precision::Fp16).await;
     let want = host_fp16(&spec, (&source, &manifest), hw, &images);
     assert_within("FP16", &fp16, &want, FP16_WITHIN);
 }
 
 const OBB_NAME: &str = "oriented_under_test";
+/// The rows of one image's oriented answer.
+const OBB_ROWS: [usize; 2] = [300, 7];
 /// The input side the oriented model is served at here: the host references at the 1024 it is
 /// converted at would take far longer.
 const OBB_SIDE: usize = 320;
@@ -243,51 +268,6 @@ fn oriented_images() -> Vec<u8> {
             }
         })
         .collect()
-}
-
-/// What `ModelInfer` answers for `images` once the oriented model is loaded at `precision`: the
-/// values of `output0`, whose shape is checked to be `[BATCH, 300, 7]`.
-async fn oriented_served(root: &Path, precision: Precision, images: &[u8]) -> Vec<f32> {
-    let (front, repository) = card_front(root, precision);
-    front
-        .repository_model_load(Request::new(RepositoryModelLoadRequest {
-            model_name: OBB_NAME.into(),
-            ..Default::default()
-        }))
-        .await
-        .expect("the oriented model loads");
-    let dim = |v: usize| i64::try_from(v).expect("a dimension");
-    let answer = front
-        .model_infer(let_in(ModelInferRequest {
-            model_name: OBB_NAME.into(),
-            inputs: vec![InferInputTensor {
-                name: "images".into(),
-                datatype: "UINT8".into(),
-                shape: vec![dim(BATCH), 3, dim(OBB_SIDE), dim(OBB_SIDE)],
-                ..Default::default()
-            }],
-            raw_input_contents: vec![bytes::Bytes::copy_from_slice(images)],
-            ..Default::default()
-        }))
-        .await
-        .expect("answered")
-        .into_inner();
-    assert_eq!(answer.outputs.len(), 1);
-    assert_eq!(answer.outputs[0].name, "output0");
-    assert_eq!(answer.outputs[0].datatype, "FP32");
-    assert_eq!(answer.outputs[0].shape, [dim(BATCH), 300, 7]);
-    let values = answer.raw_output_contents[0]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| f32::from_le_bytes(*b))
-        .collect();
-    // every model thread ends before the card side is dropped, as at the engine's close
-    let unload = tokio::task::spawn_blocking(move || repository.unload_all());
-    let failed = unload.await.expect("the unload ran");
-    assert!(failed.is_empty(), "{failed:?}");
-    drop(front);
-    values
 }
 
 /// The rows that hold a box (a score above zero) of each image of `[BATCH, rows, 7]` values.
@@ -379,7 +359,12 @@ async fn an_oriented_box_model_loaded_by_name_answers_the_hosts_boxes_over_the_t
     let hw = (OBB_SIDE, OBB_SIDE);
     let images = oriented_images();
 
-    let fp32 = oriented_served(repository.path(), Precision::Fp32, &images).await;
+    let answer = async |precision| {
+        let card = yolo_card::card(repository.path(), precision);
+        let one = std::slice::from_ref(&images);
+        served(card, OBB_NAME, hw, &OBB_ROWS, one).await.concat()
+    };
+    let fp32 = answer(Precision::Fp32).await;
     let want = reference_fp32(&spec, &version.join(&manifest.file.name), hw, &images);
     // the bar `yolors` holds its rows to against a reference summed in `f64`
     assert_boxes_served(
@@ -389,17 +374,83 @@ async fn an_oriented_box_model_loaded_by_name_answers_the_hosts_boxes_over_the_t
         |_, value| 2e-3 + 2e-4 * value.abs(),
     );
 
-    let fp16 = oriented_served(repository.path(), Precision::Fp16, &images).await;
+    let fp16 = answer(Precision::Fp16).await;
     let want = oriented_host_fp16(&spec, (&version, &manifest), hw, &images);
-    // one FP16 step of what each value is decoded from: the input side for a box, one for a
-    // score, a half turn for the angle
-    let side = OBB_SIDE as f32;
     assert_boxes_served("FP16", &boxes_per_image(&fp16), &want, |column, _| {
-        let range = match column {
-            4 => 1.0,
-            6 => std::f32::consts::PI,
-            _ => side,
-        };
-        range * FP16_WITHIN
+        step_of(column, OBB_SIDE) * FP16_WITHIN
     });
+}
+
+/// What one FP16 step of an oriented row's `column` is measured against: the input side for a box, one for a
+/// score, a half turn for the angle.
+fn step_of(column: usize, side: usize) -> f32 {
+    match column {
+        4 => 1.0,
+        6 => std::f32::consts::PI,
+        _ => side as f32,
+    }
+}
+
+/// The photos compared on the two executors, [`BATCH`] a call.
+const PHOTOS: usize = 16;
+
+/// The first [`PHOTOS`] photos of `OP_TRT_TEST_PHOTOS`, resized to `hw`, in batches of [`BATCH`].
+fn photo_batches(hw: (usize, usize)) -> Vec<Vec<u8>> {
+    let photos = photos();
+    assert!(photos.len() >= PHOTOS, "{} photos", photos.len());
+    photos[..PHOTOS]
+        .chunks(BATCH)
+        .map(|c| c.iter().flat_map(|p| planes(p, hw, (0, 1))).collect())
+        .collect()
+}
+
+/// The TensorRT engines built beside the weights of `source`, copied beside those of `version`.
+fn with_engines(source: &Path, version: &Path) {
+    let built = source.join("trt");
+    let engines = std::fs::read_dir(&built).unwrap_or_else(|e| {
+        panic!(
+            "{}: {e}; build the engines with export/trt/build_engines.py --needed",
+            built.display()
+        )
+    });
+    for engine in engines {
+        let engine = engine.expect("an engine folder");
+        let to = version.join("trt").join(engine.file_name());
+        std::fs::create_dir_all(&to).expect("an engine folder");
+        for file in std::fs::read_dir(engine.path()).expect("the engine's files") {
+            let file = file.expect("an engine file");
+            std::fs::copy(file.path(), to.join(file.file_name())).expect("a copy");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+async fn a_classifier_on_tensorrt_answers_the_rust_top_class_of_photos() {
+    gpu_parity::inputs::require_gpu_switch();
+    let source = gpu_parity::inputs::required_path(
+        "OP_CLS_TEST_MODEL_DIR",
+        "the folder of one converted classify model and its TensorRT engines",
+    );
+    let manifest = Manifest::read(&source).expect("model.json");
+    // an engine is built for its model's name
+    let name = manifest.name.as_str();
+    let hw = manifest.input_hw().expect("an input size");
+    let classes = manifest.class_names.len();
+    let batches = photo_batches(hw);
+    let repository = classifier_repository(name, &source, &manifest, (hw, classes));
+    with_engines(&source, &repository.path().join(name).join("1"));
+    let root = repository.path();
+
+    // the top class only: the project has no bar for a TensorRT engine's probabilities against `rust`'s
+    for precision in [Precision::Fp32, Precision::Fp16] {
+        let rust = yolo_card::card(root, precision);
+        let rust = served(rust, name, hw, &[classes], &batches).await.concat();
+        let trt = tensorrt_card(root, precision);
+        let trt = served(trt, name, hw, &[classes], &batches).await.concat();
+        let best = |row: &[f32]| (0..classes).max_by(|&a, &b| row[a].total_cmp(&row[b]));
+        for (at, (t, r)) in trt.chunks(classes).zip(rust.chunks(classes)).enumerate() {
+            assert_eq!(best(t), best(r), "{precision:?} photo {at}: top-1");
+        }
+    }
 }
