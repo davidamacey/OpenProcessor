@@ -199,8 +199,8 @@ pub struct Attn {
 pub struct DecodeBuffers {
     /// Per-anchor best class probability, `[anchors][1]`.
     pub best: BufferId,
-    /// Per-anchor index of that class, `[anchors][1]` `u32` words (the device's argmax writes it;
-    /// the host runner needs no storage for it).
+    /// Per-anchor index of that class, `[anchors][1]` `u32` words (the device's argmax writes it, and
+    /// for one class the decode launches none; the host runner needs no storage for it).
     pub best_index: BufferId,
     /// First selection, `(id, bits)` words, `[2k][1]` per image.
     pub sel1: BufferId,

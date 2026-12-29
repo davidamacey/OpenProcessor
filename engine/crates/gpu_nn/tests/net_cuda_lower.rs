@@ -229,6 +229,7 @@ fn the_decode_launches_the_arg_max_its_class_count_calls_for() {
         "yolo_decode_rows_f32",
     ];
     let with = |first: &'static str| [&[first][..], &tail[..]].concat();
+    assert_eq!(launched(1), tail);
     assert_eq!(launched(2), with("norm_argmax_small_f32"));
     assert_eq!(launched(ARGMAX_NARROW_MAX), with("norm_argmax_small_f32"));
     assert_eq!(launched(ARGMAX_NARROW_MAX + 1), with("norm_argmax_f32"));

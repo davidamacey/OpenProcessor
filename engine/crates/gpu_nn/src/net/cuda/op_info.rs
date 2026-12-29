@@ -194,11 +194,12 @@ impl Op {
 }
 
 /// The end-to-end decode's launches: the arg-max entry its class count takes (the launcher's
-/// rule, `Norm::argmax`).
+/// rule, `Norm::argmax`), none for one class ([`DecodeOp::one_class`]).
 fn decode_entries(d: &DecodeOp) -> &'static [(NnKernels, &'static str)] {
     use NnKernels::{Norm, Obb, Yolo};
     let oriented = d.form == RowForm::Oriented;
-    match (oriented, d.dims.nc <= ARGMAX_NARROW_MAX) {
+    let all: &'static [(NnKernels, &'static str)] = match (oriented, d.dims.nc <= ARGMAX_NARROW_MAX)
+    {
         (false, true) => &[
             (Norm, "norm_argmax_small_f32"),
             (Norm, "norm_topk_select"),
@@ -227,6 +228,10 @@ fn decode_entries(d: &DecodeOp) -> &'static [(NnKernels, &'static str)] {
             (Norm, "norm_topk_select"),
             (Obb, "obb_rows_topk_f32"),
         ],
+    };
+    match all {
+        [_argmax, rest @ ..] if d.one_class() => rest,
+        _ => all,
     }
 }
 

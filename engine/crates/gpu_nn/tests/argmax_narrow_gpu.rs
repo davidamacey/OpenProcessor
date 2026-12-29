@@ -1,14 +1,28 @@
 //! The narrow arg-max (`norm_argmax_small_f32`, one thread a row) on a real card: byte for byte the
 //! block-per-row entry it takes over from and the host references, across the row length where the
-//! launcher changes form.
+//! launcher changes form; and the end-to-end decode of a one-class head, which launches no
+//! arg-max, against the host runner's rows (which still takes the maximum first).
 //!
-//! Needs `--features kernels` with the `norm` area built and `CUDAKIT_REQUIRE_GPU=1`.
+//! Needs `--features kernels` with the `norm` and `yolo` areas built and `CUDAKIT_REQUIRE_GPU=1`.
 //! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test argmax_narrow_gpu -- --ignored`
 
+#[expect(
+    dead_code,
+    reason = "this target runs the decode program of the shared module only"
+)]
+#[path = "net_programs/mod.rs"]
+mod net_programs;
+
+use std::sync::Arc;
+
 use cudakit::Error;
-use gpu_nn::kernels::norm::{ARGMAX_NARROW_MAX, Norm};
+use gpu_nn::kernels::norm::{ARGMAX_NARROW_MAX, Norm, TopkSizes};
 use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
+use gpu_nn::net::cuda::{Bound, Runner};
+use gpu_nn::net::host;
+use gpu_nn::net::{LoadValues, ProgramInput, Step};
 use gpu_nn::reference::select::{argmax, argmax_small};
+use net_programs::{BATCH, decode, view};
 
 /// `rows` rows of `d` scores: many ties, NaN, both zeros and both infinities, rows of one kind
 /// throughout, and rows whose maximum is at the last and at the first index.
@@ -112,5 +126,52 @@ fn the_narrow_arg_max_writes_the_bytes_of_the_block_per_row_entry() -> Result<()
         assert_eq!(got, bits(&argmax(&x, d)), "d {d}");
         assert_eq!(got, bits(&argmax_small(&x, d)), "d {d}");
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+fn a_one_class_decode_on_the_card_gives_the_host_rows() -> Result<(), Error> {
+    gpu_parity::inputs::require_gpu_switch();
+    let runtime = Arc::new(open_runtime(0, Options::default())?);
+    let anchors = 84;
+    // min(300, anchors) rows are kept, so every anchor, NaN ones included, is ranked.
+    let k = anchors;
+    let (mut program, arena) = decode(1, anchors, k, 2 * TopkSizes::words_per_image(k));
+    // The class probabilities are fed as the program's values. The box distances stay the arena's
+    // zeros, so a row's box is its anchor's cell centre and names the anchor.
+    program.steps.insert(
+        0,
+        Step::LoadValues(LoadValues {
+            dst: view(0, 0, 1, 0),
+        }),
+    );
+    program.input = ProgramInput::Values {
+        rows: anchors,
+        c: 1,
+    };
+    // Image 0 has ties, zeros and NaN; in image 1 only three anchors score.
+    let cls: Vec<f32> = (0..BATCH * anchors)
+        .map(|i| {
+            if i % 5 == 0 || (i >= anchors && i % 31 != 3) {
+                f32::NAN
+            } else {
+                (i % 4) as f32 * 0.25
+            }
+        })
+        .collect();
+    let raw: Vec<u8> = cls.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let want = host::run(&program, &[], &arena, BATCH, &raw).expect("the host run");
+
+    let runner = Runner::load(&runtime).expect("the areas are built");
+    let device_arena = runner.alloc_arena(arena.total_bytes).expect("an arena");
+    let mut bound = Bound::new(&runner, &program, &arena, BATCH, &device_arena).expect("bound");
+    let mut staged = runner.alloc_input(raw.len()).expect("an input buffer");
+    runner.upload_input(&raw, &mut staged).expect("the values");
+    bound.run(&runner, &staged, &[]).expect("a run");
+    let got = bound.read_output(&runner).expect("the output");
+    let as_bits = |rows: &[f32]| rows.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    assert_eq!(as_bits(&got), as_bits(&want));
+    assert!(got.chunks(6).any(|row| row[4] > 0.0), "some rows score");
     Ok(())
 }

@@ -20,7 +20,7 @@ use crate::shape::SuppressParams;
 pub(super) fn decode(runner: &Runner, table: &mut Table, d: &DecodeOp) -> Result<(), CudaRunError> {
     let stream = &runner.stream;
     let yolo::Decode { anchors, nc, k, .. } = d.dims;
-    {
+    if !d.one_class() {
         let cls = table.f32_read[d.cls].view();
         let mut index = table.u32_write[d.best_index].view_mut();
         let mut best = table.f32_write[d.best.write].view_mut();
@@ -29,7 +29,8 @@ pub(super) fn decode(runner: &Runner, table: &mut Table, d: &DecodeOp) -> Result
             .argmax::<f32>(stream, &cls, nc, &mut index, &mut best)?;
     }
     {
-        let scores = table.f32_read[d.best.read].view();
+        let best = if d.one_class() { d.cls } else { d.best.read };
+        let scores = table.f32_read[best].view();
         let mut partial = table.u64_write[d.partial_first].view_mut();
         let mut out = table.u32_write[d.sel1.write].view_mut();
         runner
