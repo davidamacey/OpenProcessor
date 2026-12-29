@@ -14,6 +14,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use frame_engine::engine::Gpu;
+use frame_engine::front::door::let_in;
 use frame_engine::front::{Front, FrontConfig};
 use frame_engine::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError, TensorCall};
 use frame_engine::proto::grpc_inference_service_server::GrpcInferenceService;
@@ -118,7 +119,7 @@ async fn served(
         .expect("the classifier loads");
     let dim = |v: usize| i64::try_from(v).expect("a dimension");
     let answer = front
-        .model_infer(Request::new(ModelInferRequest {
+        .model_infer(let_in(ModelInferRequest {
             model_name: NAME.into(),
             inputs: vec![InferInputTensor {
                 name: "images".into(),
@@ -279,7 +280,7 @@ async fn oriented_served(root: &Path, precision: Precision, images: &[u8]) -> Ve
         .expect("the oriented model loads");
     let dim = |v: usize| i64::try_from(v).expect("a dimension");
     let answer = front
-        .model_infer(Request::new(ModelInferRequest {
+        .model_infer(let_in(ModelInferRequest {
             model_name: OBB_NAME.into(),
             inputs: vec![InferInputTensor {
                 name: "images".into(),

@@ -346,6 +346,15 @@ def _env(spec: dict[str, Any]) -> dict[str, str]:
     return {e['name']: e.get('value', '') for e in env}
 
 
+def test_the_engine_and_the_api_name_the_same_models() -> None:
+    """The engine answers other apps with the models its own settings name, the API with those of its settings."""
+    docs = render('config.coreEncoder=mobileclip', 'extraEnv.YOLO_MODEL=my_detector')
+    pods = _workloads(docs)
+    for pod in ('api-py', 'frame-engine'):
+        env = _env(pods[pod])
+        assert (env['OP_CORE_ENCODER'], env['YOLO_MODEL']) == ('mobileclip', 'my_detector'), pod
+
+
 def _workloads(docs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     pods = [d for d in docs if d['kind'] in ('Deployment', 'StatefulSet', 'Job')]
     return {d['metadata']['name'].removeprefix(f'{FULLNAME}-'): pod_spec(d) for d in pods}

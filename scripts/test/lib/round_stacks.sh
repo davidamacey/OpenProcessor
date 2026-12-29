@@ -155,12 +155,14 @@ _gpu_stack_key() { _stack_owner_key op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS"; }
 # number of its own: a hard-coded 50051 left every tests/gpu test unable to connect (round RR4, 17 Dec 2026).
 _gpu_engine_addr='ids() { docker ps -q --filter label=com.docker.compose.project=op-r3-gpu --filter label=com.docker.compose.service=$1 | head -1; }; ip=$(docker inspect -f '"'"'{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'"'"' $(ids frame-engine)); port=$(docker inspect -f '"'"'{{range .Config.Env}}{{println .}}{{end}}'"'"' $(ids api) | sed -n '"'"'s/^OP_FRAME_ENGINE_URL=.*:\([0-9][0-9]*\)$/\1/p'"'"'); [[ -n $ip && -n $port ]] || { echo "no frame-engine address in op-r3-gpu (ip=$ip port=$port)" >&2; exit 1; }; addr=$ip:$port'
 
-# tests/gpu drives the engine over gRPC and the core routes of the stack's API (OP_API, the owner key of the stack).
+# tests/gpu drives the engine over gRPC and the core routes of the stack's API (OP_API, the owner key of the stack);
+# the live_engine modules of tests/live take the stack's variables, as every live tier does.
 tier_py_gpu() {
-    local junit expr
+    local junit expr paths
     junit="$OUT/$(tier_get py-gpu junit)"
     expr=$(tier_get py-gpu select)
-    step_sh pytest 7200 "set -e; $_gpu_engine_addr; export OP_TEST_FRAME_ENGINE_GRPC=\$addr OP_TEST_MODEL_GRPC=\$addr OP_API=http://127.0.0.1:14781; export OP_API_KEY=\"\$(< $(printf '%q' "$(keys_dir op-r3-gpu)")/owner.key)\"; $(ids_collect_text py-gpu tests/gpu "$expr") && exec \"$PY\" -m pytest tests/gpu -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
+    paths=$(tier_get py-gpu paths | paste -sd' ' -)
+    step_sh pytest 7200 "set -e; $(_stack_exports op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS"); $_gpu_engine_addr; export OP_TEST_FRAME_ENGINE_GRPC=\$addr OP_TEST_MODEL_GRPC=\$addr OP_API=http://127.0.0.1:14781 $(engine_sign_in "$OUT/stacks/op-r3-gpu"); export OP_API_KEY=\"\$(< $(printf '%q' "$(keys_dir op-r3-gpu)")/owner.key)\"; $(ids_collect_text py-gpu "$paths" "$expr") && exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
 }
 
 # The native-engine-answers-equal test of op_engine_client (feature stack-tests) against the engine of the real-engine
@@ -174,7 +176,7 @@ tier_rust_stack() {
     nextest_prepare stack-tests
     ids_nextest cpu stack-tests
     CUR_DIR="$ROOT/engine"
-    step_sh nextest 3600 "set -e; $_gpu_engine_addr; export OP_R1E_URL=\$addr OP_R1E_EXPECTED='$OUT/r1e_expected.jsonl'; \"$PY\" '$ROOT/scripts/bench/frame_engine_client_answers.py' --url \$addr --list \"\$OP_R1E_LIST\" --out \"\$OP_R1E_EXPECTED\" --detector $R1E_DETECTOR; exec cargo nextest run --archive-file '$OUT/archives/cpu.tar.zst' --extract-to '$extract' --extract-overwrite --profile stack-tests --no-fail-fast"
+    step_sh nextest 3600 "set -e; $_gpu_engine_addr; export OP_R1E_URL=\$addr OP_R1E_EXPECTED='$OUT/r1e_expected.jsonl' $(engine_sign_in "$OUT/stacks/op-r3-gpu"); \"$PY\" '$ROOT/scripts/bench/frame_engine_client_answers.py' --url \$addr --list \"\$OP_R1E_LIST\" --out \"\$OP_R1E_EXPECTED\" --detector $R1E_DETECTOR; exec cargo nextest run --archive-file '$OUT/archives/cpu.tar.zst' --extract-to '$extract' --extract-overwrite --profile stack-tests --no-fail-fast"
     junit_nextest stack-tests
 }
 

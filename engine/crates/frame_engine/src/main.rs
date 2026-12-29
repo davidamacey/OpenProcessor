@@ -18,7 +18,13 @@ use std::time::Duration;
 use clap::{Parser, Subcommand, ValueEnum};
 use frame_engine::engine::native::stub_repository;
 use frame_engine::engine::{GpuPipeline, read_roots};
-use frame_engine::front::{Front, FrontConfig, ServeConfig, serve};
+use frame_engine::front::door::Door;
+use frame_engine::front::door::reload::{self, Hangup};
+use frame_engine::front::door::settings::{DoorSettings, Published, clients_file};
+use frame_engine::front::vision::Vision;
+use frame_engine::front::{
+    Front, FrontConfig, Keepalive, Ports, PublishedListener, ServeConfig, serve,
+};
 use frame_engine::health;
 use frame_engine::host;
 use frame_engine::metrics::{self, Metrics};
@@ -181,7 +187,7 @@ struct Args {
 }
 
 fn main() -> ExitCode {
-    let args = Args::parse();
+    let mut args = Args::parse();
     // Services log to stderr, as `op_server` and `op_segmenter` do; `fmt()` writes to stdout unless told
     // otherwise (https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/index.html).
     tracing_subscriber::fmt()
@@ -207,10 +213,10 @@ fn main() -> ExitCode {
         }
     };
     let outcome = runtime.block_on(async {
-        match (args.command, args.pipeline) {
-            (Some(Command::Health { timeout_seconds }), _) => {
+        match args.command.take() {
+            Some(Command::Health { timeout_seconds }) => {
                 let wait = Duration::from_secs_f64(timeout_seconds);
-                match health::probe(settings.port, wait).await {
+                match health::check(settings.port, wait, clients_file().as_deref()).await {
                     Ok(true) => Ok(ExitCode::SUCCESS),
                     Ok(false) => {
                         tracing::error!("the engine on port {} is not ready", settings.port);
@@ -219,16 +225,13 @@ fn main() -> ExitCode {
                     Err(e) => Err(e.into()),
                 }
             }
-            (
-                Some(Command::SelfCheck {
-                    photo,
-                    detector,
-                    frame_encoder,
-                    crop_encoder,
-                    ready_seconds,
-                }),
-                _,
-            ) => {
+            Some(Command::SelfCheck {
+                photo,
+                detector,
+                frame_encoder,
+                crop_encoder,
+                ready_seconds,
+            }) => {
                 let models = Models {
                     detector,
                     frame_encoder,
@@ -241,28 +244,9 @@ fn main() -> ExitCode {
                     ExitCode::FAILURE
                 })
             }
-            (Some(Command::Engines { action }), _) => Ok(engines_exit(&action, &settings)),
-            (Some(Command::HostDecode(args)), _) => Ok(host_decode_exit(&args, &settings)),
-            (None, Some(PipelineChoice::Gpu)) => run_gpu(settings).await,
-            (None, Some(PipelineChoice::Stub) | None) => {
-                let roots = read_roots(&settings)?;
-                let metrics = Metrics::new();
-                let mut stub = StubPipeline::new(args.stub_not_ready_file)
-                    .with_roots(roots)
-                    .with_store(derived_store(&settings)?);
-                if let Some(dir) = &settings.native.model_dir {
-                    let repository =
-                        stub_repository(dir, &settings.native.preload, &metrics.models)?;
-                    stub = stub.with_repository(Arc::new(repository));
-                }
-                if let Some(mode_file) = args.stub_mode_file {
-                    stub = stub.with_mode_file(mode_file);
-                }
-                if args.stub_decode {
-                    stub = stub.with_decode();
-                }
-                run(settings, metrics, Arc::new(stub), None, None).await
-            }
+            Some(Command::Engines { action }) => Ok(engines_exit(&action, &settings)),
+            Some(Command::HostDecode(args)) => Ok(host_decode_exit(&args, &settings)),
+            None => serving(settings, args).await,
         }
     });
     match outcome {
@@ -382,14 +366,85 @@ fn derived_store(settings: &Settings) -> Result<Option<Arc<DerivedStore>>, Strin
     )
 }
 
+/// The door of this process, the port it publishes beside the inner one, and the task layer behind it.
+struct Doorway {
+    door: Door,
+    published: Option<Published>,
+    vision: Arc<Vision>,
+}
+
+impl Doorway {
+    /// Listens on `port` and on the published port, where the door allows it.
+    async fn listen(&self, port: u16) -> std::io::Result<Ports> {
+        let address = self.door.address();
+        let mut ports = Ports::inner(TcpListener::bind((address, port)).await?);
+        if let Some(published) = &self.published {
+            ports.published = Some(PublishedListener {
+                listener: TcpListener::bind((address, published.port)).await?,
+                tls: published.tls.clone(),
+            });
+            tracing::info!(
+                "published port {} ({})",
+                published.port,
+                if published.tls.is_some() {
+                    "TLS"
+                } else {
+                    "no TLS: on this host's loopback only"
+                }
+            );
+        }
+        Ok(ports)
+    }
+}
+
+/// The serving command: the engine with the pipeline `args` names.
+async fn serving(settings: Settings, args: Args) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    // first: a SIGHUP during a model load of minutes would end the process
+    let hangup = Hangup::catch()?;
+    let metrics = Metrics::new();
+    let DoorSettings {
+        clients_file,
+        published,
+    } = DoorSettings::from_env()?;
+    let door = Door::open(clients_file, &metrics.door)?;
+    hangup.watch(door.clone(), reload::EVERY);
+    // before the pipeline: a wrong setting ends the start, not the first call
+    let vision = Vision::from_settings(&settings, &|name| std::env::var(name).ok())?;
+    let doorway = Doorway {
+        door,
+        published,
+        vision: Arc::new(vision),
+    };
+    if matches!(args.pipeline, Some(PipelineChoice::Gpu)) {
+        return run_gpu(settings, metrics, doorway).await;
+    }
+    let mut stub = StubPipeline::new(args.stub_not_ready_file)
+        .with_roots(read_roots(&settings)?)
+        .with_store(derived_store(&settings)?);
+    if let Some(dir) = &settings.native.model_dir {
+        let repository = stub_repository(dir, &settings.native.preload, &metrics.models)?;
+        stub = stub.with_repository(Arc::new(repository));
+    }
+    if let Some(mode_file) = args.stub_mode_file {
+        stub = stub.with_mode_file(mode_file);
+    }
+    if args.stub_decode {
+        stub = stub.with_decode();
+    }
+    run(settings, metrics, doorway, Arc::new(stub), None, None).await
+}
+
 /// The GPU pipeline: waits out the back-off of the last failed run, starts, and serves. A start that is
 /// refused is written to the restart record with its reason (`restart.rs`) before the process exits.
-async fn run_gpu(settings: Settings) -> Result<ExitCode, Box<dyn std::error::Error>> {
+async fn run_gpu(
+    settings: Settings,
+    metrics: Arc<Metrics>,
+    doorway: Doorway,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let ledger = Ledger::at(restart::RECORD_PATH);
-    if wait_out_backoff(&settings, &ledger).await? == Held::Stopped {
+    if wait_out_backoff(&settings, &doorway, &ledger).await? == Held::Stopped {
         return Ok(ExitCode::SUCCESS);
     }
-    let metrics = Metrics::new();
     let store = derived_store(&settings)?;
     let pipeline = match GpuPipeline::start(&settings, Arc::clone(&metrics), store) {
         Ok(pipeline) => Arc::new(pipeline),
@@ -398,8 +453,8 @@ async fn run_gpu(settings: Settings) -> Result<ExitCode, Box<dyn std::error::Err
             return Err(refusal.into());
         }
     };
-    let video = video::spawn(&settings, &pipeline, &metrics.video).await?;
-    run(settings, metrics, pipeline, video, Some(ledger)).await
+    let video = video::spawn(&settings, &pipeline, &metrics.video, &doorway.door).await?;
+    run(settings, metrics, doorway, pipeline, video, Some(ledger)).await
 }
 
 /// Clears the restart record once the run has stayed up for [`restart::HEALTHY_AFTER`]; the task is
@@ -436,6 +491,7 @@ fn serve_config(settings: &Settings) -> ServeConfig {
     ServeConfig {
         max_message_mib: settings.max_message_mib,
         drain: Duration::from_secs_f64(settings.drain_seconds),
+        keepalive: Keepalive::default(),
     }
 }
 
@@ -444,6 +500,7 @@ fn serve_config(settings: &Settings) -> ServeConfig {
 /// being stopped.
 async fn wait_out_backoff(
     settings: &Settings,
+    doorway: &Doorway,
     ledger: &Ledger,
 ) -> Result<Held, Box<dyn std::error::Error>> {
     let Some(failure) = ledger.last() else {
@@ -459,9 +516,10 @@ async fn wait_out_backoff(
         failure.reason,
         wait.as_secs()
     );
-    let listener = TcpListener::bind(("0.0.0.0", settings.port)).await?;
     Ok(refused::hold(
-        listener,
+        doorway.listen(settings.port).await?,
+        &doorway.door,
+        Arc::clone(&doorway.vision),
         front_config(settings),
         serve_config(settings),
         &failure.reason,
@@ -477,12 +535,13 @@ async fn wait_out_backoff(
 async fn run<P: Pipeline>(
     settings: Settings,
     metrics: Arc<Metrics>,
+    doorway: Doorway,
     pipeline: Arc<P>,
     video: Option<VideoTask>,
     ledger: Option<Ledger>,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let scrape = TcpListener::bind(("0.0.0.0", settings.metrics_port)).await?;
-    let listener = TcpListener::bind(("0.0.0.0", settings.port)).await?;
+    let ports = doorway.listen(settings.port).await?;
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
     let (stop_metrics, metrics_stopped) = tokio::sync::oneshot::channel::<()>();
@@ -506,6 +565,7 @@ async fn run<P: Pipeline>(
         ),
         None => Front::new(Arc::clone(&pipeline), Arc::clone(&metrics), config),
     };
+    let front = front.with_vision(Arc::clone(&doorway.vision));
     // the health tick and the signals both end the serving: one stop for the front
     let (stop, stopped) = tokio::sync::oneshot::channel::<bool>();
     let tick = tokio::spawn({
@@ -529,7 +589,8 @@ async fn run<P: Pipeline>(
             ended = stopped => lost.set(ended.unwrap_or(false)),
         }
     };
-    serve(listener, front, handle, serve_config(&settings), shutdown).await?;
+    let config = serve_config(&settings);
+    serve(ports, &doorway.door, front, handle, config, shutdown).await?;
     healthy.iter().for_each(tokio::task::JoinHandle::abort);
     if let Some(video) = video {
         video.finished().await;

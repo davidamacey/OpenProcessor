@@ -19,6 +19,11 @@ services:
   frame-engine:
     init: true
     command: ["--pipeline", "gpu"]
+    # The engine's gRPC and metrics ports on this host only, each on a free port (`docker compose port` names it):
+    # tests/live/test_vision_*.py call the engine as another app does. Every call still signs in.
+    ports:
+      - "127.0.0.1::8001"
+      - "127.0.0.1::8002"
     environment:
       CUDA_DEVICE_ORDER: PCI_BUS_ID
       # The executor an install runs (the engine's default, and the installer's when --executor is not given):

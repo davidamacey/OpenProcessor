@@ -178,6 +178,30 @@ The optional segmenter container (`docker/segmenter/`) serves Meta's SAM 3 to th
 
 ---
 
+## CLIP tokenizer file and ftfy's text fixes (the engine's text towers)
+
+The frame engine turns a text into token numbers itself, so that its text vectors are the product's.
+
+### Repository Information
+
+- **Tokenizer:** `tokenizer.json` of https://huggingface.co/openai/clip-vit-base-patch32 at revision
+  `3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268`, unmodified, in `engine/crates/frame_engine/assets/clip/`.
+  The Hugging Face repository states no licence; OpenAI's CLIP repository, https://github.com/openai/CLIP,
+  is under the MIT License, Copyright (c) 2021 OpenAI
+- **ftfy:** https://github.com/rspeer/python-ftfy 6.3.1, Apache License 2.0, Copyright 2023 Robyn Speer
+
+### Usage in This Project
+
+- `engine/crates/frame_engine/src/front/vision/words/mod.rs` compiles the tokenizer file into the engine
+  and reads it with Hugging Face `tokenizers` (Apache-2.0)
+- `engine/crates/frame_engine/src/front/vision/words/clean.rs` ports the steps and the character tables of
+  `ftfy.fix_text` with its default settings from Python to Rust. Changed: the repair of broken encodings
+  is left out
+- The same file resolves HTML references as CPython's `html.unescape` does (PSF License), over the
+  entity table of the `htmlize` crate (MIT or Apache-2.0)
+
+---
+
 ## Lucide icons (Cropwright frontend)
 
 Cropwright (`frontend/`) draws every icon as an SVG from the Lucide set through

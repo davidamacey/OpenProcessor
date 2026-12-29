@@ -1,8 +1,6 @@
-//! The engine's Prometheus series: the names, kinds and labels of `frame_engine/stage_metrics.py`
-//! (the generated contract lists them: `metrics` and `stages`), plus the process series of
-//! Python's `ProcessCollector`, read from `/proc/self`. Served on `OP_FRAME_ENGINE_METRICS_PORT`,
-//! which also answers `GET /engines/needed?model=<name>` ([`needed::NeedsSource`]).
-//!
+//! The engine's Prometheus series (the generated contract lists them: `metrics` and `stages`) and the
+//! process series, read from `/proc/self`. Served on `OP_FRAME_ENGINE_METRICS_PORT`, which also
+//! answers `GET /engines/needed?model=<name>` ([`needed::NeedsSource`]).
 //! The text is OpenMetrics (`prometheus-client` 0.26 writes no other): a counter family `x`
 //! appears as `x_total`, as in the Python engine's, but without its `_created` series.
 
@@ -26,12 +24,13 @@ use prometheus_client::metrics::gauge::{ConstGauge, Gauge};
 use prometheus_client::registry::Registry;
 use tokio::net::TcpListener;
 
+use crate::front::door::metrics::DoorMetrics;
 use crate::models::ModelMetrics;
 use crate::models::trt::needed;
 use crate::process_metrics::ProcessSeries;
 use crate::video::metrics::VideoMetrics;
 
-/// The content type of [`Metrics::render`] (OpenMetrics 1.0).
+/// The content type of [`Metrics::render`].
 pub const CONTENT_TYPE: &str = "application/openmetrics-text; version=1.0.0; charset=utf-8";
 
 /// Label set of a series split by pipeline stage.
@@ -44,9 +43,8 @@ pub struct ByStage {
 /// Label set of a series split by the plan a photo ran.
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct ByPlan {
-    /// The plan's branches in the contract's order joined with `+` (`detect+embed_frame`), or
-    /// `none` for a plan with no branch. The vocabulary of branches is closed, so the values are
-    /// bounded (prometheus.io, "Instrumentation": labels of bounded cardinality).
+    /// The plan's branches in the contract's order joined with `+` (`detect+embed_frame`), or `none`. The
+    /// branches are a closed list, so the values are bounded (prometheus.io, "Instrumentation").
     pub plan: String,
 }
 
@@ -71,7 +69,7 @@ pub struct ByContainer {
     pub container: String,
 }
 
-/// Label set of a series split by the container of a refused photo and why it was refused.
+/// Label set of a series split by the container of a refused photo and why.
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct ByRefusal {
     /// The container the photo was in (as [`ByContainer`]; `image` also holds a file no decoder named).
@@ -80,9 +78,8 @@ pub struct ByRefusal {
     pub reason: String,
 }
 
-/// The host route's refusals. The route is called from the decode lanes and the admission step, which hold no
-/// handle to the metrics, so the counter is process-wide (one engine per process, one registry) and
-/// [`Metrics::new`] registers this same family.
+/// The host route's refusals. The decode lanes and the admission step hold no handle to the metrics, so the
+/// counter is process-wide (one engine, one registry) and [`Metrics::new`] registers this same family.
 static HOST_REFUSALS: LazyLock<Family<ByRefusal, Counter>> = LazyLock::new(Family::default);
 
 /// The counter of photos the host route refused, by container and reason.
@@ -201,10 +198,11 @@ pub struct Metrics {
     pub models: ModelMetrics,
     /// The video service's series (`op_frame_engine_video_*`), fed when a video run ends.
     pub video: VideoMetrics,
+    /// The calls by client (`op_frame_engine_client_*`), counted at the door.
+    pub door: DoorMetrics,
 }
 
-/// Registers a family; the encoder ends each help text with a full stop, so the text given
-/// does not.
+/// Registers a family without the full stop of its help text, which the encoder writes itself.
 fn register(
     registry: &mut Registry,
     name: &str,
@@ -422,12 +420,14 @@ impl Metrics {
             pool_trims: Counter::default(),
             models: ModelMetrics::default(),
             video: VideoMetrics::default(),
+            door: DoorMetrics::default(),
             registry: Registry::default(),
         };
         register_work_series(&mut registry, &m);
         register_request_series(&mut registry, &m);
         m.models.register(&mut registry);
         m.video.register(&mut registry);
+        m.door.register(&mut registry);
         registry.register_collector(Box::new(LiveInFlight(Arc::clone(&m.in_flight))));
         registry.register_collector(Box::new(ProcessSeries));
         Arc::new(Self { registry, ..m })

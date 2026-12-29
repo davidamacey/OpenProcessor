@@ -1,0 +1,27 @@
+[package]
+name = "op_vision_proto"
+description = "The op.vision.v1beta1 contract: the proto and the gRPC client, server and message types generated from it, with the limits, refusal reasons and metadata keys every side shares."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost = { workspace = true }
+# Named only by the generated code (`google.protobuf.Duration`).
+prost-types = { workspace = true }
+tonic = { workspace = true, features = ["codegen"] }
+tonic-prost = { workspace = true }
+
+[build-dependencies]
+protox = { workspace = true }
+tonic-prost-build = { workspace = true }
+
+[dev-dependencies]
+# The contract's own descriptor, for what no generated type shows: the reserved numbers.
+protox = { workspace = true }
+
+[lints]
+workspace = true

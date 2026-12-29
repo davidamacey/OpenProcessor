@@ -587,7 +587,7 @@ def test_the_restart_test_names_its_card(restart: dict[str, str], tmp_path: Path
     assert not Path(f'{restart["FAKE_LOG"]}.docker').exists()
 
 
-def test_the_bench_engine_has_a_door_and_two_operator_clients(
+def test_the_bench_engine_has_a_door_and_its_operator_clients(
     stand_ins: dict[str, str], tmp_path: Path
 ) -> None:
     ran = script(stand_ins, 'engine_up.sh')
@@ -598,7 +598,7 @@ def test_the_bench_engine_has_a_door_and_two_operator_clients(
     folder = tmp_path / 'clients'
     assert folder.stat().st_mode & 0o777 == 0o700
     clients = tomllib.loads((folder / 'clients.toml').read_text())['client']
-    assert [c['name'] for c in clients] == ['bench-bulk', 'bench-person']
+    assert [c['name'] for c in clients] == ['bench-bulk', 'bench-person', 'bench-app']
     assert (folder / 'clients.toml').stat().st_mode & 0o777 == 0o600
     for client in clients:
         assert client['operator'], 'the load client calls ModelInfer'

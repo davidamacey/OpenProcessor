@@ -12,10 +12,12 @@
 //! | `stage=NAME` | the stage the held photo is in (a name of the contract's stage list) |
 //! | `status=NAME` | the photo is not decoded: that status, route `none`, every branch `image_failed` |
 //!
+//! `fake:hold_ms=N`, the conformance kit's word for a held call, holds it too.
+//!
 //! Readiness follows a file: while the file named by `--stub-not-ready-file` exists the pipeline
 //! is not ready. The health tick reads it, as it probes the context in the real pipeline.
 //!
-//! With `--stub-decode` a photo that is not `stub:` text is decoded and answered from its pixels
+//! With `--stub-decode` a photo that is no steering text is decoded and answered from its pixels
 //! ([`crate::stub_picture`]): its real size, one detection, vectors that follow its colours, real
 //! crop files, and the status `corrupt` for bytes no decoder opens. Without the flag every plain
 //! photo gets the same fixed answer.
@@ -49,7 +51,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use bytes::Bytes;
 use gpu_frame::OutputTensor;
@@ -79,12 +80,15 @@ use op_storage::keys::DerivedKind;
 use std::sync::Arc;
 
 #[path = "stub_detectors.rs"]
-mod detectors;
+pub(crate) mod detectors;
 use detectors::{
-    Found, classify_tensor, detect_tensor, given_rect_tensor, pose_tensor, region_tensor,
+    Found, above_floor, classify_tensor, detect_tensor, given_rect_tensor, pose_tensor,
+    region_tensor,
 };
+#[path = "stub_steering.rs"]
+mod steering;
+use steering::{script, words};
 
-const PREFIX: &[u8] = b"stub:";
 /// The number of detections the stub finds, and of faces, text lines and vectors it makes.
 const DETECTIONS: usize = 2;
 /// The stub's photo is this many pixels wide and high (the `size` answer).
@@ -97,48 +101,6 @@ const STORED_ORDER: u32 = 1;
 const ENCODER_DIM: usize = 1024;
 /// Width of the face vectors: the API's `embedding` field (`embedding_dim`, same file).
 const FACE_DIM: usize = 512;
-
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Script {
-    fail: Option<String>,
-    hold: Option<Duration>,
-    stage: Option<&'static str>,
-    status: Option<String>,
-}
-
-fn script(image: &[u8]) -> Result<Script, PipelineError> {
-    let mut out = Script::default();
-    let Some(words) = image.strip_prefix(PREFIX) else {
-        return Ok(out);
-    };
-    let bad = |what: String| PipelineError::Engine(format!("stub photo: {what}"));
-    let text = std::str::from_utf8(words).map_err(|e| bad(e.to_string()))?;
-    for word in text.split(',').filter(|w| !w.is_empty()) {
-        let (key, value) = word
-            .split_once('=')
-            .ok_or_else(|| bad(format!("{word:?} is no key=value")))?;
-        match key {
-            "fail" => out.fail = Some(value.to_owned()),
-            "hold_ms" => {
-                let ms: u64 = value
-                    .parse()
-                    .map_err(|_| bad(format!("hold_ms={value:?}")))?;
-                out.hold = Some(Duration::from_millis(ms));
-            }
-            "stage" => {
-                let stage = contract().stages.iter().find(|s| s.as_str() == value);
-                out.stage = Some(
-                    stage
-                        .map(String::as_str)
-                        .ok_or_else(|| bad(format!("stage={value:?}")))?,
-                );
-            }
-            "status" => out.status = Some(value.to_owned()),
-            other => return Err(bad(format!("unknown word {other:?}"))),
-        }
-    }
-    Ok(out)
-}
 
 fn fp32(shape: &[i64], value: f32) -> Tensor {
     let n: i64 = shape.iter().product();
@@ -164,7 +126,8 @@ fn embeddings(rows: usize, dim: usize) -> Tensor {
 }
 
 /// The two detections of a frame: boxes in letterboxed input pixels inside the canvas, as the
-/// detector's `settle` keeps them, with the rectangles the blur sums read.
+/// detector's `settle` keeps them, with the rectangles the blur sums read; none under the plan's
+/// score floor.
 fn detections(spec: &DetectorSpec) -> Result<Detections, PipelineError> {
     let (w, h) = (f64::from(FRAME.0), f64::from(FRAME.1));
     let lb = letterbox_geometry(
@@ -194,7 +157,7 @@ fn detections(spec: &DetectorSpec) -> Result<Detections, PipelineError> {
         ));
         d.boxes.push(canvas.map(|v| v as f32));
     }
-    Ok(d)
+    Ok(above_floor(d, spec))
 }
 
 /// Laplacian sums (sum, sum of squares) of a rectangle of `pixels`: a mean response of 8 and a
@@ -664,7 +627,7 @@ impl StubPipeline {
     /// The answer of a photo with no steering: fixed, or from its pixels when decoding is on. The
     /// decode and the vectors run on tokio's blocking pool, as the read does.
     async fn answer(&self, photo: &Photo, image: &Bytes) -> Result<PhotoAnswer, PipelineError> {
-        if !self.decode || image.starts_with(PREFIX) {
+        if !self.decode || words(image).is_some() {
             return self.written(photo, plain_answer(photo, None)?).await;
         }
         let (data, plan, boxes) = (image.clone(), photo.plan.clone(), photo.boxes.clone());
@@ -854,10 +817,10 @@ impl Pipeline for StubPipeline {
                 return Err(PipelineError::ModelServerUnavailable("stub: mode".into()));
             }
             Mode::Overloaded => {
-                return Err(PipelineError::Overload(Overload {
-                    cause: "model".into(),
-                    detail: "stub: mode".into(),
-                }));
+                return Err(PipelineError::Overload(Overload::of_limit(
+                    "model",
+                    "stub: mode",
+                )));
             }
             Mode::Unknown(word) => {
                 return Err(PipelineError::Engine(format!(
@@ -894,10 +857,10 @@ impl Pipeline for StubPipeline {
                 return Err(PipelineError::ModelServerUnavailable("stub: mode".into()));
             }
             Mode::Overloaded => {
-                return Err(PipelineError::Overload(Overload {
-                    cause: "budget".into(),
-                    detail: "stub: mode".into(),
-                }));
+                return Err(PipelineError::Overload(Overload::of_limit(
+                    "budget",
+                    "stub: mode",
+                )));
             }
             Mode::Unknown(word) => {
                 return Err(PipelineError::Engine(format!(
@@ -917,10 +880,9 @@ impl Pipeline for StubPipeline {
         match script.fail.as_deref() {
             None => {}
             Some("overload") => {
-                return Err(PipelineError::Overload(Overload {
-                    cause: "budget".into(),
-                    detail: "stub".into(),
-                }));
+                return Err(PipelineError::Overload(Overload::of_limit(
+                    "budget", "stub",
+                )));
             }
             Some("unavailable") => {
                 self.wake.notify_one();

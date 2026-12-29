@@ -19,6 +19,7 @@ use super::{
     Families, FamilyError, LoadRequest, ModelRepository, NativeRepository, RepositoryError,
 };
 use crate::engine::native::{StartError, stub_repository};
+use crate::front::door::let_in;
 use crate::front::{Front, FrontConfig};
 use crate::metrics::Metrics;
 use crate::models::job::{InferJob, InputSpan, ShapeKey};
@@ -808,7 +809,7 @@ async fn a_tensor_model_of_the_contract_answers_only_while_the_repository_has_it
     };
     assert!(!ready().await, "not loaded");
     let refused = front
-        .model_infer(Request::new(call()))
+        .model_infer(let_in(call()))
         .await
         .expect_err("not loaded");
     assert_eq!(refused.code(), Code::Unavailable);
@@ -822,7 +823,7 @@ async fn a_tensor_model_of_the_contract_answers_only_while_the_repository_has_it
         .expect("loads");
     assert!(ready().await, "loaded");
     let answered = front
-        .model_infer(Request::new(call()))
+        .model_infer(let_in(call()))
         .await
         .expect("answers")
         .into_inner();

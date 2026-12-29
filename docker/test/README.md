@@ -219,13 +219,19 @@ whole-frame PE embedding and detections, each with an explicit tolerance named a
 unless `-m gpu` is given, and an unreachable model endpoint or engine fails them (they never skip). It is tier `py-gpu` of `scripts/test/tiers.toml` (round track `stack-gpu`, stack `op-r3-gpu`, GPU 1); no CI job runs it, because CI has no card.
 
 Needs a frame engine (GPU 0 or 2, never a project name that is live) with `pe_image_encoder`, `pe_crop_encoder` and
-`yolov11_small_trt_end2end` loadable, whose tensor front also serves the reference models (`OP_TEST_MODEL_GRPC`). The engine's gRPC port is internal in compose, so publish it for
-the run (or start the engine image by hand with `--init` and a port) and pass its address:
+`yolov11_small_trt_end2end` loadable, whose tensor front also serves the reference models (`OP_TEST_MODEL_GRPC`).
+`compose.real-engine.yml` publishes the engine's gRPC and metrics ports on loopback, each on a free port
+(`docker compose ... port frame-engine 8001`); the engine asks every caller to sign in, so also set
+`OP_FRAME_ENGINE_CLIENT_SECRET_FILE` to `<VERIFY_DATA_DIR>/secrets/engine/clients/openprocessor`:
 
 ```bash
 OP_TEST_MODEL_GRPC=127.0.0.1:<engine port> OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<engine port> \
     .venv/bin/python -m pytest tests/gpu -q --no-cov -m gpu
 ```
+
+The same tier runs `tests/live/test_vision_route_parity.py` and `tests/live/test_vision_large_page.py` (marker
+`live_engine`) on the stack it already has: the shared service (`op.vision`) against `ModelInfer` and the product's
+routes on the same photos, and a large page read once per line. They build no image and start no other stack.
 
 The `video` profile (`video-engine-0`) mounts the source weights from
 `${OP_MODEL_CACHE_DIR:-<checkout>/cache}/pytorch_models/video`, the same variable and folder layout as

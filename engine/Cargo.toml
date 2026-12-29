@@ -33,6 +33,10 @@ members = [
     "crates/op_server",
     "crates/op_storage",
     "crates/op_upload_loadgen",
+    "crates/op_vision_conformance",
+    "crates/op_vision_fake",
+    "crates/op_vision_proto",
+    "crates/op_vision_server",
     "crates/ppocr_rs",
     "crates/vit_rs",
     "crates/yolors",
@@ -107,6 +111,8 @@ proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 prost = "=0.14.6"
 # `DynamicMessage::parse_text_format` reads `models/*/config.pbtxt` (https://docs.rs/prost-reflect/0.16.5).
 prost-reflect = { version = "=0.16.5", default-features = false, features = ["text-format"] }
+# `google.protobuf.Duration` of the shared contract (https://docs.rs/prost-types/0.14.6).
+prost-types = "=0.14.6"
 protox = "=0.10.0"
 rcgen = { version = "=0.14.10", default-features = false }
 reqwest = { version = "=0.13.5", default-features = false }
@@ -127,6 +133,8 @@ serde = "=1.0.230"
 # other crates' wire models read); `op_config/tests/workspace_features.rs` guards both.
 serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 sha2 = "=0.11.3"
+# Constant-time comparison of secret digests (https://docs.rs/subtle/2.6.1/).
+subtle = { version = "=2.6.1", default-features = false }
 tempfile = "=3.27.0"
 thiserror = "=2.0.21"
 # Evan Wallace's ThumbHash port: `frame_engine` encodes the placeholders, the phone core decodes them.
@@ -143,6 +151,8 @@ toml_edit = "=0.25.21"
 tonic = { version = "=0.14.9", default-features = false }
 tonic-prost = "=0.14.9"
 tonic-prost-build = "=0.14.9"
+# gRPC's richer error model, `google.rpc.ErrorInfo` and its companions (https://docs.rs/tonic-types/0.14.9).
+tonic-types = "=0.14.9"
 tower = { version = "=0.5.3", default-features = false }
 tower-http = { version = "=0.7.1", default-features = false }
 tracing = "=0.1.44"
@@ -163,12 +173,12 @@ xmp-writer = "=0.3.3"
 # The JPEG decoder krilla and `image` already use: `op_print ground` reads the pixels under a caption with it.
 zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std", "x86", "neon"] }
 
-# cargo-shear (https://github.com/Boshen/cargo-shear) reads source text, so it cannot see these three:
-# `prost` and `tonic-prost` are named by the generated protobuf and gRPC code (`::prost::Message`,
+# cargo-shear (https://github.com/Boshen/cargo-shear) reads source text, so it cannot see these four:
+# `prost`, `prost-types` and `tonic-prost` are named by the generated protobuf and gRPC code (`::prost::Message`,
 # `tonic_prost::ProstCodec`) that build.rs writes into OUT_DIR, and `reqwest` is a direct dependency only to
 # switch on its `rustls-no-provider` feature for object_store's own copy (op_storage/Cargo.toml says why).
 [workspace.metadata.cargo-shear]
-ignored = ["prost", "reqwest", "tonic-prost"]
+ignored = ["prost", "prost-types", "reqwest", "tonic-prost"]
 
 # Lint levels for every member (`[lints] workspace = true`); the clippy names are in
 # https://rust-lang.github.io/rust-clippy/stable/index.html. `unwrap` stays allowed inside

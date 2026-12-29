@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+use gpu_frame::TurnClass;
 use tokio::sync::Notify;
 
 use crate::pyfmt::format_g;
@@ -25,6 +26,23 @@ pub struct Overload {
     pub cause: String,
     /// Human-readable text for the `RESOURCE_EXHAUSTED` message; empty when the cause says it all.
     pub detail: String,
+    /// When a retry may succeed: a model queue's own estimate, or [`LIMIT_RETRY_AFTER`].
+    pub retry_after: Duration,
+}
+
+/// The retry hint of a limit that makes no estimate of its own (a budget, the region, a colour table):
+/// photos leave these within about a second under load, and a caller told less only comes back to wait.
+pub const LIMIT_RETRY_AFTER: Duration = Duration::from_secs(1);
+
+impl Overload {
+    /// The overload of a limit that knows no better hint than [`LIMIT_RETRY_AFTER`].
+    pub fn of_limit(cause: &str, detail: impl Into<String>) -> Self {
+        Self {
+            cause: cause.to_owned(),
+            detail: detail.into(),
+            retry_after: LIMIT_RETRY_AFTER,
+        }
+    }
 }
 
 /// `cause: detail`, or the cause alone (Python's `OverloadError`).
@@ -42,17 +60,19 @@ impl std::error::Error for Overload {}
 
 /// What the front assumes of the frame budget in `gpu_frame` (plan section 2.0, `Admission::admit`):
 /// reserve `bytes` of decoded frame for a photo, waiting no longer than `wait` allows, and hold them
-/// until the permit is dropped. `Err` is [`Overload`] with cause `budget`; a need larger than the
+/// until the permit is dropped. A photo whose class gives way ([`TurnClass::gives_way`]) lets the
+/// waiting photos of a person pass it. `Err` is [`Overload`] with cause `budget`; a need larger than the
 /// whole budget is the pipeline's `over_budget` status, decided before it asks.
 pub trait FrameBudget: Send + Sync + 'static {
     /// What the reservation holds; dropping it gives the bytes back.
     type Permit: FrameHold + 'static;
 
-    /// Reserves `bytes` of decoded frame, waiting no longer than `wait` allows.
+    /// Reserves `bytes` of decoded frame for a photo of `class`, waiting no longer than `wait` allows.
     fn admit(
         &self,
         bytes: u64,
         wait: AdmissionWait,
+        class: TurnClass,
     ) -> impl Future<Output = Result<Self::Permit, Overload>> + Send;
 }
 
@@ -73,12 +93,20 @@ pub struct AdmissionWait {
     pub allowed: Duration,
 }
 
-/// What a wait for the budgets leaves of the request's deadline: the time a photo needs from its
+/// The most a wait for the budgets leaves of the request's deadline: the time a photo needs from its
 /// admission to its answer under load (in the bulk run plan 33 was made from, the text recogniser
-/// alone took 3.1 s of it). A photo admitted later than that is decoded and then thrown away.
+/// alone took 3.1 s of it). A photo admitted later than that is decoded and then thrown away. A
+/// request with a short deadline leaves a quarter of it instead ([`RequestClock::start`]): taken
+/// whole, this margin would refuse a person's call of a few seconds whenever the workers are taken.
 pub const RUN_MARGIN: Duration = Duration::from_secs(5);
 
-/// `OP_FRAME_ENGINE_MAX_IN_FLIGHT` photos admitted at once, running or queued.
+/// Photos of a person or a live source admitted past `OP_FRAME_ENGINE_MAX_IN_FLIGHT`, so bulk work that
+/// fills the cap does not refuse them.
+pub const PERSONS_ROOM: u32 = 16;
+
+/// `OP_FRAME_ENGINE_MAX_IN_FLIGHT` photos admitted at once, running or queued, and [`PERSONS_ROOM`] more
+/// of the classes that do not give way. One count for all: bulk work is refused while the total is at
+/// the cap, whoever fills it.
 #[derive(Debug)]
 pub struct InFlightCap {
     count: AtomicU32,
@@ -96,9 +124,13 @@ impl InFlightCap {
         })
     }
 
-    /// The most photos admitted at once (`OP_FRAME_ENGINE_MAX_IN_FLIGHT`).
-    pub fn cap(&self) -> u32 {
-        self.cap
+    /// The photos in flight at which one more of `class` is refused.
+    pub fn limit(&self, class: TurnClass) -> u32 {
+        if class.gives_way() {
+            self.cap
+        } else {
+            self.cap.saturating_add(PERSONS_ROOM)
+        }
     }
 
     /// Photos in flight at this moment.
@@ -106,15 +138,17 @@ impl InFlightCap {
         self.count.load(Ordering::Acquire)
     }
 
-    /// Admits one photo, or says how many are in flight when the cap is reached. Never waits.
+    /// Admits one photo of `class`, or says how many are in flight when its limit is reached. Never
+    /// waits.
     ///
     /// # Errors
     ///
-    /// The cap is reached; the error is the number of photos in flight.
-    pub fn try_admit(self: &Arc<Self>) -> Result<InFlightPermit, u32> {
+    /// The limit of `class` is reached; the error is the number of photos in flight.
+    pub fn try_admit(self: &Arc<Self>, class: TurnClass) -> Result<InFlightPermit, u32> {
+        let limit = self.limit(class);
         self.count
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < self.cap).then_some(n + 1)
+                (n < limit).then_some(n + 1)
             })
             .map(|_| InFlightPermit(Arc::clone(self)))
     }
@@ -153,15 +187,20 @@ pub struct RequestClock {
     /// When the request must be answered by, `arrived` plus the deadline seconds.
     pub deadline: Instant,
     seconds: f64,
+    /// What a wait for the budgets leaves of the deadline.
+    margin: Duration,
 }
 
 impl RequestClock {
-    /// A clock for a request that `arrived`, with `deadline_seconds` to spend.
+    /// A clock for a request that `arrived`, with `deadline_seconds` to spend: at most a quarter of
+    /// them, and at most [`RUN_MARGIN`], is kept for the photo's own run.
     pub fn start(arrived: Instant, deadline_seconds: f64) -> Self {
+        let whole = Duration::from_secs_f64(deadline_seconds);
         Self {
             arrived,
-            deadline: arrived + Duration::from_secs_f64(deadline_seconds),
+            deadline: arrived + whole,
             seconds: deadline_seconds,
+            margin: RUN_MARGIN.min(whole / 4),
         }
     }
 
@@ -177,11 +216,11 @@ impl RequestClock {
     }
 
     /// The wait a photo may spend on its budgets from `now` on: `setting`
-    /// (`OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`) or what is left of the request less [`RUN_MARGIN`],
-    /// whichever is less. The same rule for every request; at zero the photo is admitted only when
+    /// (`OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`) or what is left of the request less its margin
+    /// ([`Self::start`]), whichever is less. The same rule for every request; at zero the photo is admitted only when
     /// its bytes are free at once.
     pub fn admission_wait(&self, setting: Duration, now: Instant) -> AdmissionWait {
-        let allowed = setting.min(self.remaining(now).saturating_sub(RUN_MARGIN));
+        let allowed = setting.min(self.remaining(now).saturating_sub(self.margin));
         AdmissionWait {
             deadline: now + allowed,
             allowed,
@@ -204,14 +243,46 @@ mod tests {
     #[test]
     fn the_cap_admits_up_to_its_size_and_a_drop_frees_a_slot() {
         let cap = InFlightCap::new(2);
-        let a = cap.try_admit().expect("first");
-        let _b = cap.try_admit().expect("second");
-        assert_eq!(cap.try_admit().expect_err("full"), 2);
+        let a = cap.try_admit(TurnClass::Bulk).expect("first");
+        let _b = cap.try_admit(TurnClass::Bulk).expect("second");
+        assert_eq!(cap.try_admit(TurnClass::Bulk).expect_err("full"), 2);
         assert_eq!(cap.current(), 2);
         drop(a);
         assert_eq!(cap.current(), 1);
-        let _c = cap.try_admit().expect("a slot came free");
-        assert_eq!(cap.cap(), 2);
+        let _c = cap.try_admit(TurnClass::Bulk).expect("a slot came free");
+        assert_eq!(cap.limit(TurnClass::Bulk), 2);
+    }
+
+    #[test]
+    fn the_cap_keeps_room_for_a_person() {
+        let cap = InFlightCap::new(2);
+        let mut bulk: Vec<_> = [TurnClass::Bulk, TurnClass::Backfill]
+            .into_iter()
+            .map(|class| cap.try_admit(class).expect("under the cap"))
+            .collect();
+        for class in [TurnClass::Bulk, TurnClass::Backfill] {
+            assert_eq!(cap.try_admit(class).expect_err("full of bulk work"), 2);
+        }
+        let mut people: Vec<_> = (0..PERSONS_ROOM)
+            .map(|k| {
+                let class = if k % 2 == 0 {
+                    TurnClass::Interactive
+                } else {
+                    TurnClass::Live
+                };
+                cap.try_admit(class).expect("the room beside the cap")
+            })
+            .collect();
+        for class in [TurnClass::Interactive, TurnClass::Live] {
+            assert_eq!(cap.try_admit(class).expect_err("bounded too"), 18);
+        }
+        // the total counts, whoever fills it: bulk work waits until it is under the cap again
+        drop(bulk.pop());
+        assert_eq!(cap.try_admit(TurnClass::Bulk).expect_err("17 of 2"), 17);
+        people.clear();
+        drop(cap.try_admit(TurnClass::Bulk).expect("one of 2 in flight"));
+        bulk.clear();
+        assert_eq!(cap.current(), 0);
     }
 
     #[test]
@@ -221,7 +292,9 @@ mod tests {
         std::thread::scope(|s| {
             for _ in 0..16 {
                 s.spawn(|| {
-                    let held: Vec<_> = (0..50).filter_map(|_| cap.try_admit().ok()).collect();
+                    let held: Vec<_> = (0..50)
+                        .filter_map(|_| cap.try_admit(TurnClass::Bulk).ok())
+                        .collect();
                     admitted.fetch_add(u32::try_from(held.len()).expect("small"), Ordering::SeqCst);
                     assert!(cap.current() <= 5);
                     // the permits are held to the end of the closure: no slot is handed twice
@@ -237,8 +310,8 @@ mod tests {
     async fn wait_idle_ends_when_the_last_photo_leaves() {
         let cap = InFlightCap::new(4);
         cap.wait_idle().await;
-        let a = cap.try_admit().expect("a");
-        let b = cap.try_admit().expect("b");
+        let a = cap.try_admit(TurnClass::Bulk).expect("a");
+        let b = cap.try_admit(TurnClass::Bulk).expect("b");
         let waiter = tokio::spawn({
             let cap = Arc::clone(&cap);
             async move { cap.wait_idle().await }
@@ -282,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn a_budget_wait_is_the_setting_or_what_the_request_can_still_spare() {
+    fn the_products_wait_is_unchanged() {
         let t0 = Instant::now();
         let clock = RequestClock::start(t0, 60.0);
         let setting = Duration::from_secs(4);
@@ -305,6 +378,24 @@ mod tests {
     }
 
     #[test]
+    fn a_two_second_call_may_wait() {
+        let t0 = Instant::now();
+        let setting = Duration::from_secs(4);
+        let allowed = |seconds: f64, after: u64| {
+            let now = t0 + Duration::from_millis(after);
+            RequestClock::start(t0, seconds)
+                .admission_wait(setting, now)
+                .allowed
+        };
+        assert_eq!(allowed(2.0, 0), Duration::from_millis(1500));
+        assert_eq!(allowed(2.0, 1000), Duration::from_millis(500));
+        assert_eq!(allowed(2.0, 1500), Duration::ZERO, "a quarter is its run's");
+        // the margin is whole from a 20 s deadline on
+        assert_eq!(allowed(20.0, 13_000), Duration::from_secs(2));
+        assert_eq!(allowed(10.0, 7000), Duration::from_millis(500));
+    }
+
+    #[test]
     fn the_deadline_message_is_the_python_front_text() {
         let t0 = Instant::now();
         assert_eq!(
@@ -319,18 +410,10 @@ mod tests {
 
     #[test]
     fn an_overload_reads_cause_then_detail() {
-        let o = Overload {
-            cause: "budget".into(),
-            detail: "full".into(),
-        };
-        assert_eq!(o.to_string(), "budget: full");
         assert_eq!(
-            Overload {
-                cause: "slab".into(),
-                detail: String::new()
-            }
-            .to_string(),
-            "slab"
+            Overload::of_limit("budget", "full").to_string(),
+            "budget: full"
         );
+        assert_eq!(Overload::of_limit("slab", "").to_string(), "slab");
     }
 }

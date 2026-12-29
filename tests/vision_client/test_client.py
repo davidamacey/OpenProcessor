@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
-import ipaddress
 import logging
 import re
 import socket
@@ -13,10 +11,7 @@ from typing import Any
 
 import grpc
 import pytest
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import NameOID
+from fixtures.certificates import self_signed_certificate
 from openprocessor_vision import AsyncVisionClient, SecretFileError, VisionClient, pb
 
 from ._engine import SECRET, Engine, recording_engine, secret_file
@@ -237,35 +232,9 @@ def test_a_plain_call_never_goes_through_an_http_proxy(
             proxy.accept()
 
 
-def _certificate() -> tuple[bytes, bytes]:
-    key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'engine')])
-    now = dt.datetime.now(dt.UTC)
-    certificate = (
-        x509.CertificateBuilder()
-        .subject_name(name)
-        .issuer_name(name)
-        .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - dt.timedelta(minutes=5))
-        .not_valid_after(now + dt.timedelta(hours=1))
-        .add_extension(
-            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address('127.0.0.1'))]),
-            critical=False,
-        )
-        .sign(key, hashes.SHA256())
-    )
-    private = key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    )
-    return certificate.public_bytes(serialization.Encoding.PEM), private
-
-
 @pytest.mark.asyncio
 async def test_ca_file_turns_tls_on(tmp_path: Path, secret: Path) -> None:
-    certificate, private = _certificate()
+    certificate, private = self_signed_certificate()
     ca_file = tmp_path / 'ca.pem'
     ca_file.write_bytes(certificate)
     engine = recording_engine().start(grpc.ssl_server_credentials([(private, certificate)]))

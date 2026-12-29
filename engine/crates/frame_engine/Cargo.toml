@@ -34,6 +34,8 @@ clap = { version = "=4.6.10", default-features = false, features = ["derive", "e
 crc32fast = { workspace = true }
 # The ticket channel between a video's two stages (`video/analyser.rs`): bounded, with timed send and receive.
 crossbeam-channel = { workspace = true }
+# Windows-1252 as HTML reads it, for C1 controls and numeric references (`front/vision/words/clean.rs`).
+encoding_rs = "=0.8.44"
 # The face detector and recogniser families (`models/faces.rs`).
 faces_rs = { path = "../faces_rs" }
 # The frame kernels' cubins, compiled offline by NVRTC (`cargo xtask kernels frame-cubins`).
@@ -60,6 +62,9 @@ ppocr_rs = { path = "../ppocr_rs" }
 # Camera RAW photos (`host/raw.rs`): LibRaw 0.22.3 built from its unmodified source, the bindings of the calls the
 # engine makes; every `unsafe` call into it lives in `host/raw.rs` (plan 08 section 4.1).
 libraw_sys = { path = "../libraw_sys" }
+# The HTML5 table of named references, generated from WHATWG's `entities.json` (MIT or Apache-2.0;
+# https://docs.rs/htmlize/1.1.0/htmlize/static.ENTITIES.html).
+htmlize = { version = "=1.1.0", features = ["entities"] }
 http-body-util = "=0.1.5"
 hyper = { version = "=1.13.0", features = ["http1", "server"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
@@ -94,15 +99,22 @@ procfs = { version = "=0.18.0", default-features = false }
 op_config = { path = "../op_config" }
 op_local_file = { path = "../op_local_file" }
 op_storage = { path = "../op_storage" }
+# The shared service's contract, and its rules for a caller (`front/{door,vision}`, plan 38).
+op_vision_proto = { path = "../op_vision_proto" }
+op_vision_server = { path = "../op_vision_server" }
 prost = { workspace = true }
 # The `config.pbtxt` reader (`repository/config.rs`): text format against the vendored `model_config.proto`.
 prost-reflect = { workspace = true }
+# The deadlines of the shared contract (`front/vision/capabilities.rs`).
+prost-types = { workspace = true }
 # SVG pictures (`host/svg.rs`), rasterised once (Apache-2.0 OR MIT): no text, no system fonts, no
 # SVGZ; `raster-images` draws an embedded `data:` picture, and the external ones are refused by the
 # engine's own href resolver. Its `usvg` and `tiny_skia` are used through its re-exports.
 resvg = { version = "=0.50.0", default-features = false, features = ["raster-images"] }
 # `OFlags::NONBLOCK` for opening a photo by key without blocking on a named pipe (`photo/read`).
 rustix = { workspace = true, features = ["fs"] }
+# The patterns of the text cleaning (`front/vision/words/clean.rs`); `\d` is any Unicode digit, as in Python.
+regex = { version = "=1.13.2", default-features = false, features = ["std", "perf", "unicode-perl"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -114,11 +126,18 @@ thumbhash = { workspace = true }
 tiff = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-stream = { version = "=0.1.19", features = ["net"] }
-tonic = { workspace = true, features = ["channel", "codegen", "router", "server"] }
+# Text to token numbers for the text towers (`front/vision/words`; Apache-2.0,
+# https://docs.rs/tokenizers/1.0.1/tokenizers/): `convert` reads a `1.0` file, `regex` its patterns.
+tokenizers = { version = "=1.0.1", default-features = false, features = ["bpe", "normalizers", "regex", "convert"] }
+tonic = { workspace = true, features = ["channel", "codegen", "router", "server", "tls-ring"] }
 tonic-prost = { workspace = true }
 tower = { version = "=0.5.3", default-features = false, features = ["util"] }
+# The door's own layer (`front/door/`): a caller is judged on the head of the call.
+tower-http = { workspace = true, features = ["auth"] }
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "std"] }
+# NFC and NFKC, as ftfy applies them (`front/vision/words/clean.rs`).
+unicode-normalization = "=0.1.26"
 # libjpeg-turbo built from the crate's source unless TURBOJPEG_SOURCE=explicit points at the
 # image's 3.1.2 build (plan 17 section 3); SIMD required, as the plan asks.
 turbojpeg = { workspace = true, features = ["cmake", "require-simd"] }
@@ -144,7 +163,11 @@ hyper = { version = "=1.13.0", features = ["client", "http2"] }
 object_store = { workspace = true, features = ["fs"] }
 # The ring's model test (`video/ring/tests.rs`).
 proptest = { workspace = true }
+# A self-signed certificate for the published port (`tests/door.rs`).
+rcgen = { workspace = true, features = ["crypto", "pem", "ring"] }
 tempfile = { workspace = true }
+# The reason and the retry hint of a refusal, read as a client reads them (`tests/vision_host/`).
+tonic-types = { workspace = true }
 # A clock the tests of a call's time limits hold still (`models/tests/call_limit.rs`).
 tokio = { workspace = true, features = ["test-util"] }
 

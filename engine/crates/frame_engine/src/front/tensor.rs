@@ -21,7 +21,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use gpu_frame::OutputTensor;
+use gpu_frame::{CallTurn, OutputTensor};
 use tonic::Status;
 
 use super::Front;
@@ -194,6 +194,7 @@ fn check(
     model: &TensorModel,
     request: &ModelInferRequest,
     deadline: tokio::time::Instant,
+    turn: CallTurn,
 ) -> Result<Checked, RequestError> {
     let name = model.name.as_str();
     if request.raw_input_contents.len() != request.inputs.len()
@@ -243,6 +244,7 @@ fn check(
             inputs,
             outputs: wanted_outputs(c, model, request)?,
             deadline,
+            turn,
         },
         rows: rows.unwrap_or(0),
     })
@@ -361,12 +363,14 @@ impl<P: Pipeline> Front<P> {
     }
 
     /// One tensor `ModelInfer`: the checks in the contract's `tensor_check_order` (the unknown
-    /// model was answered before this), then the call, bounded by the request's deadline.
+    /// model was answered before this), then the call, queued as `turn` says and bounded by the
+    /// request's deadline.
     pub(super) async fn infer_tensor(
         &self,
         model: &TensorModel,
         request: ModelInferRequest,
         arrived: Instant,
+        turn: CallTurn,
     ) -> Result<ModelInferResponse, Status> {
         let c = contract();
         let state = &self.state;
@@ -376,6 +380,7 @@ impl<P: Pipeline> Front<P> {
             model,
             &request,
             tokio::time::Instant::from_std(clock.deadline),
+            turn,
         )
         .map_err(|e| Status::invalid_argument(e.to_string()))?;
         if !state.ready() || !state.pipeline.tensor_model_ready(&model.name) {

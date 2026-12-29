@@ -162,13 +162,13 @@ impl ColourStep {
                 Some(Ok(kind)) => return Ok(simple(kind)),
                 Some(Err(fault)) => return Err(ColourError::Fault(fault)),
                 None => {
-                    return Err(ColourError::Overload(Overload {
-                        cause: "colour".into(),
-                        detail: format!(
+                    return Err(ColourError::Overload(Overload::of_limit(
+                        "colour",
+                        format!(
                             "profile table not built within {} s",
                             self.wait.as_secs_f64()
                         ),
-                    }));
+                    )));
                 }
             }
         }

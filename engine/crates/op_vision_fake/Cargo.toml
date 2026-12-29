@@ -1,0 +1,43 @@
+[package]
+name = "op_vision_fake"
+description = "A fake engine that speaks the whole op.vision.v1beta1 contract with no card and no model: the same answer to the same request, for an app's own tests and the conformance kit."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "op-vision-fake"
+path = "src/main.rs"
+
+[features]
+# The planted defects (`Defect`) the conformance kit must be seen to catch. Never in a shipped binary; the
+# tests turn it on through a dev-dependency on the crate itself
+# (https://doc.rust-lang.org/cargo/reference/features.html).
+test-support = []
+
+[dependencies]
+clap = { workspace = true, features = ["derive", "error-context", "help", "std", "usage"] }
+http = { workspace = true }
+op_vision_proto = { path = "../op_vision_proto" }
+prost-types = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-stream = { workspace = true }
+tonic = { workspace = true, features = ["codegen", "router", "server"] }
+tonic-types = { workspace = true }
+tower = { workspace = true, features = ["util"] }
+
+[dev-dependencies]
+op_vision_fake = { path = ".", features = ["test-support"] }
+prost = { workspace = true }
+# The gate test of `bounds.rs` builds its requests from the proto's own field list.
+prost-reflect = { workspace = true }
+protox = { workspace = true }
+tonic = { workspace = true, features = ["channel"] }
+
+[lints]
+workspace = true

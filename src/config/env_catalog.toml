@@ -341,7 +341,7 @@ it needs a re-embed (POST /curation/projects/{project}/library/encoder/re_embed)
 library refuses the start while it holds photos, until you set it back or erase core's photos and send them
 again. A value set in the shell of `docker compose up` reaches the services too; empty means pe.
 """
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "OP_FACES_ENABLED"
@@ -356,7 +356,7 @@ the engine does not preload the face models (the CLI and the Makefile leave them
 /ready stops requiring them and the installer skips the faces model group. Stored face data stays until
 `./openprocessor faces purge --yes`.
 """
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "OP_API_CONCURRENCY_LIMIT"
@@ -1415,7 +1415,7 @@ group = "Model names"
 kind = "tuning"
 default = "mobileclip2_s2_image_encoder"
 summary = "Repository name of the MobileCLIP image encoder."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "CLIP_TEXT_MODEL"
@@ -1424,7 +1424,7 @@ group = "Model names"
 kind = "tuning"
 default = "mobileclip2_s2_text_encoder"
 summary = "Repository name of the MobileCLIP text encoder."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "FACE_DETECT_MODEL"
@@ -1442,7 +1442,7 @@ group = "Model names"
 kind = "tuning"
 default = "paddleocr_det_trt_uint8"
 summary = "Repository name of the text detection model."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "OCR_REC_MODEL"
@@ -1451,7 +1451,7 @@ group = "Model names"
 kind = "tuning"
 default = "paddleocr_rec_trt_uint8"
 summary = "Repository name of the text recognition model."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "OP_POSE_MODEL"
@@ -1463,7 +1463,7 @@ summary = "Repository name of the key-point model of the pose branch."
 detail = """
 The key-point model of the pose branch (installed by the pose model group, loaded on first use).
 """
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "PE_CROP_MODEL"
@@ -1480,7 +1480,7 @@ own vector space: a NEW project takes the space of the size set here; an existin
 is refused until you re-ingest its photos into a new project. After changing it, rebuild the engine:
 ./openprocessor models install --only pe
 """
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "PE_CROP_SIZE"
@@ -1489,7 +1489,7 @@ group = "Model names"
 kind = "tuning"
 default = "224"
 summary = "Square the crop encoder was built at: 224 or 336."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "PE_IMAGE_MODEL"
@@ -1498,7 +1498,7 @@ group = "Model names"
 kind = "tuning"
 default = "pe_image_encoder"
 summary = "Repository name of the PE image encoder."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "PE_TEXT_MODEL"
@@ -1507,7 +1507,7 @@ group = "Model names"
 kind = "tuning"
 default = "pe_text_encoder"
 summary = "Repository name of the PE text encoder."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "YOLO_MODEL"
@@ -1516,7 +1516,7 @@ group = "Model names"
 kind = "tuning"
 default = "yolo26_small_trt"
 summary = "Repository name of the default object detector."
-service = "api"
+service = "api, engine"
 
 [[setting]]
 name = "OP_DISK_CRITICAL_PCT"
@@ -3866,6 +3866,24 @@ routes and `/curation/health` answer 503 `engine_credentials_refused`, and inges
 service = "api"
 
 [[setting]]
+name = "OP_FRAME_ENGINE_CLIENTS_FILE"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = ""
+summary = "File naming who may call the frame engine, each with its secret and limits."
+detail = """
+TOML, at most 16 `[[client]]` tables: `name`, `secret_file`, `max_class` (live, interactive, bulk or
+backfill), `max_in_flight`, `mounts` and `operator`. Every call but the one that asks whether the engine lives
+signs in as one of them; loading a model, the raw model calls and the video service are an operator's. Neither
+this file nor a secret file may be readable by every user of the host (mode 0440 and a group is fine). The
+engine reads them again every five seconds and at SIGHUP, with no restart; a file it cannot use keeps the
+clients it had and is logged. A bad file at the start stops the start. Unset, the engine listens on 127.0.0.1
+only and asks nobody for a secret.
+"""
+service = "engine"
+
+[[setting]]
 name = "OP_FRAME_ENGINE_CROP_MAX_SIDE"
 class = "B"
 group = "Set by compose"
@@ -3965,6 +3983,32 @@ summary = "Models the engine loads at start; compose derives it from OP_MODEL_PR
 service = "engine"
 
 [[setting]]
+name = "OP_FRAME_ENGINE_PUBLISHED_ON"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = ""
+summary = "Host address the published engine port is bound to."
+detail = """
+An IP address; unset counts as a public one. Anything but a loopback address needs a certificate
+(`OP_FRAME_ENGINE_TLS_CERT_FILE`), or the engine does not start.
+"""
+service = "engine"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_PUBLISHED_PORT"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = ""
+summary = "Second gRPC port of the engine inside its container, for callers outside compose."
+detail = """
+Unset: there is none. It needs `OP_FRAME_ENGINE_CLIENTS_FILE`, and shares the clients, their limits and the
+engine's own limit of requests with `OP_FRAME_ENGINE_PORT`. A connection may have 64 calls open.
+"""
+service = "engine"
+
+[[setting]]
 name = "OP_FRAME_ENGINE_QUEUE_CLASS"
 class = "B"
 group = "Set by compose"
@@ -3984,6 +4028,28 @@ group = "Set by compose"
 kind = "wiring"
 default = "/data/keys"
 summary = "Folder of the source photos the engine reads by key."
+service = "engine"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_TLS_CERT_FILE"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = ""
+summary = "Certificate chain (PEM) the published engine port answers with."
+detail = """
+Read at the start only: a renewed certificate needs a restart. The chain and its key are set both or neither;
+a path with no file at it counts as not set, and is allowed only while the port is published on loopback.
+"""
+service = "engine"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_TLS_KEY_FILE"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = ""
+summary = "Key (PEM) of the certificate of the published engine port."
 service = "engine"
 
 [[setting]]
@@ -5462,6 +5528,10 @@ summary = "One field of the default bake-off profile, overriding the generic one
 [[internal]]
 name = "BENCH3_WARMUP"
 reason = "a benchmark script's own switch, set in a shell"
+
+[[internal]]
+name = "BENCH_CLIENT_DIR"
+reason = "the folder of the engine benchmark's own throw-away client secrets, set in a shell"
 
 [[internal]]
 name = "CH2_REBUILD_PROCS"

@@ -37,14 +37,14 @@ fn drain(queue: &ClassQueue<u32>) -> Vec<u32> {
 fn queue_rejects_at_capacity_per_class() {
     let queue = ClassQueue::new(3);
     for i in 0..3 {
-        push(&queue, Class::Ingest, 0, i);
+        push(&queue, Class::Bulk, 0, i);
     }
     let full = queue
-        .try_push(Class::Ingest, key(0), Instant::now(), 99)
+        .try_push(Class::Bulk, key(0), Instant::now(), 99)
         .unwrap_err();
-    assert_eq!(full.class, Class::Ingest);
+    assert_eq!(full.class, Class::Bulk);
     assert_eq!(full.item, 99, "the refused item comes back to the caller");
-    assert_eq!(queue.depth(Class::Ingest), 3);
+    assert_eq!(queue.depth(Class::Bulk), 3);
     // The bound is per class: another class still has room.
     push(&queue, Class::Interactive, 0, 7);
 }
@@ -52,32 +52,33 @@ fn queue_rejects_at_capacity_per_class() {
 #[test]
 fn class_priority_is_strict() {
     let queue = strict(16);
-    push(&queue, Class::Background, 0, 4);
-    push(&queue, Class::Ingest, 0, 3);
+    push(&queue, Class::Backfill, 0, 4);
+    push(&queue, Class::Bulk, 0, 3);
     push(&queue, Class::Interactive, 0, 2);
-    push(&queue, Class::Ingest, 1, 33);
-    assert_eq!(drain(&queue), vec![2, 3, 33, 4]);
+    push(&queue, Class::Live, 0, 1);
+    push(&queue, Class::Bulk, 1, 33);
+    assert_eq!(drain(&queue), vec![1, 2, 3, 33, 4]);
 }
 
 #[test]
-fn without_a_turn_background_waits_behind_a_never_ending_ingest_stream() {
-    // With no turn for a lower class, background waits as long as ingest has work.
+fn without_a_turn_backfill_waits_behind_a_never_ending_bulk_stream() {
+    // With no turn for a lower class, backfill waits as long as bulk has work.
     let queue = strict(64);
-    push(&queue, Class::Background, 0, 1000);
+    push(&queue, Class::Backfill, 0, 1000);
     for i in 0..50 {
-        push(&queue, Class::Ingest, 0, i);
+        push(&queue, Class::Bulk, 0, i);
         assert_eq!(queue.try_pop_where(|_| true).unwrap().item, i);
     }
-    assert_eq!(queue.depth(Class::Background), 1);
+    assert_eq!(queue.depth(Class::Backfill), 1);
 }
 
 #[test]
 fn fairness_round_robins_keys() {
     let queue = ClassQueue::new(64);
     for i in 0..10 {
-        push(&queue, Class::Ingest, 1, 100 + i);
+        push(&queue, Class::Bulk, 1, 100 + i);
     }
-    push(&queue, Class::Ingest, 2, 200);
+    push(&queue, Class::Bulk, 2, 200);
     let order = drain(&queue);
     assert_eq!(
         &order[..3],
@@ -102,7 +103,7 @@ fn three_keys_alternate_until_each_is_empty() {
 fn fifo_inside_a_key_and_a_class() {
     let queue = ClassQueue::new(64);
     for i in 0..20 {
-        push(&queue, Class::Ingest, 5, i);
+        push(&queue, Class::Bulk, 5, i);
     }
     assert_eq!(drain(&queue), (0..20).collect::<Vec<_>>());
 }
@@ -110,9 +111,9 @@ fn fifo_inside_a_key_and_a_class() {
 #[test]
 fn try_pop_where_takes_the_first_fitting_head_and_keeps_the_rest_in_order() {
     let queue = ClassQueue::new(64);
-    push(&queue, Class::Ingest, 1, 1);
-    push(&queue, Class::Ingest, 1, 2);
-    push(&queue, Class::Ingest, 2, 3);
+    push(&queue, Class::Bulk, 1, 1);
+    push(&queue, Class::Bulk, 1, 2);
+    push(&queue, Class::Bulk, 2, 3);
     // 2 is not a head (FIFO inside key 1), so the even predicate takes nothing.
     assert!(queue.try_pop_where(|q| q.item % 2 == 0).is_none());
     assert_eq!(
@@ -126,10 +127,10 @@ fn try_pop_where_takes_the_first_fitting_head_and_keeps_the_rest_in_order() {
 fn remove_where_takes_an_item_from_the_middle() {
     let queue = ClassQueue::new(64);
     for i in 0..5 {
-        push(&queue, Class::Ingest, 1, i);
+        push(&queue, Class::Bulk, 1, i);
     }
     assert_eq!(queue.remove_where(|q| q.item == 2).map(|q| q.item), Some(2));
-    assert_eq!(queue.depth(Class::Ingest), 4);
+    assert_eq!(queue.depth(Class::Bulk), 4);
     assert_eq!(drain(&queue), vec![0, 1, 3, 4]);
 }
 
@@ -137,7 +138,7 @@ fn remove_where_takes_an_item_from_the_middle() {
 fn enqueued_at_is_the_time_the_caller_gave() {
     let queue = ClassQueue::new(4);
     let at = Instant::now();
-    queue.try_push(Class::Ingest, key(0), at, 1).unwrap();
+    queue.try_push(Class::Bulk, key(0), at, 1).unwrap();
     assert_eq!(queue.try_pop_where(|_| true).unwrap().enqueued_at, at);
 }
 
@@ -145,7 +146,7 @@ fn enqueued_at_is_the_time_the_caller_gave() {
 fn a_panicking_predicate_leaves_the_queue_usable_and_whole() {
     let queue = ClassQueue::new(8);
     for i in 0..4 {
-        push(&queue, Class::Ingest, 1, i);
+        push(&queue, Class::Bulk, 1, i);
     }
     let popped = catch_unwind(AssertUnwindSafe(|| {
         queue.try_pop_where(|_| panic!("a bad predicate"))
@@ -158,8 +159,8 @@ fn a_panicking_predicate_leaves_the_queue_usable_and_whole() {
     // The lock was poisoned by the panics; the queue still answers, with every item in place.
     assert_eq!(queue.len(), 4);
     assert_eq!(drain(&queue), vec![0, 1, 2, 3]);
-    push(&queue, Class::Ingest, 1, 9);
-    assert_eq!(queue.depth(Class::Ingest), 1);
+    push(&queue, Class::Bulk, 1, 9);
+    assert_eq!(queue.depth(Class::Bulk), 1);
 }
 
 fn turns(n: u32) -> ClassQueue<u32> {
@@ -190,17 +191,14 @@ fn pops_under_load(queue: &ClassQueue<u32>, supplied: &[Class], n: usize) -> Vec
 }
 
 #[test]
-fn background_gets_a_turn_after_the_default_count_of_ingest_pops() {
+fn backfill_gets_a_turn_after_the_default_count_of_bulk_pops() {
     let queue = ClassQueue::new(64);
-    let order = pops_under_load(&queue, &[Class::Ingest, Class::Background], 40);
+    let order = pops_under_load(&queue, &[Class::Bulk, Class::Backfill], 40);
     let at: Vec<usize> = (0..order.len())
-        .filter(|i| order[*i] == Class::Background)
+        .filter(|i| order[*i] == Class::Backfill)
         .collect();
     let after = usize::try_from(queue.turn_after().unwrap().get()).unwrap();
-    assert_eq!(
-        at[0], after,
-        "the first turn comes after {after} ingest pops"
-    );
+    assert_eq!(at[0], after, "the first turn comes after {after} bulk pops");
     assert!(
         at.windows(2).all(|w| w[1] - w[0] == after + 1),
         "then one in every {}: {at:?}",
@@ -211,14 +209,13 @@ fn background_gets_a_turn_after_the_default_count_of_ingest_pops() {
 #[test]
 fn no_class_starves_under_constant_higher_class_load() {
     let queue = turns(4);
-    let all = [Class::Interactive, Class::Ingest, Class::Background];
-    let order = pops_under_load(&queue, &all, 200);
-    for class in [Class::Ingest, Class::Background] {
+    let order = pops_under_load(&queue, &Class::ALL, 200);
+    for class in [Class::Interactive, Class::Bulk, Class::Backfill] {
         let at: Vec<usize> = (0..order.len()).filter(|i| order[*i] == class).collect();
         assert!(!at.is_empty(), "{class} was never served");
         let longest = at.windows(2).map(|w| w[1] - w[0]).max().unwrap().max(at[0]);
-        // The turns alternate between the two lower classes, one per 4 + 1 pops.
-        assert!(longest <= 2 * (4 + 1), "{class} waited {longest} pops");
+        // The turns rotate over the three lower classes, one per 4 + 1 pops.
+        assert!(longest <= 3 * (4 + 1), "{class} waited {longest} pops");
     }
 }
 
@@ -226,7 +223,7 @@ fn no_class_starves_under_constant_higher_class_load() {
 fn an_interactive_call_waits_for_at_most_one_lower_class_batch() {
     let n = 3;
     let queue = turns(n);
-    let all = [Class::Interactive, Class::Ingest, Class::Background];
+    let all = [Class::Interactive, Class::Bulk, Class::Backfill];
     let order = pops_under_load(&queue, &all, 400);
     let mut since_lower = usize::MAX;
     for class in order {
@@ -245,40 +242,40 @@ fn an_interactive_call_waits_for_at_most_one_lower_class_batch() {
 #[test]
 fn a_class_counts_as_starved_only_while_it_has_ready_work() {
     let queue = turns(2);
-    push(&queue, Class::Background, 0, 900);
-    // Background is queued but not ready (the predicate refuses it): it does not accrue pops.
+    push(&queue, Class::Backfill, 0, 900);
+    // Backfill is queued but not ready (the predicate refuses it): it does not accrue pops.
     for i in 0..6 {
-        push(&queue, Class::Ingest, 0, i);
+        push(&queue, Class::Bulk, 0, i);
         let got = queue.try_pop_where(|q| q.item < 900).unwrap();
-        assert_eq!(got.class, Class::Ingest);
+        assert_eq!(got.class, Class::Bulk);
     }
-    // Once it is ready it is not owed a turn it never waited for: ingest still goes first.
-    push(&queue, Class::Ingest, 0, 10);
-    assert_eq!(queue.try_pop_where(|_| true).unwrap().class, Class::Ingest);
-    push(&queue, Class::Ingest, 0, 11);
-    assert_eq!(queue.try_pop_where(|_| true).unwrap().class, Class::Ingest);
-    push(&queue, Class::Ingest, 0, 12);
+    // Once it is ready it is not owed a turn it never waited for: bulk still goes first.
+    push(&queue, Class::Bulk, 0, 10);
+    assert_eq!(queue.try_pop_where(|_| true).unwrap().class, Class::Bulk);
+    push(&queue, Class::Bulk, 0, 11);
+    assert_eq!(queue.try_pop_where(|_| true).unwrap().class, Class::Bulk);
+    push(&queue, Class::Bulk, 0, 12);
     assert_eq!(
         queue.try_pop_where(|_| true).unwrap().class,
-        Class::Background
+        Class::Backfill
     );
 }
 
 #[test]
 fn an_empty_lower_class_loses_its_count() {
     let queue = turns(2);
-    push(&queue, Class::Background, 0, 900);
+    push(&queue, Class::Backfill, 0, 900);
     for i in 0..2 {
-        push(&queue, Class::Ingest, 0, i);
-        assert_eq!(queue.try_pop_where(|_| true).unwrap().class, Class::Ingest);
+        push(&queue, Class::Bulk, 0, i);
+        assert_eq!(queue.try_pop_where(|_| true).unwrap().class, Class::Bulk);
     }
-    // The waiting background item is removed (a cancelled call), and a new one arrives.
+    // The waiting backfill item is removed (a cancelled call), and a new one arrives.
     assert!(queue.remove_where(|q| q.item == 900).is_some());
-    push(&queue, Class::Background, 0, 901);
-    push(&queue, Class::Ingest, 0, 3);
+    push(&queue, Class::Backfill, 0, 901);
+    push(&queue, Class::Bulk, 0, 3);
     assert_eq!(
         queue.try_pop_where(|_| true).unwrap().class,
-        Class::Ingest,
+        Class::Bulk,
         "the new item has waited for nothing yet"
     );
 }
@@ -288,7 +285,7 @@ proptest! {
     /// key's items come out in push order, and nothing is lost or repeated.
     #[test]
     fn pop_order_is_class_then_fifo_per_key(
-        items in proptest::collection::vec((0usize..3, 0u8..4), 1..300),
+        items in proptest::collection::vec((0usize..Class::ALL.len(), 0u8..4), 1..300),
     ) {
         let queue = strict(4096);
         let mut meta = Vec::new();
@@ -317,7 +314,7 @@ proptest! {
     /// it, every item of a higher class, and per other key of its class at most as many items as
     /// its own depth inside its key.
     #[test]
-    fn no_key_starves(items in proptest::collection::vec((0usize..3, 0u8..4), 1..300)) {
+    fn no_key_starves(items in proptest::collection::vec((0usize..Class::ALL.len(), 0u8..4), 1..300)) {
         let queue = strict(4096);
         let mut meta = Vec::new();
         let mut per_key: HashMap<(usize, u8), u32> = HashMap::new();

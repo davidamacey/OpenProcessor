@@ -178,7 +178,7 @@ tier_speed_video() {
         IFS=,
         printf '%s' "${SPEED_VIDEO_STREAMS[*]}"
     )
-    stepn video 7200 "$PY" -m scripts.research.bench3.video_hold --url "127.0.0.1:$port" --clips "$clips/clips.json" \
+    stepn video 7200 env "$(engine_sign_in "$(INST_DIR fresh)")" "$PY" -m scripts.research.bench3.video_hold --url "127.0.0.1:$port" --clips "$clips/clips.json" \
         --slots "$slots" --passes 3 --gpu "$INST_GPU" --compose-project op-r3-inst --out "$out"
     step_sh speed-bar 300 "$(_speed_video_bar "$out")"
     step_sh video-restore 1800 "$(_speed_restore 'video passes')"

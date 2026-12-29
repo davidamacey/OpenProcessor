@@ -9,12 +9,10 @@ The tokenizer is built as in the API image, from the files the ``Dockerfile`` do
 once.
 
 ``token_count`` is the length the text would have in an unbounded context, start and end marks
-included: above the tower's ``context_length`` the text was cut. A ``pe`` case with
-``known_difference`` is one whose numbers need ``ftfy``: unescaping twice and trimming, which is
-all the engine does of the cleaning, gives other numbers. ``ftfy_steps`` names the fixes ``ftfy``
-applied to that text: the repair of a broken encoding (``latin-1``, ``utf-8`` and the like) and
-its character fixes (``uncurl_quotes``, ``fix_character_width``, ``fix_latin_ligatures``,
-``remove_control_chars``).
+included: above the tower's ``context_length`` the text was cut. ``pe.cleaned`` is the text the
+product's cleaning hands to its tokenizer. The engine cleans the same way but for one step of
+``ftfy``, the repair of a broken encoding (mojibake): a ``pe`` case with ``known_difference`` is
+one whose cleaned text needs that repair, and ``ftfy_steps`` names what ``ftfy`` did to it.
 
 ``--check`` exits 1 when the committed file differs (a pre-commit hook).
 """
@@ -137,11 +135,18 @@ def _image_tokenizer() -> Iterator[None]:
                 cache.get_clip_tokenizer.cache_clear()
 
 
+def clean_without_repair(text: str) -> str:
+    """The product's cleaning with ``ftfy``'s repair of a broken encoding switched off: what the
+    engine does (``engine/crates/frame_engine/src/front/vision/words/clean.rs``)."""
+    import ftfy
+
+    return html.unescape(html.unescape(ftfy.fix_text(text, fix_encoding=False))).strip()
+
+
 def _cases() -> list[dict[str, Any]]:
     import ftfy
 
     from src.clients.pe_encoder import PEEncoder
-    from src.clients.pe_text_backends import PE_TEXT_CONTEXT_LENGTH
     from src.utils import cache
 
     lines = _corpus()
@@ -156,9 +161,13 @@ def _cases() -> list[dict[str, Any]]:
 
     cases = []
     for (kind, text), pe_ids in zip(lines, pe_rows, strict=True):
-        pe: dict[str, Any] = {'ids': pe_ids, 'token_count': count(text, clean=True)}
-        uncleaned = html.unescape(html.unescape(text)).strip()
-        if cache.clip_text_tokens(uncleaned, PE_TEXT_CONTEXT_LENGTH)[0].tolist() != pe_ids:
+        cleaned = cache.clean_text(text)
+        pe: dict[str, Any] = {
+            'ids': pe_ids,
+            'token_count': count(text, clean=True),
+            'cleaned': cleaned,
+        }
+        if clean_without_repair(text) != cleaned:
             pe['known_difference'] = True
             steps = ftfy.fix_and_explain(text).explanation or []
             pe['ftfy_steps'] = [step.parameter for step in steps]

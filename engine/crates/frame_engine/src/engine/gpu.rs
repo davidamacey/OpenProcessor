@@ -17,9 +17,9 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use gpu_frame::{
-    AllocError, ByteCount, CallError, CallSuppression, CallTurn, CancelToken, Context, DecodeError,
-    DeviceBuf, DeviceRange, Encoder, Encoders, FramePool, InferCall, InputArena, InputTensor, Lane,
-    Lanes, ModelCalls, OutputTensor, Refused, SliceError, Stream, WaitOnDrop, WorkerPool,
+    AllocError, ByteCount, CallError, CancelToken, Context, DecodeError, DeviceBuf, DeviceRange,
+    Encoder, Encoders, FramePool, InputArena, InputTensor, Lane, Lanes, ModelCalls, OutputTensor,
+    Refused, SliceError, Stream, WaitOnDrop, WorkerPool,
 };
 use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
@@ -664,10 +664,7 @@ fn crop_on_thread(
 /// What a failure on the card means to a tensor call.
 fn tensor_fault(fault: GpuFault) -> PipelineError {
     match fault {
-        GpuFault::OutOfMemory(why) => PipelineError::Overload(Overload {
-            cause: "budget".into(),
-            detail: why,
-        }),
+        GpuFault::OutOfMemory(why) => PipelineError::Overload(Overload::of_limit("budget", why)),
         GpuFault::ContextLost(why) => PipelineError::ContextLost(why),
         GpuFault::Failed(why) => PipelineError::Engine(why),
     }
@@ -689,19 +686,19 @@ impl Gpu {
             inputs,
             outputs,
             deadline,
-        } = call;
+            ..
+        } = &call;
         let region = &self.arena;
         let mut slices = Vec::with_capacity(inputs.len());
-        for input in &inputs {
+        for input in inputs {
             let wait = deadline.saturating_duration_since(tokio::time::Instant::now());
             let slice = region
                 .slice(input.data.len(), wait)
                 .await
                 .map_err(|e| match e {
-                    SliceError::Overload { .. } => PipelineError::Overload(Overload {
-                        cause: "slab".into(),
-                        detail: format!("{model}: {e}"),
-                    }),
+                    SliceError::Overload { .. } => {
+                        PipelineError::Overload(Overload::of_limit("slab", format!("{model}: {e}")))
+                    }
                     SliceError::TooLarge { .. } => PipelineError::Engine(format!("{model}: {e}")),
                 })?;
             slices.push(slice);
@@ -716,11 +713,11 @@ impl Gpu {
                 t.stream.synchronize()?;
                 Ok::<_, GpuFault>(slices)
             })
-            .map_err(|e| job_failed(&model, &e))?;
+            .map_err(|e| job_failed(model, &e))?;
         let slices = handle
             .wait()
             .await
-            .map_err(|e| job_failed(&model, &e))?
+            .map_err(|e| job_failed(model, &e))?
             .map_err(tensor_fault)?;
         let tensors: Vec<InputTensor<'_>> = inputs
             .iter()
@@ -736,18 +733,11 @@ impl Gpu {
         let wanted: Vec<&str> = outputs.iter().map(String::as_str).collect();
         // the slices stay alive until the call is over (they are dropped after this await)
         self.calls
-            .infer(InferCall {
-                model: &model,
-                inputs: &tensors,
-                outputs: &wanted,
-                deadline,
-                turn: CallTurn::default(),
-                suppression: CallSuppression::NONE,
-            })
+            .infer(call.as_infer(&tensors, &wanted))
             .await
             .map_err(|e| {
                 self.call_failed(&e);
-                call_failure(&model, e)
+                call_failure(model, e)
             })
     }
 }
@@ -867,37 +857,19 @@ impl Device for Gpu {
         self: Arc<Self>,
         call: ModelCall<Input>,
     ) -> (Result<Vec<OutputTensor>, CallError>, Input) {
-        let ModelCall {
-            model,
-            input,
-            slice,
-            outputs,
-            deadline,
-            suppression,
-        } = call;
         let answer = {
             let inputs = [InputTensor {
-                name: input.name(),
+                name: call.input.name(),
                 datatype: InputSpec::DATATYPE,
-                shape: input.dims(),
-                slice: &slice.slice,
+                shape: call.input.dims(),
+                slice: &call.slice.slice,
                 body: None,
             }];
             self.calls
-                .infer_after(
-                    InferCall {
-                        model: &model,
-                        inputs: &inputs,
-                        outputs: &outputs,
-                        deadline,
-                        turn: CallTurn::default(),
-                        suppression,
-                    },
-                    slice.ready.clone(),
-                )
+                .infer_after(call.as_infer(&inputs), call.slice.ready.clone())
                 .await
         };
-        (answer, slice)
+        (answer, call.slice)
     }
 
     fn call_failed(&self, error: &CallError) {

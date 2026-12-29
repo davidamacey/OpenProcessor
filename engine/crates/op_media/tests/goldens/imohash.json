@@ -561,6 +561,11 @@
    "hex": "952f2f0a9be26333a2880b69974261c2"
   },
   {
+   "file": "tests/fixtures/vision/text_card.png",
+   "size": 30481,
+   "hex": "91ee01a9f25ee7e89e3130f8ba7d3b02"
+  },
+  {
    "file": "frontend/e2e/fixtures/ingest/batch1/a.jpg",
    "size": 634,
    "hex": "fa040aaf8f7ad8d09e0e5505ab469ba7"

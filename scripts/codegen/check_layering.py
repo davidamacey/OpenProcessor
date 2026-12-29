@@ -131,6 +131,9 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
             'op_config',
             'op_local_file',
             'op_storage',
+            # The contract of the shared service, and the rules of its door and adapter (plan 38).
+            'op_vision_proto',
+            'op_vision_server',
             'gpu_parity',
             'gpu_sched',
             'gpu_kernels_ptx_sm75',
@@ -163,6 +166,13 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     # LibRaw 0.22.3 built from its unmodified source and its bindings (plan 08 section 4.1): a
     # leaf, no workspace crate.
     'libraw_sys': frozenset(),
+    # The shared engine service (plan 37): the contract is a leaf; the fake engine implements it; the
+    # conformance kit speaks it, and tests itself against the fake (a dev-dependency).
+    'op_vision_proto': frozenset(),
+    'op_vision_fake': frozenset({'op_vision_proto'}),
+    'op_vision_conformance': frozenset({'op_vision_proto', 'op_vision_fake'}),
+    # The engine's side of the contract (plan 38); the engine alone uses it.
+    'op_vision_server': frozenset({'op_vision_proto'}),
     # The print PDF writer reads a document and files it is given: no workspace crate.
     'op_print': frozenset(),
     'op_engine_client': frozenset({'op_config', 'frame_engine', 'op_local_file', 'gpu_parity'}),

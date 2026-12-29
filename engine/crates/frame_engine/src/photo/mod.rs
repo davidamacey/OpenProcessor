@@ -10,8 +10,8 @@
 //!    A photo whose reserve is above the whole budget holds all of it (the reserve is clamped), so
 //!    no other photo is in flight beside it: a device-memory refusal of such a photo cannot be cured
 //!    by waiting, and answers `over_budget` (permanent), not the retryable `gpu_memory`.
-//! 2. Reserve the frame (`budget`): a worker slot and the frame's bytes, first come first served,
-//!    bounded by `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS` and by what the request's deadline leaves
+//! 2. Reserve the frame (`budget`): a worker slot and the frame's bytes, first come first served (a
+//!    person's photo passes the bulk photos that wait), bounded by `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS` and by what the request's deadline leaves
 //!    beside the photo's own run (`RequestClock::admission_wait`), then an overload.
 //! 3. Round 1: the slices of the inputs that need only the frame (`letterbox`, the pose model's
 //!    letterbox, `embed_frame`, the face detector's passes, the text detector's input), except those of the branches the
@@ -67,7 +67,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use gpu_frame::CancelToken;
+use gpu_frame::{CancelToken, TurnClass};
 
 use self::budget::{HostDecodeBudget, HostPermit, HostRefusal};
 use self::calls::PhotoCalls;
@@ -435,9 +435,11 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
 
     /// The route and the reservations of one photo: its source, the permit of the host memory its
     /// decode needs (a host-route photo) and the permit that holds its frame budget, or the status
-    /// that refuses it. One deadline covers both waits, the host permit first: host memory held
-    /// while waiting for the card is cheaper than the card held idle while waiting for memory, and a
-    /// photo that holds both never asks for more, so the two cannot deadlock.
+    /// that refuses it. One deadline covers every wait, the host permit first: host memory held
+    /// while waiting for the card is cheaper than the card held idle while waiting for memory. The
+    /// order is the same for every photo: host gate, host budget, frame gate, frame budget (a photo
+    /// that does not give way skips the gates). A photo that waits for one of them holds only earlier
+    /// ones, and one that holds the last never asks for more, so no two photos wait for each other.
     ///
     /// A photo whose reserve is above the whole budget keeps all of it to its end: it runs alone, which
     /// is what makes a memory refusal of it permanent (`process`).
@@ -474,11 +476,17 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
             .request
             .clock
             .admission_wait(s.budget_wait, Instant::now());
+        let class = photo.request.turn().class;
         let host = match source.origin {
-            Origin::Host { .. } => Some(self.admit_host(clock, source.host_need, wait).await?),
+            Origin::Host { .. } => Some(
+                self.admit_host(clock, source.host_need, wait, class)
+                    .await?,
+            ),
             Origin::Gpu { .. } => None,
         };
-        let permit = clock.wait(BUDGET, self.budget.admit(reserve, wait)).await;
+        let permit = clock
+            .wait(BUDGET, self.budget.admit(reserve, wait, class))
+            .await;
         let waited = if permit.is_ok() {
             "admitted"
         } else {
@@ -501,8 +509,9 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
         clock: &mut StageClock,
         need: u64,
         wait: AdmissionWait,
+        class: TurnClass,
     ) -> Result<HostPermit, Stop> {
-        match clock.wait(BUDGET, self.host.admit(need, wait)).await {
+        match clock.wait(BUDGET, self.host.admit(need, wait, class)).await {
             Ok(permit) => Ok(permit),
             Err(HostRefusal::NeverFits) => {
                 tracing::warn!("{}", never_fits_text(need, self.host.total_bytes()));
@@ -622,7 +631,8 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
             s.slab_wait,
             tokio::time::Instant::from_std(request.clock.deadline),
         )
-        .asking(calls::asked_by(plan));
+        .asking(calls::asked_by(plan))
+        .turned(request.turn());
         let mut work = Work {
             clock,
             calls,

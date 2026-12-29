@@ -115,6 +115,7 @@
    "size": 224,
    "top_k": 1
   },
+  "crop_batch": 32,
   "faces": {
    "batch": 32,
    "coarse": 0,

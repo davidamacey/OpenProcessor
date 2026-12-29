@@ -12,8 +12,10 @@ use std::time::Duration;
 use bytes::Bytes;
 use gpu_frame::input_arena::free_list::Slab;
 use gpu_frame::{
-    CallError, CancelToken, JobError, JobHandle, OutputTensor, Refused, SliceError, WorkerPool,
+    CallError, CallTurn, CancelToken, JobError, JobHandle, OutputTensor, Refused, SliceError,
+    WorkerPool,
 };
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::device::{
@@ -59,7 +61,9 @@ pub struct Script {
     pub panic_in_decode: bool,
     /// Model calls answer after this long.
     pub call_hold: Option<Duration>,
-    /// The decode job blocks until this is set.
+    /// Model calls answer only once this holds `true`.
+    pub call_gate: Option<watch::Receiver<bool>>,
+    /// The decode job blocks until this is set, and fails after [`DECODE_GATE_LIMIT`].
     pub decode_gate: Option<Arc<AtomicBool>>,
     /// Face detector anchors that fire in the first input of every detector call: stride-8
     /// anchor, score, distances (in strides) and landmark offsets (in strides).
@@ -126,6 +130,22 @@ impl gpu_frame::DeviceRange for HostTable {
     }
 }
 
+/// The longest a test keeps its decodes blocked.
+const DECODE_GATE_LIMIT: Duration = Duration::from_secs(20);
+
+/// Blocks a lane until the test opens `gate`. Bounded: the pool joins its lanes when it is dropped, so
+/// a test that failed with its gate closed would hang there and never say why.
+fn wait_open(gate: &AtomicBool) {
+    let since = std::time::Instant::now();
+    while !gate.load(Ordering::SeqCst) {
+        assert!(
+            since.elapsed() < DECODE_GATE_LIMIT,
+            "the test left its decode gate closed for {DECODE_GATE_LIMIT:?}"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// The picture the fake reads back for a placeholder of `size`: a diagonal colour ramp, so the
 /// hash differs with the size and is not flat.
 pub fn placeholder_pixels(size: (u32, u32)) -> Pixels {
@@ -166,6 +186,8 @@ pub struct Fake {
     pub pictures: Mutex<Vec<((u32, u32), bool)>>,
     /// The output names each model call asked for, in order.
     pub requested: Mutex<Vec<(String, Vec<&'static str>)>>,
+    /// How each model call asked to be queued, in order.
+    pub turns: Mutex<Vec<(String, CallTurn)>>,
     /// The face warps of every launch, in order.
     pub face_warps: Mutex<Vec<FaceWarps>>,
     /// The bytes of every upload, in order.
@@ -195,6 +217,7 @@ impl Fake {
             cuts: Mutex::new(Vec::new()),
             pictures: Mutex::new(Vec::new()),
             requested: Mutex::new(Vec::new()),
+            turns: Mutex::new(Vec::new()),
             face_warps: Mutex::new(Vec::new()),
             uploads: Mutex::new(Vec::new()),
             meshed: AtomicUsize::new(0),
@@ -464,9 +487,7 @@ impl Device for Fake {
         let alive = Arc::clone(&self.frames);
         self.submit(cancel, move || {
             if let Some(gate) = gate {
-                while !gate.load(Ordering::SeqCst) {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
+                wait_open(&gate);
             }
             assert!(!panic, "a decode blew up");
             if let Some(f) = fault {
@@ -693,6 +714,11 @@ impl Device for Fake {
             .lock()
             .expect("requested")
             .push((call.model.clone(), call.outputs.clone()));
+        // what the card's call would carry, not only what the photo handed over
+        self.turns
+            .lock()
+            .expect("turns")
+            .push((call.model.clone(), call.as_infer(&[]).turn));
         let shape = match &call.input {
             CallInput::Pixels(s) => s.shape,
             CallInput::Values(v) => [v.shape[0], v.shape[1], 1, 1],
@@ -706,11 +732,12 @@ impl Device for Fake {
         // taken when the call is sent, so the rows follow the order of the sends
         let classes = self.class_answer(&call.model, shape[0]);
         async move {
-            let (fail, hold, rows, fires, bars, own, floor) = {
+            let (fail, hold, gate, rows, fires, bars, own, floor) = {
                 let script = self.script.lock().expect("script");
                 (
                     script.fail.get(&call.model).cloned(),
                     script.call_hold,
+                    script.call_gate.clone(),
                     script.detections.clone(),
                     script.face_fires.clone(),
                     script.text_bars.clone(),
@@ -720,6 +747,11 @@ impl Device for Fake {
             };
             if let Some(hold) = hold {
                 tokio::time::sleep(hold).await;
+            }
+            if let Some(mut gate) = gate {
+                gate.wait_for(|open| *open)
+                    .await
+                    .expect("the test opens it");
             }
             if let Some(e) = fail {
                 return (Err(e), call.slice);

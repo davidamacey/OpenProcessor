@@ -32,7 +32,7 @@ serviceAccount:
   annotations: {}
 
 config:
-  # OP_CORE_ENCODER: pe | mobileclip | both ("" keeps the installer's default, pe).
+  # OP_CORE_ENCODER: pe | mobileclip ("" keeps the installer's default, pe).
   coreEncoder: ""
 
 # Extra environment for the API and every worker (name: value). The retired variables are refused at startup.

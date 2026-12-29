@@ -184,6 +184,7 @@ def _defaults() -> dict[str, Any]:
         'detector': sent['detector'],
         'pose': sent['pose'],
         'classify': sent['crop_classify'],
+        'crop_batch': engine_inference.CROP_BATCH,
         'faces': sent['faces'],
         'expressions': sent['expressions'],
         'text': sent['ocr'],

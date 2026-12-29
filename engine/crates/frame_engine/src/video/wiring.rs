@@ -34,6 +34,7 @@ use super::settings::{
 };
 use super::stage::VideoCalls;
 use crate::engine::GpuPipeline;
+use crate::front::door::Door;
 use crate::pipeline::Pipeline;
 use crate::repository::ModelRepository;
 use crate::settings::Settings;
@@ -312,6 +313,8 @@ pub struct Resources<C: VideoCalls> {
     pub precision: &'static str,
     /// Where each run's stage totals go ([`crate::video::metrics::VideoMetrics::sink`] in the engine).
     pub on_run_end: crate::video::metrics::RunSink,
+    /// The engine's door, which stands before this service too.
+    pub door: Door,
 }
 
 /// Starts the service on `listener` with `video`'s settings: it serves until the engine stops it
@@ -385,7 +388,7 @@ pub fn start<C: VideoCalls>(
     let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
     let mut int = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
     // the models load beside the serving: `Status` answers "not ready" until they do
-    let repository = res.repository;
+    let (repository, door) = (res.repository, res.door);
     tokio::spawn(async move {
         if let Some(why) = load_models(&*repository, &video, &encoder_names).await {
             tracing::error!("{why}");
@@ -402,7 +405,7 @@ pub fn start<C: VideoCalls>(
                 _ = stop_rx => {}
             }
         };
-        if let Err(e) = serve(listener, serving, DRAIN, stop).await {
+        if let Err(e) = serve(listener, &door, serving, DRAIN, stop).await {
             tracing::error!("the video service stopped: {e}");
         }
     });
@@ -422,6 +425,7 @@ pub async fn spawn(
     settings: &Settings,
     pipeline: &Arc<GpuPipeline>,
     metrics: &VideoMetrics,
+    door: &Door,
 ) -> Result<Option<VideoTask>, String> {
     let video = settings.video.clone();
     let Some(port) = video.port else {
@@ -434,7 +438,7 @@ pub async fn spawn(
                 .into(),
         );
     };
-    let listener = TcpListener::bind(("0.0.0.0", port))
+    let listener = TcpListener::bind((door.address(), port))
         .await
         .map_err(|e| format!("the video service cannot listen on port {port}: {e}"))?;
     let (major, minor) = pipeline
@@ -454,6 +458,7 @@ pub async fn spawn(
             .resolve(capability, "the video detectors")
             .name(),
         on_run_end: metrics.sink(),
+        door: door.clone(),
     };
     let slots = video.slots;
     let task = start(video, listener, res)?;

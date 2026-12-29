@@ -90,8 +90,16 @@ UNSURE = frozenset(
         'test_video_burn_pixels',
         'test_video_burn_resume',
         'test_video_burn_sync',
+        # The shared service on the real engine: loads and unloads its models and reads its memory gauges.
+        'test_vision_large_page',
+        'test_vision_route_parity',
     }
 )
+
+# Needs the real frame engine (docker/test/compose.real-engine.yml, which publishes its ports on loopback), not
+# the stub. The conftest marks each ``live_engine``: tier ``py-gpu`` runs them on the real-engine stack, and they
+# are deselected unless the expression names the marker (``tests/_tiers.py``). Each is in one of the sets above.
+NEEDS_REAL_ENGINE = frozenset({'test_vision_large_page', 'test_vision_route_parity'})
 
 # Needs the S3 overlay (docker/test/compose.s3.yml: a MinIO beside the stack and the OP_S3_* settings on the
 # services that read it); the two bucket modules need the bucket store as well (compose.store-s3.yml). The

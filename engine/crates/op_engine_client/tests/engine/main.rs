@@ -13,5 +13,6 @@ mod contract_client;
 mod native_engine;
 mod plans;
 mod retries;
+mod sign_in;
 mod stub_engine;
 mod support;

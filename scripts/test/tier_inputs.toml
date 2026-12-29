@@ -261,6 +261,29 @@ ignores = [
     "tests-rest",
 ]
 
+# py-gpu also runs the live_engine modules of tests/live, which sign in through frontend/e2e/fixtures/live_auth.py.
+[views.gpu-stack]
+ignores = [
+    "ios",
+    "android",
+    "phone-e2e",
+    "docs",
+    "docs-site",
+    "web",
+    "web-image",
+    "repo-meta",
+    "round-lists",
+    "round-host",
+    "round-install",
+    "round-mac",
+    "round-end",
+    "tests-differential",
+    "tests-install",
+    "tests-native",
+    "tests-parity",
+    "tests-rest",
+]
+
 # The harness stacks. web-e2e stays: tests/live signs in through frontend/e2e/fixtures/live_auth.py. The stacks start no
 # cropwright container.
 [views.live]
@@ -503,7 +526,7 @@ rust-gpu-device = { view = "gpu" }
 native-parity-real = { view = "gpu" }
 rust-stack = { view = "gpu" }
 vram-table = { view = "gpu" }
-py-gpu = { view = "gpu" }
+py-gpu = { view = "gpu-stack" }
 py-live-burn = { view = "everything" }
 py-export = { view = "gpu" }
 py-live = { view = "live" }

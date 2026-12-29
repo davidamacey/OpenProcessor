@@ -375,8 +375,9 @@ covers_hooks = []
 [[tier]]
 name = "py-gpu"
 kind = "pytest"
-select = "gpu"
-paths = ["tests/gpu"]
+# live_engine: tests/live/test_vision_*.py, on the same stack and built images
+select = "gpu or live_engine"
+paths = ["tests/gpu", "tests/live"]
 round = "stack-gpu"
 ci = "none: needs a card"
 needs = [

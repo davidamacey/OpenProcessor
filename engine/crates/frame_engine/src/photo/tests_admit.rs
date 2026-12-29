@@ -6,10 +6,10 @@ use super::*;
 use crate::admission::RUN_MARGIN;
 
 /// The decoded frame of [`photo`]: 1000 x 750, three bytes a pixel.
-const FRAME_BYTES: u64 = 1000 * 750 * 3;
+pub(super) const FRAME_BYTES: u64 = 1000 * 750 * 3;
 
 /// Bytes as the budget holds them: whole KiB, rounded up.
-fn held(bytes: u64) -> u64 {
+pub(super) fn held(bytes: u64) -> u64 {
     bytes.div_ceil(1024) * 1024
 }
 
@@ -129,10 +129,18 @@ fn a_photo_with_derived_still_writes_its_thumbnails_and_its_placeholder() {
     assert_eq!(later(&photo), [360, 100]);
 }
 
+/// A request of the product's 60 s with `left` of them left.
+fn due_in(left: Duration) -> RequestClock {
+    let gone = Duration::from_secs(60).saturating_sub(left);
+    let arrived = Instant::now().checked_sub(gone).expect("a past instant");
+    RequestClock::start(arrived, 60.0)
+}
+
 /// A photo whose request has `left` seconds left.
 fn photo_due_in(left: f64) -> Photo {
+    let clock = due_in(Duration::from_secs_f64(left));
     Photo {
-        request: Arc::new(RequestState::new(RequestClock::start(Instant::now(), left))),
+        request: Arc::new(RequestState::new(clock)),
         ..photo(FRAME)
     }
 }
@@ -187,14 +195,14 @@ async fn a_photo_too_late_to_wait_is_still_served_when_the_budget_is_free() {
 async fn the_host_budgets_overload_text_says_the_wait_too() {
     let host = HostDecodeBudget::new(1024, 4.0, Gauge::default());
     let wait = |left: Duration| {
-        let clock = RequestClock::start(Instant::now(), (RUN_MARGIN + left).as_secs_f64());
-        clock.admission_wait(Duration::from_secs(4), Instant::now())
+        due_in(RUN_MARGIN + left).admission_wait(Duration::from_secs(4), Instant::now())
     };
     let _held = host
-        .admit(1024, wait(Duration::from_secs(20)))
+        .admit(1024, wait(Duration::from_secs(20)), TurnClass::Bulk)
         .await
         .expect("free");
-    let Err(HostRefusal::Overload(o)) = host.admit(1, wait(Duration::ZERO)).await else {
+    let Err(HostRefusal::Overload(o)) = host.admit(1, wait(Duration::ZERO), TurnClass::Bulk).await
+    else {
         panic!("the budget is taken");
     };
     assert_eq!(

@@ -331,7 +331,12 @@ class RustEngine:
     target: str
 
     def __init__(
-        self, binary: Path, tmp: Path, settings: Settings, extra_env: dict[str, str] | None = None
+        self,
+        binary: Path,
+        tmp: Path,
+        settings: Settings,
+        extra_env: dict[str, str] | None = None,
+        args: tuple[str, ...] = (),
     ) -> None:
         self.channel: grpc.aio.Channel | None = None
         port, metrics = free_ports(2)
@@ -353,7 +358,7 @@ class RustEngine:
         }
         self._log = self.log.open('wb')
         self.proc = subprocess.Popen(  # the release binary of this checkout, a fixed argument list
-            [str(binary), '--pipeline', 'stub', '--stub-not-ready-file', str(self.not_ready_file)],
+            [str(binary), '--pipeline', 'stub', '--stub-not-ready-file', str(self.not_ready_file), *args],
             env=env, stdout=self._log, stderr=subprocess.STDOUT,
         )  # fmt: skip
 

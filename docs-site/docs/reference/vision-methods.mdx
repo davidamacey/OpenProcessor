@@ -65,7 +65,8 @@ the model that defines it and whether vectors have length 1. Compare two vectors
 model revision are both equal. A face vector and an image vector are of different spaces.
 
 **Batches** answer with exactly one entry per item, in the order of the request. Read `status` first: an item that
-failed has no result, and a failed picture in `Score` has a row of zeros.
+failed has no result, and a failed picture in `Score` has a row of zeros. An empty list, and a blank text in
+`EmbedText` or `Score`, refuse the whole call with `REQUEST_MALFORMED`.
 
 **Unknown values.** Enumerations may gain values; treat an unknown one as unspecified. Reasons may be added; treat
 an unknown one by its status code.

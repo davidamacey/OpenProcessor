@@ -30,13 +30,41 @@ pub struct InputTensor<'a> {
     pub body: Option<&'a Bytes>,
 }
 
-/// How a call asks to be queued: who it belongs to and how long it may wait for company. The
-/// filling turns it into its scheduler's terms, so the interface stays free of them.
+/// How urgent a call is, highest first: the classes of the shared service's contract. An enum of this
+/// crate's own, because it may not depend on the scheduler; the filling maps it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum TurnClass {
+    /// A live source that drops what comes late (a camera).
+    Live,
+    /// A person waits for the answer.
+    Interactive,
+    /// Work nobody waits for by the second: what every photo being ingested is.
+    #[default]
+    Bulk,
+    /// Reprocessing, behind everything else.
+    Backfill,
+}
+
+impl TurnClass {
+    /// Whether work of this class lets the waiting work of a person or of a live source pass it.
+    #[must_use]
+    pub const fn gives_way(self) -> bool {
+        match self {
+            Self::Live | Self::Interactive => false,
+            Self::Bulk | Self::Backfill => true,
+        }
+    }
+}
+
+/// How a call asks to be queued: who it belongs to, how urgent it is and how long it may wait for
+/// company. The filling turns it into its scheduler's terms, so the interface stays free of them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CallTurn {
     /// The round-robin key of the call's owner: calls of different owners take turns in the model's
     /// queue. `None` is the filling's default owner, which every photo shares.
     pub owner: Option<[u8; 16]>,
+    /// The class the call waits in, ahead of or behind the calls of other classes.
+    pub class: TurnClass,
     /// How long the call may wait for a preferred batch to fill, from its submission; `None` is the
     /// model's configured delay. A caller that has nothing to gain from waiting passes zero.
     pub delay: Option<Duration>,

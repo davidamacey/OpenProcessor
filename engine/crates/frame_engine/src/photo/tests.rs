@@ -144,6 +144,8 @@ async fn assert_released(b: &Bed) {
     assert_eq!(b.flow.budget.bytes_in_use(), 0, "budget bytes held");
     assert_eq!(b.flow.budget.workers_in_use(), 0, "worker slots held");
     assert_eq!(b.flow.host.bytes_in_use(), 0, "host decode bytes held");
+    assert_eq!(b.flow.budget.gate_in_use(), (0, 0), "the gate held");
+    assert_eq!(b.flow.host.gate_in_use(), (0, 0), "the host gate held");
 }
 
 #[tokio::test]
@@ -638,6 +640,29 @@ async fn a_rejected_detector_call_fails_detect_and_embed_crops_only() {
 }
 
 #[tokio::test]
+async fn a_rejected_detector_call_answers_nothing_for_crop_vectors_the_plan_did_not_ask_for() {
+    let b = bed();
+    b.fake.set(|s| {
+        s.fail.insert(
+            "det".into(),
+            CallError::Model {
+                code: "Internal".into(),
+                message: "boom".into(),
+            },
+        );
+    });
+    let answer = b.flow.process(photo(FRAME)).await.expect("answer");
+    assert_eq!(
+        answer.branches,
+        BTreeMap::from([
+            ("detect".to_owned(), BranchState::Error(MODEL_ERROR)),
+            ("embed_frame".to_owned(), BranchState::Ok),
+        ])
+    );
+    assert_released(&b).await;
+}
+
+#[tokio::test]
 async fn each_encoder_fails_alone() {
     let b = bed();
     b.fake.set(|s| {
@@ -725,6 +750,7 @@ async fn a_busy_model_fails_the_photo_as_an_overload_and_needs_no_probe() {
     };
     assert_eq!(overload.cause, "model");
     assert!(overload.detail.contains("queue full"), "{overload}");
+    assert_eq!(overload.retry_after, Duration::from_millis(50));
     assert_eq!(
         b.fake.wakes.load(Ordering::SeqCst),
         0,
@@ -888,6 +914,8 @@ mod detectors;
 mod expressions;
 #[path = "faces_tests.rs"]
 mod faces;
+#[path = "tests_gate.rs"]
+mod gate;
 #[path = "host_tests.rs"]
 mod host;
 #[path = "tests_keyed.rs"]

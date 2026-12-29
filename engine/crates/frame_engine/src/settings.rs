@@ -500,7 +500,7 @@ impl Env<'_> {
         Ok(value)
     }
 
-    fn boolean(&self, name: &str, default: bool) -> Result<bool, SettingsError> {
+    pub(crate) fn boolean(&self, name: &str, default: bool) -> Result<bool, SettingsError> {
         let Some(raw) = self.raw(name) else {
             return Ok(default);
         };

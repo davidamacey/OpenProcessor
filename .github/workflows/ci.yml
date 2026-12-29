@@ -47,6 +47,12 @@ jobs:
               - 'engine/**'
               - 'tests/native/**'
               - 'contracts/json/frame_engine_*.json'
+              # what else the marker `native` reads: the client of tests/vision_client and of the
+              # conformance kit's test, the spaces compiled into the engine, the model configs it loads
+              - 'clients/python/**'
+              - 'tests/vision_client/**'
+              - 'contracts/json/vision_spaces.json'
+              - 'models/*/config.pbtxt'
               - '.github/workflows/ci.yml'
 
   # Docs-only PRs: the tests that read docs (found by content, so a new one is picked up)

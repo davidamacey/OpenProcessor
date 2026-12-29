@@ -68,6 +68,11 @@ spec:
             {{- if $e.preload }}
             - {name: OP_FRAME_ENGINE_PRELOAD, value: {{ $e.preload | quote }}}
             {{- end }}
+            # The encoder and model names the API runs with: the task layer answers with the same ones.
+            - {name: OP_CORE_ENCODER, value: {{ .Values.config.coreEncoder | quote }}}
+            {{- range $k, $v := .Values.extraEnv }}
+            - {name: {{ $k }}, value: {{ $v | quote }}}
+            {{- end }}
             - {name: OP_FRAME_ENGINE_LANDING_ROOT, value: /data/store/landing}
             - {name: OP_FRAME_ENGINE_SOURCE_ROOT, value: /data/keys}
             - {name: OP_STORAGE_URL, value: {{ .Values.storage.url | quote }}}

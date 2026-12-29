@@ -133,6 +133,15 @@ def test_the_video_service_is_added_to_the_install_by_the_overlay(speed_plan: st
     assert engine['volumes'] == ['${OP_SPEED_VIDEO_DIR:?set OP_SPEED_VIDEO_DIR}:/bench-data:ro']
 
 
+def test_the_video_client_signs_in_with_the_secret_of_the_install_it_calls(speed_plan: str) -> None:
+    """The engine of an install asks every caller for a secret, the video service's callers too."""
+    (video,) = [line for line in command_lines(speed_plan) if 'bench3.video_hold' in line]
+    assert re.search(
+        r'env OP_FRAME_ENGINE_CLIENT_SECRET_FILE=\S+/inst/fresh/secrets/engine/clients/openprocessor ',
+        video,
+    ), video
+
+
 def test_the_12_gb_leak_check_installs_its_own_small_install_and_takes_it_down(
     speed_plan: str,
 ) -> None:

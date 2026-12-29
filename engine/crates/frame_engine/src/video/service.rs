@@ -38,6 +38,8 @@ use super::stage::{
     StopCause, TrackStage, cause_of,
 };
 use super::vectors::TrackVectors;
+use crate::front::Keepalive;
+use crate::front::door::Door;
 
 /// What an analyser made of one frame.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -782,7 +784,7 @@ type AnalyseStream = Pin<Box<dyn Stream<Item = Item> + Send + 'static>>;
 /// The largest message either way: a still of a 4K frame is a few megabytes.
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
-/// Serves the service on `listener` until `shutdown` completes, then drains: waiting requests are
+/// Serves the service behind `door` on `listener` until `shutdown` completes, then drains: waiting requests are
 /// refused, running videos get `grace` to end (each ends at its next window), then the rest are
 /// stopped and the connections close.
 ///
@@ -791,22 +793,26 @@ const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 /// The gRPC server fails while serving.
 pub async fn serve(
     listener: tokio::net::TcpListener,
+    door: &Door,
     service: VideoService,
     grace: Duration,
     shutdown: impl Future<Output = ()>,
 ) -> Result<(), tonic::transport::Error> {
-    let router = tonic::transport::Server::builder().add_service(
-        VideoEngineServer::new(service.clone())
-            .max_decoding_message_size(MAX_MESSAGE_BYTES)
-            .max_encoding_message_size(MAX_MESSAGE_BYTES),
-    );
+    let keepalive = Keepalive::default();
+    let router = tonic::transport::Server::builder()
+        .http2_keepalive_interval(Some(keepalive.interval))
+        .http2_keepalive_timeout(Some(keepalive.timeout))
+        .layer(door.clone())
+        .add_service(
+            VideoEngineServer::new(service.clone())
+                .max_decoding_message_size(MAX_MESSAGE_BYTES)
+                .max_encoding_message_size(MAX_MESSAGE_BYTES),
+        );
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let server = router.serve_with_incoming_shutdown(
-        tokio_stream::wrappers::TcpListenerStream::new(listener),
-        async {
+    let server =
+        router.serve_with_incoming_shutdown(crate::front::serve::incoming(listener), async {
             let _ = stopped.await;
-        },
-    );
+        });
     tokio::pin!(server);
     tokio::select! {
         ended = &mut server => return ended,

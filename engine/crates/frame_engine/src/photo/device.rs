@@ -17,7 +17,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use gpu_frame::{
-    CallError, CallSuppression, CancelToken, JobError, JobHandle, OutputTensor, Refused, SliceError,
+    CallError, CallSuppression, CallTurn, CancelToken, InferCall, InputTensor, JobError, JobHandle,
+    OutputTensor, Refused, SliceError,
 };
 use tokio::time::Instant;
 
@@ -246,6 +247,22 @@ pub struct ModelCall<I> {
     /// What the call asks a detector's suppression to use ([`CallSuppression::NONE`] for the
     /// model's own).
     pub suppression: CallSuppression,
+    /// Whose call it is and how urgent: the photo's.
+    pub turn: CallTurn,
+}
+
+impl<I> ModelCall<I> {
+    /// This call as the models take it, reading `inputs` (its slice).
+    pub fn as_infer<'a>(&'a self, inputs: &'a [InputTensor<'a>]) -> InferCall<'a> {
+        InferCall {
+            model: &self.model,
+            inputs,
+            outputs: &self.outputs,
+            deadline: self.deadline,
+            turn: self.turn,
+            suppression: self.suppression,
+        }
+    }
 }
 
 /// What a pool job returns: a handle to wait on, or why it was not accepted; inside, the job's result or the GPU fault.

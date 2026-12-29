@@ -887,6 +887,7 @@ async fn serve_clips_through_the_service() {
                 "fp32"
             },
             on_run_end: video_rig::metrics_sink(),
+            door: video_rig::open_door(),
         },
     )
     .expect("start");

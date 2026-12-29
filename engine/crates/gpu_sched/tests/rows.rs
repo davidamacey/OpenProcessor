@@ -2,7 +2,7 @@
 //! a request's batch dimension counts toward the batch, and the delay timer starts at the oldest
 //! request.
 //!
-//! The fairness cases at the end are the starvation proof: photos and videos share the ingest class
+//! The fairness cases at the end are the starvation proof: photos and videos share the bulk class
 //! and take turns by fairness key whichever of them floods the model.
 
 #![expect(
@@ -33,10 +33,10 @@ fn owner(n: u8) -> FairnessKey {
     FairnessKey([n; 16])
 }
 
-/// An ingest item of `rows` rows, from `who`, with its own `delay`.
+/// A bulk item of `rows` rows, from `who`, with its own `delay`.
 fn call(who: u8, key: u8, rows: u32, delay: Option<Duration>, id: u32) -> Submission<u32, u8> {
     Submission {
-        class: Class::Ingest,
+        class: Class::Bulk,
         fairness: owner(who),
         key,
         rows: NonZeroU32::new(rows).unwrap(),

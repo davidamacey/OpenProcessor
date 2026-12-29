@@ -2,6 +2,7 @@
 
 use std::error::Error;
 use std::fmt;
+use std::path::PathBuf;
 
 use tonic::Code;
 
@@ -19,6 +20,15 @@ pub enum ConfigError {
     },
     /// A pool must have at least one channel and one in-flight permit.
     Empty(&'static str),
+    /// The client's name cannot travel in a call entry.
+    ClientName(String),
+    /// The client's secret file cannot be used.
+    Secret {
+        /// The file.
+        path: PathBuf,
+        /// Why, without a byte of its content.
+        reason: String,
+    },
 }
 
 impl fmt::Display for ConfigError {
@@ -26,6 +36,12 @@ impl fmt::Display for ConfigError {
         match self {
             Self::Url { url, reason } => write!(f, "engine address {url:?}: {reason}"),
             Self::Empty(what) => write!(f, "{what} must be at least 1"),
+            Self::ClientName(name) => {
+                write!(f, "engine client name {name:?} is not one line of ASCII")
+            }
+            Self::Secret { path, reason } => {
+                write!(f, "engine client secret file {}: {reason}", path.display())
+            }
         }
     }
 }

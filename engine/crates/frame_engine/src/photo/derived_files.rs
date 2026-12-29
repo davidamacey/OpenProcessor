@@ -283,7 +283,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn sha256_hex(text: &str, chars: usize) -> String {
+pub(crate) fn sha256_hex(text: &str, chars: usize) -> String {
     let mut full = hex(&Sha256::digest(text.as_bytes()));
     full.truncate(chars);
     full

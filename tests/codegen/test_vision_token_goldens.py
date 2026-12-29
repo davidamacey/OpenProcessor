@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+import ftfy
 import pytest
 import vision_token_goldens as gen
 
@@ -21,6 +22,12 @@ COMMITTED: dict[str, Any] = json.loads(gen.OUT.read_text(encoding='utf-8'))
 CASES: list[dict[str, Any]] = COMMITTED['cases']
 TOWERS: dict[str, dict[str, Any]] = COMMITTED['towers']
 START, END = 49406, 49407
+#: ftfy's fixes of characters, as its explanation names them. Surrogates are not among them: a
+#: text that holds one is not text the engine can be sent.
+CHARACTER_FIXES = {
+    'unescape_html', 'fix_c1_controls', 'fix_latin_ligatures', 'fix_character_width',
+    'uncurl_quotes', 'fix_line_breaks', 'remove_terminal_escapes', 'remove_control_chars', 'NFC',
+}  # fmt: skip
 
 
 def test_the_committed_file_is_what_the_generator_renders() -> None:
@@ -79,10 +86,29 @@ def test_the_pe_numbers_agree_with_the_ones_recorded_from_pe_itself() -> None:
     assert [r['text'] for r in recorded if by_text[r['text']] != r['ids']] == []
 
 
-def test_a_known_difference_names_the_fix_the_engine_does_not_make() -> None:
+def test_the_mark_is_on_exactly_the_lines_whose_cleaning_needs_the_repair() -> None:
+    wrong = [
+        c['text']
+        for c in CASES
+        if c['pe'].get('known_difference', False)
+        != (gen.clean_without_repair(c['text']) != c['pe']['cleaned'])
+    ]
+    assert wrong == []
+
+
+def test_the_marked_lines_are_broken_encodings_only() -> None:
     marked = [c for c in CASES if c['pe'].get('known_difference')]
-    assert 0 < len(marked) < len(CASES) // 5
-    assert all(c['pe']['ftfy_steps'] for c in marked)
-    assert {c['kind'] for c in marked} >= {'mojibake', 'typography', 'control'}
+    assert marked
+    assert {c['kind'] for c in marked} <= {'mojibake', 'recorded'}
+    # Each names a step that is not one of the character fixes: a part of the repair.
+    assert all(set(c['pe']['ftfy_steps']) - CHARACTER_FIXES for c in marked)
     assert not any('known_difference' in c['mobileclip'] for c in CASES)
-    assert not any(c['pe'].get('known_difference') for c in CASES if c['kind'] == 'class_name')
+
+
+def test_the_corpus_holds_a_line_for_every_character_fix_the_engine_makes() -> None:
+    made = {
+        step.parameter
+        for c in CASES
+        for step in ftfy.fix_and_explain(c['text'], fix_encoding=False).explanation or []
+    }
+    assert made == CHARACTER_FIXES

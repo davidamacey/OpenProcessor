@@ -518,6 +518,9 @@ mod tests {
     /// A client whose channel is never used: the row builder reads counters, not the network.
     fn unreachable_client() -> Client {
         let channel = tonic::transport::Endpoint::from_static("http://127.0.0.1:1").connect_lazy();
-        Client::new(channel)
+        crate::proto::grpc_inference_service_client::GrpcInferenceServiceClient::with_interceptor(
+            channel,
+            op_engine_client::SignIn::default(),
+        )
     }
 }

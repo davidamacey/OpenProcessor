@@ -29,6 +29,7 @@ repos:
     rev: v6.0.0
     hooks:
       # the corpus of engine/crates/frame_engine/tests/golden/formats holds exact bytes (tests hash them);
+      # engine/crates/frame_engine/assets/clip is tokenizer.json as Hugging Face publishes it, with no final newline
       # engine/crates/libraw_sys/LibRaw is LibRaw 0.22.3's release source, byte-identical to the tarball
       # (its SHA-256 is pinned in engine/crates/libraw_sys/VERSION), with CRLF files and no final newline
       # in some: a fixer would change third-party bytes the pin vouches for
@@ -39,7 +40,7 @@ repos:
       - id: end-of-file-fixer
         language: python
         priority: 2
-        exclude: ^(.*\.md|.*\.txt|src/static/docs/|engine/crates/frame_engine/tests/golden/formats/|engine/crates/libraw_sys/LibRaw/)
+        exclude: ^(.*\.md|.*\.txt|src/static/docs/|engine/crates/frame_engine/assets/clip/|engine/crates/frame_engine/tests/golden/formats/|engine/crates/libraw_sys/LibRaw/)
       - id: check-yaml
         language: python
         priority: 100
@@ -128,6 +129,21 @@ repos:
         priority: 5
         types_or: [c++, c, proto]
         files: ^engine/video_engine/.*\.(cpp|hpp|h|proto)$
+
+  # The shared engine's contract (engine/crates/op_vision_proto): buf lints and formats it, pinned by the commit
+  # of its tag. `buf-breaking` is added by the change that freezes the package as op.vision.v1
+  # (tests/test_vision_contract_guard.py holds the two together). https://buf.build/docs/
+  - repo: https://github.com/bufbuild/buf
+    rev: 494aebd61a97f37ecc89458445b1a659d9d23633  # v1.76.0
+    hooks:
+      - id: buf-format
+        priority: 5
+        files: ^engine/crates/op_vision_proto/
+        args: [engine/crates/op_vision_proto]
+      - id: buf-lint
+        priority: 100
+        files: ^engine/crates/op_vision_proto/
+        args: [engine/crates/op_vision_proto]
 
   # YAML style and structure (compose files, workflows, monitoring, configs), with the rules of
   # .yamllint.yaml. check-yaml above only proves the file parses. https://yamllint.readthedocs.io/

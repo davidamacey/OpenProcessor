@@ -114,12 +114,13 @@ preload+=,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_te
 # the models that only the single-task plans of make_plans.py name
 preload+=,yolo26_small_pose,yolov11_small_trt_end2end,plate_reader
 
-# The door of a shared engine: two clients, both operators because the load client calls ModelInfer. An image
+# The door of a shared engine: the load client (bench-bulk), a person's app and another app in bulk (the fairness
+# row), all operators because the load client and the fairness row call ModelInfer. An image
 # built before the door ignores the setting. A secret already written is kept, so a second engine shares it.
 (umask 077 && mkdir -p "$BENCH_CLIENT_DIR")
 clients=$BENCH_CLIENT_DIR/clients.toml
 : > "$clients"
-for spec in bench-bulk:bulk:128 bench-person:interactive:4; do
+for spec in bench-bulk:bulk:128 bench-person:interactive:4 bench-app:bulk:32; do
     IFS=: read -r client max_class max_in_flight <<< "$spec"
     secret=$BENCH_CLIENT_DIR/$client
     [[ -s $secret ]] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$secret"
@@ -130,7 +131,7 @@ for spec in bench-bulk:bulk:128 bench-person:interactive:4; do
     mounts+=(-v "$secret:/run/bench-clients/$client:ro")
 done
 # The engine refuses a secret that other users can read; its image runs as uid 1000, which must own these files.
-chmod 600 "$clients" "$BENCH_CLIENT_DIR/bench-bulk" "$BENCH_CLIENT_DIR/bench-person"
+chmod 600 "$clients" "$BENCH_CLIENT_DIR/bench-bulk" "$BENCH_CLIENT_DIR/bench-person" "$BENCH_CLIENT_DIR/bench-app"
 mounts+=(-v "$clients:/run/bench-clients/clients.toml:ro")
 
 docker run -d --name "$ENGINE_NAME" \

@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use gpu_frame::{
     AllocError, CallTurn, Charge, Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders,
-    Event, FramePool, InputArena, SliceError, Stream, WaitOnDrop,
+    Event, FramePool, InputArena, SliceError, Stream, TurnClass, WaitOnDrop,
 };
 use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
@@ -633,6 +633,7 @@ fn submit_jobs<C: VideoCalls>(
                     outputs: job.outputs,
                     turn: CallTurn {
                         owner: Some(writer.owner),
+                        class: TurnClass::Bulk,
                         delay: Some(VIDEO_CALL_DELAY),
                     },
                     ready: Arc::clone(&ready),

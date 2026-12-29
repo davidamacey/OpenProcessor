@@ -292,6 +292,9 @@ step_sh() {
     local label=$1 timeout_s=$2 script=$3
     _step 0 "$label" "$timeout_s" bash -c "$script"
 }
+# engine_sign_in DIR: the variable that signs in a program which calls the engine of the stack or install in DIR itself
+# (every engine a round starts has a clients file): the secret of the product's own client.
+engine_sign_in() { printf 'OP_FRAME_ENGINE_CLIENT_SECRET_FILE=%q' "$1/secrets/engine/clients/openprocessor"; }
 step_sh_pinned() {
     local label=$1 timeout_s=$2 script=$3
     _step 1 "$label" "$timeout_s" bash -c "$script"

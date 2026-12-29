@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use bytes::Bytes;
-use gpu_frame::{CallError, CancelToken, OutputTensor};
+use gpu_frame::{
+    CallError, CallSuppression, CallTurn, CancelToken, InferCall, InputTensor, OutputTensor,
+};
 use tokio::sync::Notify;
 
 use crate::admission::{Overload, RequestClock};
@@ -116,15 +118,36 @@ pub struct TensorCall {
     pub outputs: Vec<String>,
     /// When the request must be answered by.
     pub deadline: tokio::time::Instant,
+    /// Whose call it is and how urgent.
+    pub turn: CallTurn,
 }
 
-/// What a failed model call means to the caller of `model`: a busy model is an overload (retried),
-/// a gone server or an unknown model `UNAVAILABLE`, a refusal by the model an engine error.
+impl TensorCall {
+    /// This call as the models take it, its `inputs` already in slots, asking for `outputs`.
+    pub fn as_infer<'a>(
+        &'a self,
+        inputs: &'a [InputTensor<'a>],
+        outputs: &'a [&'a str],
+    ) -> InferCall<'a> {
+        InferCall {
+            model: &self.model,
+            inputs,
+            outputs,
+            deadline: self.deadline,
+            turn: self.turn,
+            suppression: CallSuppression::NONE,
+        }
+    }
+}
+
+/// What a failed model call means to the caller of `model`: a busy model is an overload (retried
+/// after the queue's own hint), a gone server or an unknown model `UNAVAILABLE`, a refusal by the model an engine error.
 pub fn call_failure(model: &str, error: CallError) -> PipelineError {
     match error {
-        CallError::Overload { .. } => PipelineError::Overload(Overload {
+        CallError::Overload { retry_after, .. } => PipelineError::Overload(Overload {
             cause: "model".into(),
             detail: format!("{model}: {error}"),
+            retry_after,
         }),
         CallError::Model { code, message } if code != "NotFound" => {
             PipelineError::Engine(format!("{model}: model error {code}: {message}"))
@@ -146,26 +169,42 @@ pub struct PhotoAnswer {
     pub outputs: Vec<(String, Tensor)>,
 }
 
-/// The state of one request that every stage reads: its deadline, the stage it is in, and
-/// whether its caller is gone (the stream ended or the deadline passed). Each hand-off checks
+/// The state of one request that every stage reads: its deadline, whose it is and how urgent, the
+/// stage it is in, and whether its caller is gone (the stream ended or the deadline passed). Each hand-off checks
 /// the cancel token (`gpu_frame`'s pools check it before a job starts) and releases what the
 /// photo holds instead of starting work.
 #[derive(Debug)]
 pub struct RequestState {
     /// The request's deadline and arrival time.
     pub clock: RequestClock,
+    turn: CallTurn,
     stage: Mutex<&'static str>,
     cancelled: CancelToken,
 }
 
 impl RequestState {
-    /// A state for a request with `clock`, in stage `queue`, not cancelled.
+    /// A state for a request with `clock`, in stage `queue`, not cancelled, of nobody in particular
+    /// and in the class of an ingest ([`CallTurn::default`]).
     pub fn new(clock: RequestClock) -> Self {
         Self {
             clock,
+            turn: CallTurn::default(),
             stage: Mutex::new("queue"),
             cancelled: CancelToken::new(),
         }
+    }
+
+    /// This request with whose it is and how urgent: its place at the budgets and in every model's
+    /// queue.
+    #[must_use]
+    pub fn with_turn(mut self, turn: CallTurn) -> Self {
+        self.turn = turn;
+        self
+    }
+
+    /// Whose request it is and how urgent; every model call of it carries this.
+    pub fn turn(&self) -> CallTurn {
+        self.turn
     }
 
     /// The stage the request last entered (`op_frame_engine_request_deadlines` is labelled by it).
@@ -218,6 +257,19 @@ pub struct Photo {
     pub request: std::sync::Arc<RequestState>,
 }
 
+/// The card a pipeline runs on, as it is now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardFacts {
+    /// The product name the driver gives.
+    pub name: String,
+    /// The card's memory, bytes.
+    pub total_bytes: u64,
+    /// What the engine may lease of it, bytes.
+    pub budget_bytes: u64,
+    /// What its models hold of that, bytes.
+    pub held_bytes: u64,
+}
+
 /// What the front calls to answer a photo and to learn whether it can take work.
 pub trait Pipeline: Send + Sync + 'static {
     /// Whether the pipeline can take work: the health check has run and the context is not
@@ -235,6 +287,11 @@ pub trait Pipeline: Send + Sync + 'static {
     /// The model repository the front serves (`RepositoryIndex`, `RepositoryModelLoad`, ...); none
     /// answers those calls `UNIMPLEMENTED`.
     fn repository(&self) -> Option<Arc<dyn ModelRepository>> {
+        None
+    }
+
+    /// The card the models run on; `None` without one, or when it does not answer.
+    fn card(&self) -> Option<CardFacts> {
         None
     }
 
@@ -305,6 +362,8 @@ pub trait Pipeline: Send + Sync + 'static {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -317,6 +376,19 @@ mod tests {
         state.cancel();
         assert!(state.cancelled());
         assert_eq!(state.arrived(), state.clock.arrived);
+    }
+
+    #[test]
+    fn an_overload_keeps_the_queues_hint() {
+        let busy = CallError::Overload {
+            retry_after: Duration::from_millis(40),
+            detail: "queue full".into(),
+        };
+        let PipelineError::Overload(overload) = call_failure("det", busy) else {
+            panic!("a busy model is an overload");
+        };
+        assert_eq!(overload.retry_after, Duration::from_millis(40));
+        assert_eq!(overload.cause, "model");
     }
 
     #[test]

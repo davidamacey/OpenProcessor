@@ -404,7 +404,7 @@ mod tests {
                 BatchItem {
                     item: Call { reply },
                     rows,
-                    class: Class::Ingest,
+                    class: Class::Bulk,
                     queued: Duration::ZERO,
                 }
             })

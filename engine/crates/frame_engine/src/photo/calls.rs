@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpu_frame::input_arena::free_list::aligned;
-use gpu_frame::{CallError, CallSuppression, OutputTensor, SlabState, SliceError};
+use gpu_frame::{CallError, CallSuppression, CallTurn, OutputTensor, SlabState, SliceError};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -35,7 +35,7 @@ use crate::admission::Overload;
 use crate::branches::InputSpec;
 use crate::branches::detect;
 use crate::metrics::{ByModelCall, Metrics};
-use crate::pipeline::PipelineError;
+use crate::pipeline::{PipelineError, call_failure};
 use crate::wire::EnginePlan;
 use crate::wire::plan::SuppressionSpec;
 
@@ -89,6 +89,8 @@ pub struct PhotoCalls<D: Device> {
     slots: Vec<Slot<D::Input>>,
     /// What the plan asks each detector's suppression to use, by the owner of its calls.
     suppression: Vec<(&'static str, CallSuppression)>,
+    /// Whose photo it is and how urgent; every call carries it.
+    turn: CallTurn,
 }
 
 /// `bytes` as the region counts them in use: rounded up to its alignment (a slice it gave never
@@ -129,6 +131,7 @@ impl<D: Device> PhotoCalls<D> {
             open: VecDeque::new(),
             slots: Vec::new(),
             suppression: Vec::new(),
+            turn: CallTurn::default(),
         }
     }
 
@@ -137,6 +140,13 @@ impl<D: Device> PhotoCalls<D> {
     #[must_use]
     pub fn asking(mut self, suppression: Vec<(&'static str, CallSuppression)>) -> Self {
         self.suppression = suppression;
+        self
+    }
+
+    /// These calls queued as `turn` says: the photo's owner and class.
+    #[must_use]
+    pub fn turned(mut self, turn: CallTurn) -> Self {
+        self.turn = turn;
         self
     }
 
@@ -250,10 +260,10 @@ impl<D: Device> PhotoCalls<D> {
                     Err(refused) => refused,
                 };
                 self.log_refusal("slab overload", bytes, stage, &refused.state);
-                Err(Stop::Fail(PipelineError::Overload(Overload {
-                    cause: "slab".into(),
-                    detail: overload.to_string(),
-                })))
+                Err(Stop::Fail(PipelineError::Overload(Overload::of_limit(
+                    "slab",
+                    overload.to_string(),
+                ))))
             }
         }
     }
@@ -333,6 +343,7 @@ impl<D: Device> PhotoCalls<D> {
             outputs,
             deadline: self.deadline,
             suppression,
+            turn: self.turn,
         };
         let running = Running(tokio::spawn(Arc::clone(&self.device).infer(call)));
         self.slots.push(Slot::Open {
@@ -426,12 +437,7 @@ impl<D: Device> PhotoCalls<D> {
                     }
                     // a busy model is retryable and the server is alive: `RESOURCE_EXHAUSTED`,
                     // as every other overload of the engine
-                    CallError::Overload { .. } => {
-                        Err(Stop::Fail(PipelineError::Overload(Overload {
-                            cause: "model".into(),
-                            detail: format!("{model}: {e}"),
-                        })))
-                    }
+                    CallError::Overload { .. } => Err(Stop::Fail(call_failure(&model, e))),
                     _ => Err(Stop::Fail(PipelineError::ModelServerUnavailable(format!(
                         "{model}: {e}"
                     )))),

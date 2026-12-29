@@ -6,11 +6,14 @@
 
 use std::collections::BTreeMap;
 
+use frame_engine::front::door::Door;
 use frame_engine::metrics::{
     ByCode, ByContainer, ByImage, ByKind, ByModelCall, ByOutcome, ByRefusal, Metrics,
 };
 use frame_engine::models::metrics::{ByExecutor, ByModel};
 use serde_json::Value;
+use tonic::body::Body;
+use tower_http::auth::AsyncAuthorizeRequest;
 
 const FAMILIES: &str = include_str!("golden/metrics_families.json");
 
@@ -20,6 +23,11 @@ type Seen = BTreeMap<String, (String, Option<Vec<String>>)>;
 /// A registry with a sample in every labelled family, so its label names show.
 fn used() -> std::sync::Arc<Metrics> {
     let m = Metrics::new();
+    let mut door = Door::open(None, &m.door).expect("no file to read");
+    let call = http::Request::post("/a.Service/Call")
+        .body(Body::empty())
+        .expect("a call");
+    assert!(door.authorize(call).into_inner().is_err(), "no such method");
     let by_outcome = |o: &str| ByOutcome { outcome: o.into() };
     m.publish_plan(&["detect".to_owned(), "embed_frame".to_owned()], 0.5);
     m.budget_waits.get_or_create(&by_outcome("admitted")).inc();

@@ -317,8 +317,10 @@ and the reason, never on the message text. The retryable reasons are:
 | `MODEL_LOADING` | a model that loads on first use is still loading |
 | `ENGINE_NOT_READY`, `ENGINE_DRAINING`, `ENGINE_RESTARTING` | the engine is starting, stopping or recovering |
 
-A batch answer (`Text`, `Score`, `Analyze`) does not fail as a whole: each item or task has its own reason and
-`retry_delay`. A person who waits should give up after a few attempts. Bulk work may go on until its own deadline.
+A batch answer (`Text`, `Score`, `Analyze`) does not fail because one of its items or tasks did: each has its own
+reason and `retry_delay`. The deadline is one for the whole call, and a call that runs out of it ends as a whole,
+with no items. The engine works on four pictures of a batch at a time, so give a long batch a long deadline. A
+person who waits should give up after a few attempts. Bulk work may go on until its own deadline.
 
 On a channel you open yourself, gRPC can retry `UNAVAILABLE` for you with a
 [retry policy](https://grpc.io/docs/guides/retry/). Do not list `RESOURCE_EXHAUSTED` there: it also covers a
