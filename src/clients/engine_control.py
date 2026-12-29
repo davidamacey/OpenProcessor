@@ -77,7 +77,7 @@ LOAD_FAILURE_STATUSES: Final = frozenset(
 
 #: The figures of the governor's two refusals of a load (``gpu_runtime::VramError``): the bytes asked for,
 #: and what the load could have had. A device that is full refuses when the request, the leases still to be
-#: allocated and the headroom pass what it reports free. A test reads the formats from the Rust source.
+#: allocated and what must stay free pass what it reports free. A test reads the formats from the Rust source.
 _DEVICE_FULL = re.compile(
     r'(\d+) bytes requested but the device reports (\d+) free, of which (\d+) are leased to '
     r'allocations still being made and (\d+) must stay free'

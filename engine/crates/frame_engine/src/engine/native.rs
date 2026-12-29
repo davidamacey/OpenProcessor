@@ -71,7 +71,7 @@ pub struct NativeConfig {
 pub struct Probes {
     /// Free and total device memory, for the ledger's budget.
     pub vram: Arc<dyn VramProbe>,
-    /// What the frame pool holds, checked against its declaration.
+    /// What the frame pool holds: checked against its declaration, and the rest of it kept free.
     pub pool: Arc<dyn MemoryProbe>,
 }
 

@@ -363,7 +363,8 @@ def test_the_figures_are_read_from_both_refusals_the_governor_writes() -> None:
         'usable': 3 * 1024 * 1024,
         'free': 9 * 1024 * 1024,
         'pending': 1024 * 1024,
-        'headroom': 3 * 1024 * 1024,
+        'keep_free': 3 * 1024 * 1024,
+        'unfilled': 2 * 1024 * 1024,
     }
     (device,) = (f for f in formats if 'must stay free' in f)
     (budget,) = (f for f in formats if 'leased of a' in f)
@@ -371,7 +372,7 @@ def test_the_figures_are_read_from_both_refusals_the_governor_writes() -> None:
     device_full = EngineControlError(device.format(**figures))
     over_budget = EngineControlError(budget.format(**figures))
 
-    # what the load could have had: the free bytes less the pending leases and the headroom
+    # what the load could have had: the free bytes less the pending leases and what must stay free
     assert (device_full.needed_mib, device_full.free_mib) == (4, 5)
     short = EngineControlError(device.format(**figures | {'free': 2 * 1024 * 1024}))
     assert short.free_mib == 0

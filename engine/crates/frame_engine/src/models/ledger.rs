@@ -6,14 +6,14 @@
 //! The pool's allocator is [`gpu_frame::DeviceCap`]: a hard cap on every frame-pool charge, which
 //! stays the per-allocation gate. This module sizes it from the ledger: the cap's limit is
 //! leased once, the lease is the cap's backing and returns to the governor when the cap drops.
-//! What NVML attributes to the process is checked against the declaration by
-//! [`gpu_runtime::ExternalLease::check`] (the GPU tier).
+//! What the pool has not filled yet of its lease stays free on the card: the ledger's device check
+//! reads what the pool holds ([`PoolHeld`]).
 
 use std::any::Any;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use gpu_frame::DeviceCap;
-use gpu_runtime::{EvictingGovernor, ExternalLease, MemoryProbe, ModelId, VramError};
+use gpu_frame::{ByteCount, DeviceCap};
+use gpu_runtime::{EvictingGovernor, ExternalLease, GpuError, MemoryProbe, ModelId, VramError};
 
 /// The name the frame pool's lease carries in the governor's snapshot.
 pub const FRAME_POOL: &str = "frame_pool";
@@ -24,6 +24,36 @@ pub struct FramePool {
     pub cap: Arc<DeviceCap>,
     /// The ledger's lease, to be checked against NVML's per-process figure.
     pub lease: Arc<ExternalLease>,
+}
+
+type Reserved = Box<dyn Fn() -> Result<u64, GpuError> + Send + Sync>;
+
+/// What the frame pool holds on the card for its lease: what the driver reserves for the pool less
+/// nvJPEG's lane buffers, which come from the same pool and no lease names. The ledger leases the
+/// pool before the pool is made, so the source is attached afterwards, once; until then the read
+/// fails and the ledger takes the whole lease as unfilled.
+#[derive(Default)]
+pub struct PoolHeld(OnceLock<(Reserved, Arc<ByteCount>)>);
+
+impl PoolHeld {
+    /// Reads the pool from `reserved` and `lane_bytes` from now on. A second call changes nothing.
+    pub fn attach(
+        &self,
+        reserved: impl Fn() -> Result<u64, GpuError> + Send + Sync + 'static,
+        lane_bytes: Arc<ByteCount>,
+    ) {
+        let _attached_once = self.0.set((Box::new(reserved), lane_bytes));
+    }
+}
+
+impl MemoryProbe for PoolHeld {
+    fn bytes(&self) -> Result<u64, GpuError> {
+        let (reserved, lane_bytes) = self.0.get().ok_or_else(|| GpuError::Driver {
+            call: "cuMemPoolGetAttribute",
+            message: "the frame pool is not made yet".to_owned(),
+        })?;
+        Ok(reserved()?.saturating_sub(lane_bytes.in_use() as u64))
+    }
 }
 
 /// Lease `bytes` for the frame pool from the card's one ledger and cap the pool at them.
@@ -140,5 +170,34 @@ mod tests {
             pool.lease.check(8).expect("probe").is_some(),
             "over 110% of the declaration"
         );
+    }
+
+    #[test]
+    fn the_pools_figure_is_what_it_reserves_less_the_lane_buffers_once_attached() {
+        let held = PoolHeld::default();
+        assert!(held.bytes().is_err(), "no pool is made yet");
+        let lanes = Arc::new(ByteCount::default());
+        held.attach(|| Ok(10 * MIB), Arc::clone(&lanes));
+        assert_eq!(held.bytes().expect("attached"), 10 * MIB);
+        lanes.add(usize::try_from(4 * MIB).expect("fits"));
+        assert_eq!(held.bytes().expect("attached"), 6 * MIB);
+        // counted before they are reserved: never below nothing
+        lanes.add(usize::try_from(8 * MIB).expect("fits"));
+        assert_eq!(held.bytes().expect("attached"), 0);
+        held.attach(|| Ok(MIB), Arc::new(ByteCount::default()));
+        assert_eq!(held.bytes().expect("attached"), 0, "attached once");
+    }
+
+    #[test]
+    fn a_driver_that_cannot_say_what_the_pool_holds_is_no_figure() {
+        let held = PoolHeld::default();
+        let refuses = || {
+            Err(GpuError::Driver {
+                call: "cuMemPoolGetAttribute",
+                message: "lost".to_owned(),
+            })
+        };
+        held.attach(refuses, Arc::new(ByteCount::default()));
+        assert!(held.bytes().is_err());
     }
 }

@@ -210,11 +210,12 @@ impl SideCarLease {
 
 #[cfg(test)]
 mod tests {
+    use gpu_frame::ByteCount;
     use gpu_runtime::fake::{FakeMemoryProbe, FakeProbe};
     use gpu_runtime::{VramBudget, VramError};
 
     use super::*;
-    use crate::models::ledger::{FramePool, lease_frame_pool};
+    use crate::models::ledger::{FramePool, PoolHeld, lease_frame_pool};
 
     const MIB: u64 = 1 << 20;
     const CARD: u64 = 100 * MIB;
@@ -286,6 +287,28 @@ mod tests {
         assert_eq!(refused.reason(), Reason::MemoryBudget);
         assert_eq!(refused.item(), no_room().item());
         assert_eq!(rig.held(), 0);
+    }
+
+    #[test]
+    fn sam3_is_not_lent_the_room_of_a_pool_that_has_not_filled_it_yet() {
+        // the measured case: a card shared with other programs leaves the engine 6000 MiB, and the
+        // pool of 4096 MiB holds 32 MiB. The budget of the whole card sees none of the others.
+        let card = Arc::new(FakeProbe::new(12288 * MIB, 12288 * MIB));
+        let budget = VramBudget {
+            budget_bytes: 12288 * MIB,
+            headroom_bytes: 1024 * MIB,
+            reserved_external_bytes: 0,
+        };
+        let governor = Arc::new(EvictingGovernor::new(budget, card.clone()).expect("a budget"));
+        let held = Arc::new(PoolHeld::default());
+        let _pool: FramePool = lease_frame_pool(&governor, 4096 * MIB, held.clone()).expect("fits");
+        card.set_free(5968 * MIB);
+        let lanes = Arc::new(ByteCount::default());
+        held.attach(|| Ok(32 * MIB), lanes);
+        let lease = SideCarLease::new(Arc::clone(&governor), UUID.to_owned());
+        let refused = lease.ask(3096 * MIB).expect_err("the pool's room");
+        assert_eq!(refused.reason(), Reason::MemoryBudget);
+        assert_eq!(governor.leased_to(&ModelId::new(SEGMENTER)), 0);
     }
 
     #[test]

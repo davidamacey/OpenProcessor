@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use gpu_frame::OutputTensor;
 use gpu_frame::{Context, FramePool, InputArena};
-use gpu_runtime::CudaDevice;
+use gpu_runtime::{CudaDevice, GpuError};
 use tokio::sync::Notify;
 
 pub use self::gpu::{Gpu, GpuConfig};
@@ -244,7 +244,7 @@ impl GpuPipeline {
             ctx.set_wait_mode(s.wait)
         })?;
         // the in-process runtime's ledger leases the frame pool before anything else is allocated
-        let native = step("in-process runtime", || {
+        let (native, pool_held) = step("in-process runtime", || {
             gpu_native::open(s, &metrics, beside)
         })?;
         // A step that fails after the models loaded ends their threads before the start returns
@@ -252,6 +252,16 @@ impl GpuPipeline {
         // races the library's exit teardown.
         let card_side = Self::card_side(s, (&ctx, &bus), dictionary, &native, metrics, derived);
         let (flow, gpu) = native.repository.unload_on_error(card_side)?;
+        let reserved = gpu.frame_pool().reserved_reader();
+        pool_held.attach(
+            move || {
+                reserved().map_err(|e| GpuError::Driver {
+                    call: "cuMemPoolGetAttribute",
+                    message: e.to_string(),
+                })
+            },
+            gpu.nvjpeg_device_count(),
+        );
         Ok(Self {
             flow,
             gpu,

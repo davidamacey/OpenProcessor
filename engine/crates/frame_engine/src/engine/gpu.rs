@@ -203,6 +203,11 @@ impl Gpu {
         (self.nvjpeg_device.in_use(), self.nvjpeg_device.peak())
     }
 
+    /// The count of nvJPEG's device bytes, which come from the frame pool outside its cap.
+    pub fn nvjpeg_device_count(&self) -> Arc<ByteCount> {
+        Arc::clone(&self.nvjpeg_device)
+    }
+
     /// The pool every frame, scratch buffer and weight set comes from.
     pub fn frame_pool(&self) -> &FramePool {
         &self.shared.frames
