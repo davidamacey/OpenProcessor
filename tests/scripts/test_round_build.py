@@ -64,6 +64,7 @@ def _scan_lines(stdout: str) -> dict[str, str]:
 def test_the_image_build_never_scans_and_the_scan_is_listed_once(full_plan: str) -> None:
     build = next(ln for ln in command_lines(full_plan) if '] build-and-audit:' in ln)
     assert ' --no-scan --no-sizes ' in build
+    assert '/built-images.tsv' in build.split(' --record ')[1]  # what a release push publishes
     sizes = [ln for ln in command_lines(full_plan) if ln.startswith('[build-sizes] ')]
     assert len(sizes) == 1
     assert '--sizes-only ' in sizes[0]

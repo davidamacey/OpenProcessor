@@ -19,21 +19,21 @@ _archive() {
 build_images() {
     # The images of the release, built from the committed tree under the local namespace op-local and the round's tag
     # suffix (never :latest) and audited against git; the vulnerability scan and the size check are items of
-    # their own (build_scan, build_sizes). `--allow-dirty` only skips the release-tag gate of the script, the round itself refuses a dirty tree
-    # (round.sh --require-clean). OP_R3_OS_REFRESH pins the OS package upgrade so a warm build cache stays warm; the
-    # final build (ROUND_SCAN=always) takes today's date.
+    # their own (build_scan, build_sizes). OP_R3_OS_REFRESH pins the OS package upgrade so a warm build cache stays
+    # warm; the final build (ROUND_SCAN=always) takes today's date. built-images.tsv records the image IDs: a release
+    # push publishes those images (build_and_publish.sh --push --record), it builds nothing.
     local pin
     local -a refresh=()
     pin=$(input_value OP_R3_OS_REFRESH)
     [[ -n $pin && ${ROUND_SCAN:-} != always ]] && refresh=(--os-refresh "$pin")
-    stepn build-and-audit 14400 scripts/release/build_and_publish.sh --dry-run --allow-dirty --no-scan --no-sizes \
-        --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" "${refresh[@]}"
+    stepn build-and-audit 14400 scripts/release/build_and_publish.sh --dry-run --no-scan --no-sizes \
+        --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" --record "$OUT/built-images.tsv" "${refresh[@]}"
 }
 
 # The size budgets of the built images. Nothing waits for this item: an image past its budget is reported
 # (build-sizes.log) and stops nothing, and reading a layer nobody has measured yet takes minutes.
 build_sizes() {
-    stepn sizes 3600 scripts/release/build_and_publish.sh --sizes-only --allow-dirty \
+    stepn sizes 3600 scripts/release/build_and_publish.sh --sizes-only \
         --namespace op-local --local-tag-suffix "$ROUND_SUFFIX"
 }
 
@@ -135,7 +135,7 @@ build_scan() {
         --only "$(
             IFS=,
             echo "${todo[*]}"
-        )" --allow-dirty --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" \
+        )" --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" \
         --report-dir "$OUT/trivy" --scan-results "$results"
     [[ $DRY != 1 ]] || return 0
     rm -rf "$OUT/trivy/tmp"

@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-17
+
 ### Added
 
 - A photo's item shows the outline of a rotated box and what a crop classifier suggested, with its confidence.
 - The reprocess choices include rotated boxes and classification.
+- The auto-label loop run view has a review screen and a metrics block. **Review the labels** opens the verify queue (the loop's label with its class: Accept, Correct, No class fits, Skip) and the blind audit (never a class); answers are sent in batches with the served time and the time the person was looking, which stops while the tab is hidden; a locked item shows the refusal and is not counted. The metrics show labels per hour, VLM crops per label, the audit agreement, the precision against a person with its Wilson range and the review minutes per 100 labels, or "not measured yet". The loop wire types are pinned to the contract by `assistLoopContract.test.ts`.
+- Settings now has Email and Groups under Account (`/account?tab=email`, `/account?tab=groups`) and, for an administrator, Remote access (`/admin/remote-access`): the sharing email choices, the groups of people an album is shared with, and the server's remote-access checks.
+
 - The VLM endpoint form offers the served setting "Crops in a labeling call": one image per crop, or a contact sheet of four.
 - **Models** (Settings, Administration; it replaces the "Add a detector" page) lists every model of the server with what it is for, the stages that use it, its state and card memory, and a switch that turns it on or off, beside a bar of the card's memory. A model that cannot be turned off says why. **Add a detector** is a button on the same screen, and an uploaded or trained detector has **Use in processing**, which opens the ingest profile of the chosen library or project with that detector picked.
 - Albums in your own order can select all, select a Shift range and use the favorite, trash and flag keys.
@@ -20,8 +25,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   calendar stopped syncing in words, and link, change or remove the person of a birthday.
 - Memories: make a memory from words you type. Print and book documents can be deleted, after asking.
 - A hand-made album in "The order I set" has **Arrange**, which moves its photos one place at a time.
+- A phone on the Phones page shows **Backing up N of M** while a pass runs and **Waiting for the phone** when the pass is
+  deferred, from the served pass fields; an idle phone shows nothing extra.
+- **Build memories now** on the Memories page makes the library look for memories at once, shows the job's progress while it
+  runs and how it ended ("Made 3 memories", or the server's refusal such as memories being switched off), and reads the lists
+  again when it finishes. When a build makes nothing new (up to date, too few photos, paused, memories off) the page shows
+  the sentence the server serves for that outcome.
+- The library follows itself: every timeline (Photos, an album, a person, Recently added) reads again when the server says
+  photos were added (`library.changed` on the project's event stream), so a phone's backup shows with no reload. The scroll
+  position and the selection stay. One stream serves every screen; a burst of changes is answered by one read.
+- The Phones page keeps its numbers true while it is open: it reads the phones again when the library changes and every 15 seconds
+  while the tab is visible, shows **Last seen** beside the last backup, and says when a read failed so the numbers may be behind.
+  The counts, the state words and the last error are the server's; nothing is added up in the page.
+- The Processing page of a library has a Videos section: presets, a task list, a detector and
+  class picker and a still interval picker, all read from the served video choice.
+- The Videos section has a **Keep stills for labeling** switch, a note under a task no video engine here runs, the
+  videos that are waiting for it and a **Run now** step for each task turned on.
+- **Analyze videos again with...** on the video page and in the selection bar: Library default or chosen tasks, a second
+  step that lists what the run would replace or drop, and **Analyzed with** under the player.
+- Send to project counts a video as its kept stills and their objects.
+- The item viewer draws the key points of a person as a skeleton over the photo and shows the **Video time** of a still
+  copied from a video; the item filter has a pose chip bound to the served `has_pose` filter.
+- The Models page shows an amber accuracy warning on a card whose served precision keeps less than 99% of the FP32 score,
+  and says when it was not measured on this card.
 
 ### Changed
+
+- Unused locals, parameters and unreachable code fail `svelte-check` (`noUnusedLocals`, `noUnusedParameters`, `allowUnreachableCode: false`), and `knip --production` (`knip.production.jsonc`) reports exports only specs use. Removed with them: `hasAcceptedBox`, `dominantShareTitle`, `conditionAt`, `orderOf`, `rejectKeyGlyph`, `endpointForTab`, `putBatchRegions` and `unloadRefusalConfirmMessage`'s unused model argument. The test seams `resetDeploymentSlots`, `resetDeploymentProfileLoad`, `setNavigator`, `scopeGeneration`, `PALETTE_SIZE`, `PRIMARY_NAV` and `WORKSPACE_URL_KEYS` are tagged `@internal`.
 
 - Crop details shows the crop large, up to 1024 px, and the review of the auto-label loop shows it at 384 px from a
   1024 px picture, so small details such as a badge can be read. Both used a small thumbnail.
@@ -30,6 +60,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Add a detector** asks what the model is for, a required line of up to 256 characters. The upload sends it as `purpose`, which the server now requires; without the field every upload from the page was refused.
 
 ### Fixed
+
+- The Detector label on the processing screen no longer spans the whole row (its press area was 22 px high, under the 24 px target); only the words are pressed.
+
+- A Live Photo that cannot play says why in the server's own words (not "could not be played"), and pressing Live again asks
+  the server again. A contract test now sends the first playback request through the real request builder and checks it
+  against the served route, which fails while the route requires a `supported` list the empty first call cannot send.
+
+- On a person's page, **Back** always goes to People, and switching between Photos and Faces replaces the history entry
+  instead of adding one, so Back no longer walks through the tabs and the photos opened from them. Route tabs take a
+  `replace` setting for this, and a back target an `exact` one.
+
+- After sign-in, `/` opens the person's photo library instead of the workspace the server lists as the default: the served
+  default when it is a library, else the only library, else the one this tab used last, else the project list. A person with
+  no library on an install that serves the library alone is led to **Create your library** (`/projects?create=library`).
+
+- The built-in library offers no phone pairing: its Phones page and the empty library's **Connect a phone** show the server's
+  `project_reserved` refusal (no Retry, no Connect button) instead of a QR code that cannot work. A read that failed for another
+  reason keeps its Retry.
 
 - On a narrow screen the arrows of the video page stand in its bottom corners; they lay on the names of the people under
   the video.
@@ -59,63 +107,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A refused setting is shown beside its control, and the empty Things screens link to Jobs.
 - Send to project says how many photos could not be copied.
 - On a phone, Review's collapsed source strip shows the photo again: the box controls filled its 120 px and left the picture 2 px tall. They now appear when the strip is expanded.
-
-## [0.8.0] - 2026-12-17
-
-### Added
-
-- The auto-label loop run view has a review screen and a metrics block. **Review the labels** opens the verify queue (the loop's label with its class: Accept, Correct, No class fits, Skip) and the blind audit (never a class); answers are sent in batches with the served time and the time the person was looking, which stops while the tab is hidden; a locked item shows the refusal and is not counted. The metrics show labels per hour, VLM crops per label, the audit agreement, the precision against a person with its Wilson range and the review minutes per 100 labels, or "not measured yet". The loop wire types are pinned to the contract by `assistLoopContract.test.ts`.
-- Settings now has Email and Groups under Account (`/account?tab=email`, `/account?tab=groups`) and, for an administrator, Remote access (`/admin/remote-access`): the sharing email choices, the groups of people an album is shared with, and the server's remote-access checks.
-
-### Changed
-
-- Unused locals, parameters and unreachable code fail `svelte-check` (`noUnusedLocals`, `noUnusedParameters`, `allowUnreachableCode: false`), and `knip --production` (`knip.production.jsonc`) reports exports only specs use. Removed with them: `hasAcceptedBox`, `dominantShareTitle`, `conditionAt`, `orderOf`, `rejectKeyGlyph`, `endpointForTab`, `putBatchRegions` and `unloadRefusalConfirmMessage`'s unused model argument. The test seams `resetDeploymentSlots`, `resetDeploymentProfileLoad`, `setNavigator`, `scopeGeneration`, `PALETTE_SIZE`, `PRIMARY_NAV` and `WORKSPACE_URL_KEYS` are tagged `@internal`.
-
-### Fixed
-
-- The Detector label on the processing screen no longer spans the whole row (its press area was 22 px high, under the 24 px target); only the words are pressed.
-
-- A Live Photo that cannot play says why in the server's own words (not "could not be played"), and pressing Live again asks
-  the server again. A contract test now sends the first playback request through the real request builder and checks it
-  against the served route, which fails while the route requires a `supported` list the empty first call cannot send.
-
-- On a person's page, **Back** always goes to People, and switching between Photos and Faces replaces the history entry
-  instead of adding one, so Back no longer walks through the tabs and the photos opened from them. Route tabs take a
-  `replace` setting for this, and a back target an `exact` one.
-
-- After sign-in, `/` opens the person's photo library instead of the workspace the server lists as the default: the served
-  default when it is a library, else the only library, else the one this tab used last, else the project list. A person with
-  no library on an install that serves the library alone is led to **Create your library** (`/projects?create=library`).
-
-- The built-in library offers no phone pairing: its Phones page and the empty library's **Connect a phone** show the server's
-  `project_reserved` refusal (no Retry, no Connect button) instead of a QR code that cannot work. A read that failed for another
-  reason keeps its Retry.
-
-### Added
-
-- A phone on the Phones page shows **Backing up N of M** while a pass runs and **Waiting for the phone** when the pass is
-  deferred, from the served pass fields; an idle phone shows nothing extra.
-- **Build memories now** on the Memories page makes the library look for memories at once, shows the job's progress while it
-  runs and how it ended ("Made 3 memories", or the server's refusal such as memories being switched off), and reads the lists
-  again when it finishes. When a build makes nothing new (up to date, too few photos, paused, memories off) the page shows
-  the sentence the server serves for that outcome.
-- The library follows itself: every timeline (Photos, an album, a person, Recently added) reads again when the server says
-  photos were added (`library.changed` on the project's event stream), so a phone's backup shows with no reload. The scroll
-  position and the selection stay. One stream serves every screen; a burst of changes is answered by one read.
-- The Phones page keeps its numbers true while it is open: it reads the phones again when the library changes and every 15 seconds
-  while the tab is visible, shows **Last seen** beside the last backup, and says when a read failed so the numbers may be behind.
-  The counts, the state words and the last error are the server's; nothing is added up in the page.
-- The Processing page of a library has a Videos section: presets, a task list, a detector and
-  class picker and a still interval picker, all read from the served video choice.
-- The Videos section has a **Keep stills for labeling** switch, a note under a task no video engine here runs, the
-  videos that are waiting for it and a **Run now** step for each task turned on.
-- **Analyze videos again with...** on the video page and in the selection bar: Library default or chosen tasks, a second
-  step that lists what the run would replace or drop, and **Analyzed with** under the player.
-- Send to project counts a video as its kept stills and their objects.
-- The item viewer draws the key points of a person as a skeleton over the photo and shows the **Video time** of a still
-  copied from a video; the item filter has a pose chip bound to the served `has_pose` filter.
-- The Models page shows an amber accuracy warning on a card whose served precision keeps less than 99% of the FP32 score,
-  and says when it was not measured on this card.
 
 ## [0.7.0] - 2026-12-08
 

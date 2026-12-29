@@ -51,7 +51,6 @@ tests/curation/test_pe_text_backends.py	OP_PE_TEXT_TRITON_MODEL	sets a retired s
 tests/release/test_image_footprint.py	'triton' not in budgets	asserts the old image is gone
 tests/compose/test_frame_engine_service.py	'triton' in [nd]\b|'TRITON' in n\b	asserts the old service and settings are gone
 *	\btriton==[0-9][0-9.]*	the PyPI GPU kernel compiler of the same name, a torch dependency
-scripts/release/trivy-allowlist.txt	\(triton(, segmenter)?\)	the image an accepted finding was found in; the release scan re-checks each entry
 *	triton-face-recognition	a cited upstream repository
 scripts/test/lib/round_install.sh	`triton`|triton=[$%]	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
 .gitignore	benchmarks/triton_bench	the ignore rule of a local build output that keeps its name

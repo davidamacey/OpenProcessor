@@ -8,7 +8,8 @@
 # --version (default: the VERSION file) and that CHANGELOG.md and frontend/CHANGELOG.md have a
 # [X.Y.Z] section. Then runs, each under `timeout` with its own log in --out (default: a mktemp dir):
 #   ancestry    scripts/release/check_release_ancestry.py: the latest v* tag is an ancestor of HEAD
-#   precommit   prek --all-files, SKIP = the cargo hooks (the CI `native` job covers them)
+#   precommit   prek --all-files, SKIP = the cargo fmt, clippy, doc, test, deny and shear hooks (the CI
+#               `native` job covers them)
 #   prepush     prek --all-files --hook-stage pre-push
 #   contracts   scripts/codegen/generate_contracts.py --check
 #   naming      scripts/codegen/check_naming_leaks.py
@@ -19,13 +20,16 @@
 #
 # Python comes from ${PY:-.venv/bin/python}, prek from ${PREK:-.venv/bin/prek};
 # both are called directly, never sourced. Needs the tools the CI pre-commit job needs (go,
-# golangci-lint, hadolint, actionlint, shellcheck, shfmt, Docker) and trivy.
+# golangci-lint, hadolint, actionlint, shellcheck, shfmt, Docker), trivy, cargo, a JDK and the Android SDK.
 # =============================================================================
 set -uo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PY="${PY:-.venv/bin/python}"
 PREK="${PREK:-.venv/bin/prek}"
+# CI's pre-commit job also skips cargo-check-device-tests, engine-kernels, standards-guard-tests and
+# ktlint-android, because other CI jobs run them. They are not skipped here: none needs a GPU, and the
+# preflight has no other step that runs them.
 CARGO_SKIP="cargo-fmt,cargo-clippy,cargo-doc,cargo-test,cargo-deny,cargo-deny-advisories,cargo-shear"
 VERSION=""
 OUT=""

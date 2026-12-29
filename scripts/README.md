@@ -95,7 +95,7 @@ use|apply|status|probe`). The CLI loads its command groups on demand from
 
 | Script | Purpose |
 |---|---|
-| `build_and_publish.sh` | Builds every published image, gates on a Trivy scan, and with `--push` pushes digest-pinned tags and writes `images.lock`. `--dry-run` pushes nothing (`make release-dry-run`, `make release`) |
+| `build_and_publish.sh` | Builds every published image and gates on a Trivy scan (`--dry-run`, `make release-dry-run`; `--record` notes what was built). `--push --record` pushes the version tags of those images, building nothing, and writes `images.lock` (`make release`); `--promote` moves `:latest` to them afterwards (`make release-promote`) |
 | `acceptance_run.sh` (with `acceptance_lib.sh` and the `acceptance_phases*.sh` files) | The scripted clean-install-to-uninstall release acceptance run (`make acceptance`) |
 | `verify_release_assets.sh`, `post_release_verify.sh`, `audit_image_files.py` | Check the published release assets, and audit an image's files against git |
 | `build_deploy_bundle.sh` | Builds the installer's release assets (`SHA256SUMS`, the file list from `release-manifest.txt`): `build_deploy_bundle.sh vX.Y.Z [SRC] [OUT]` |

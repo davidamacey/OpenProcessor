@@ -3,12 +3,13 @@
 # post_release_verify.sh - the checklist's "Post-release verification", scripted
 # =============================================================================
 # Usage: scripts/release/post_release_verify.sh --version vX.Y.Z [--repo OWNER/NAME]
-#                                               [--lock PATH] [--namespace NAME]
+#                                               [--lock PATH] [--namespace NAME] [--promoted]
 #
 #   --version    release tag (required)
 #   --repo       GitHub repository (default: gh repo view, else the installer's OP_GH_REPO default)
 #   --lock       the committed images.lock of the release (default: images.lock)
 #   --namespace  Docker Hub namespace (default: build_and_publish.sh's OP_IMAGE_NAMESPACE default)
+#   --promoted   run after build_and_publish.sh --promote: also check that :latest is the released image
 #
 # Checks, printing PASS or FAIL for each:
 #   1. the GitHub release exists, is not a draft and has 4 assets;
@@ -16,7 +17,8 @@
 #   3. the installer --dry-run into a scratch --dir succeeds;
 #   4. the api and cropwright digests pulled from the registry equal their images.lock lines;
 #   5. every published image (the "build" rows of scripts/lib/image_keys.sh, the table
-#      build_and_publish.sh uses) exists at the version and at latest.
+#      build_and_publish.sh uses) exists at the version, and with --promoted its :latest has the
+#      digest of its images.lock line.
 # Exits 1 on any FAIL, 2 on a usage error. Touches no running stack; scratch files live in a
 # mktemp dir that is removed on exit. Needs gh, curl, jq, docker (with buildx).
 # =============================================================================
@@ -30,6 +32,7 @@ VERSION=""
 REPO=""
 LOCK="images.lock"
 NAMESPACE=""
+PROMOTED=false
 
 usage() { awk '/^# ====/ { n++; next } n == 2 { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
 die() {
@@ -49,6 +52,9 @@ while [[ $# -gt 0 ]]; do
             ;;
         --namespace)
             NAMESPACE="${2:?--namespace needs a name}"; shift 2
+            ;;
+        --promoted)
+            PROMOTED=true; shift
             ;;
         -h | --help)
             usage; exit 0
@@ -127,14 +133,20 @@ for key in api cropwright; do
     fi
 done
 
-# 5. every published image at the version and at latest
+# 5. every published image at the version and, once promoted, at latest
 n=0
 for key in $(image_keys build); do
     image="$(image_key_field "$key" image)"
-    for t in "$TAG" latest; do
-        timeout 120 docker buildx imagetools inspect "${NAMESPACE}/${image}:${t}" > /dev/null 2>&1
-        res $? "hub ${image}:${t}"
-    done
+    timeout 120 docker buildx imagetools inspect "${NAMESPACE}/${image}:${TAG}" > /dev/null 2>&1
+    res $? "hub ${image}:${TAG}"
+    if [[ "$PROMOTED" == true ]]; then
+        want="$(lockref "$key")"
+        want="${want##*@}"
+        found="$(timeout 120 docker buildx imagetools inspect "${NAMESPACE}/${image}:latest" \
+            --format '{{.Manifest.Digest}}' 2> /dev/null)"
+        [[ -n "$want" && "$found" == "$want" ]]
+        res $? "hub ${image}:latest is the released image"
+    fi
     n=$((n + 1))
 done
 
@@ -142,4 +154,4 @@ if [[ "$fail" != 0 ]]; then
     echo "post_release_verify FAILED"
     exit 1
 fi
-echo "post_release_verify OK: ${n} images at ${TAG} and latest"
+echo "post_release_verify OK: ${n} images at ${TAG}$([[ "$PROMOTED" == false ]] || echo ' and latest')"

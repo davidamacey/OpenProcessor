@@ -12,7 +12,7 @@ line per key. The keys come from `scripts/lib/image_keys.sh`, the one table the 
 script and the installer share. After `make release` there are 23 lines:
 
 - Ten images built from this repository and pushed by step 6
-  (`davidamacey/...:0.8.0`, plus `latest`): `api` (`openprocessor`), `server`
+  (`davidamacey/...:0.8.0`; `latest` follows at the end): `api` (`openprocessor`), `server`
   (`openprocessor-server`, the Rust front), `export` (`openprocessor-export`), `ml`
   (`openprocessor-ml`), `segmenter` (`openprocessor-segmenter`), `frame_engine` (`openprocessor-frame-engine`), `trainer`
   (`openprocessor-trainer`), `library_render` (`openprocessor-library-render`), `cropwright`
@@ -56,11 +56,12 @@ To bump a base (a Dependabot docker PR does the same edit):
 
 ## Release decisions: all DECIDED
 
-- **`:latest` tag.** v0.8.0 is the numbered release and `latest` is published together with it for all
-  ten images. `make release` pushes `:0.8.0` and `:latest` for each image, and refuses a non-X.Y.Z
-  version, so `latest` can only ever point at a stable release. A backport or an old line is pushed by
-  hand with `docker push` of the version tag only. The installer pins digests from `images.lock` and
-  never uses `latest`.
+- **`:latest` tag.** v0.8.0 is the numbered release and `latest` moves to it for all ten images, last.
+  `make release` pushes `:0.8.0` only; `make release-promote`, after the
+  [post-release verification](#post-release-verification) passes, points `latest` at the digests of
+  `images.lock` in the registry. The release script refuses a non-X.Y.Z version, so `latest` can only ever
+  point at a stable release. A backport or an old line is pushed and not promoted. The installer pins digests
+  from `images.lock` and never uses `latest`.
 - **0.7.0 is upgraded in place** with `./openprocessor upgrade`. The breaking changes are in the
   [release notes](v0.8.0.md), and every change an existing install meets is in the
   [upgrade ledger](upgrade_0.7.0_to_0.8.0.md). The `upgrade` acceptance run below is the gate.
@@ -79,9 +80,8 @@ To bump a base (a Dependabot docker PR does the same edit):
   purl databases. Read NVIDIA's product security bulletins for TensorRT 11.5 (https://www.nvidia.com/en-us/security/)
   and record the result next to the `trivy sbom` scan of that file. Also confirm the open licensing items of
   `docs/design/v080_rust/09_tensorrt_executor_plan.md` section 7.1 are settled before anything is published.
-- **Trivy remainder.** Kernel-header CVEs in `linux-libc-dev` and any other finding the owner accepted are
-  allowlisted per CVE with a reason in `scripts/release/trivy-allowlist.txt`; re-check each release and
-  drop entries when a fixed package ships. Findings with no upstream fix do not gate.
+- **Trivy remainder.** A finding the owner accepted is allowlisted per CVE with a reason in
+  `scripts/release/trivy-allowlist.txt`; re-check each release and drop entries when a fixed package ships. Findings with no upstream fix do not gate.
 - Sign-in is not hardening for the open internet (documented in `SECURITY.md`). Grafana's admin password
   is a random value in `secrets/grafana/admin_password`, never an environment value; an upgrade moves the
   old value there.
@@ -193,7 +193,8 @@ alone take more than 30 minutes). From the first round of a release until the ta
 - Never edit `export/**` or the `uint8` input writer between rounds. Each such edit rebuilds every engine in every
   install. A fix that has to is batched with the other export fixes and lands before the next full run, and the
   person cutting the release is told it costs a full engine rebuild.
-- `--true-fresh`, which builds without the cache, runs once: the last round before the publish.
+- `--true-fresh`, whose installs use no model, converted file or engine of an earlier round, runs once: the last
+  round before the publish. Its images are the published ones ([step 5](#steps)).
 
 ## Release rehearsal
 
@@ -212,7 +213,7 @@ in it is tagged, pushed or published: no `git tag`, no `git push`, no `--push`, 
      [plan 32 section 11.4](../design/v080_rust/32_release_completion_plan.md#114-rr15s-tier-set-release-080).
 2. Pre-flight: [step 1](#steps).
 3. Release assets: `make release-verify` (step 2).
-4. Images under their release names: `scripts/release/build_and_publish.sh --dry-run` (step 5).
+4. Images under their release names, the round's own: `scripts/release/build_and_publish.sh --retag --record <out>/built-images.tsv` (step 5).
 5. `scripts/test/round.sh --phase speed --out <out>`
 6. `scripts/test/round.sh --phase shots --out <out>`
 7. `scripts/test/round.sh --phase owner-stack --out <out>` (steps 5 to 7:
@@ -260,7 +261,7 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
 
 1. Pre-flight: run `scripts/release/preflight.sh --version 0.8.0` (also `make release-preflight`). It refuses a
    dirty tree, checks `VERSION` and the two `[0.8.0]` changelog sections, then runs the release ancestry check
-   (`scripts/release/check_release_ancestry.py`: the latest `v*` tag is an ancestor of HEAD), pre-commit (skipping the cargo hooks),
+   (`scripts/release/check_release_ancestry.py`: the latest `v*` tag is an ancestor of HEAD), pre-commit (skipping the cargo fmt, clippy, doc, test, deny and shear hooks),
    the pre-push stage, the contract check, the naming scan, the version test, the docs check and the Trivy
    fs gate, one log per step, non-zero if any failed. The list below is what those gates cover. Confirm `VERSION` is `0.8.0`; `tests/test_version_consistency.py` guards `pyproject.toml`,
    `docs-site/package.json` and its lock, `frontend/package.json` and its lock, every `OP_IMAGE_TAG`
@@ -282,26 +283,29 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
    resolves, and run `python export/install_weights.py` for the whole default set on a clean model folder in the
    export image: every model `installed`, a second run all `kept`, no network on the second run. The
    points-of-interest file is a separate release set (`scripts/release/publish_points_asset.py`).
-5. Build, audit, Trivy-scan and dry-run the images, nothing pushed, from a clean tree at the release
-   commit: `scripts/release/build_and_publish.sh --dry-run` (also `make release-dry-run`). It builds all
-   ten images from an archive of the committed revision (the first build also makes the local ffmpeg
-   base image, `scripts/release/build_ffmpeg_base.sh`, about 2 h), audits each one
-   (`scripts/release/audit_image_files.py`: every file of a directory the image copies from the build
-   context must be tracked at the release revision, and no model artifact over 1 MiB may be baked in),
-   checks the image-size budgets (`scripts/release/image_budgets.tsv`; reports only, never stops the
-   build), runs the Trivy CRITICAL,HIGH gate (no fixable CRITICAL or HIGH outside
-   `scripts/release/trivy-allowlist.txt`) and the Cropwright nginx smoke. **Read the log: it must show
-   ten `audit clean: <service>` lines**, one per image, and the Trivy result of all ten (without `trivy`
-   a dry run only warns and skips the scan), before step 6. Trivy unpacks images under `TMPDIR`: name a
-   folder with about 60 GB free. A dry run only warns about a dirty tree (it builds the committed
-   revision); `--push` refuses one. Never pass `--allow-dirty` with `--push`: it skips the clean-tree and
-   tag checks. Note the `OS_PACKAGES_REFRESH=` value the log prints.
+5. The images are built once, by the last round, and published as they are: what was tested is what ships.
+   Commit everything first, the changelog dates and release notes included: a commit after that round means
+   another round, because the push refuses a record of another commit. Run the last round with
+   `--scan always --true-fresh` (today's OS packages, every image scanned, installs that start from nothing). Its build step is
+   `build_and_publish.sh --dry-run`: it builds all ten images from an archive of the committed revision (the
+   first build also makes the local ffmpeg base image, `scripts/release/build_ffmpeg_base.sh`, about 2 h),
+   audits each one (`scripts/release/audit_image_files.py`: every file of a directory the image copies from
+   the build context must be tracked at the release revision, and no model artifact over 1 MiB may be baked
+   in), runs the Cropwright nginx smoke and writes `<out>/built-images.tsv`, one line per image: service,
+   image ID, commit. The round then runs the Trivy CRITICAL,HIGH gate (no fixable CRITICAL or HIGH outside
+   `scripts/release/trivy-allowlist.txt`) and checks the image-size budgets
+   (`scripts/release/image_budgets.tsv`; reports only). **Read `<out>/build-images.log`: it must show ten
+   `audit clean: <service>` lines**, one per image, and `<out>/build-scan.log` the Trivy result of all ten.
+   The recorded images are also held as `op-local/<image>:0.8.0-tested`, which the round's cleanup leaves.
+   `make release-dry-run` builds and scans without recording: a check, not what is published.
 6. Push images and pin them: `docker login`, then
-   `scripts/release/build_and_publish.sh --push --os-refresh <the value of step 5>` (the value keeps the
-   OS upgrade layers the dry run scanned; `make release` takes today's date). A dirty tree is refused, and
-   so is an existing `v0.8.0` tag that is not at HEAD.
+   `scripts/release/build_and_publish.sh --push --record <out>/built-images.tsv` (also
+   `make release RECORD=<out>/built-images.tsv`). It builds nothing: it tags the recorded image IDs with the
+   release names, scans them again and pushes. It refuses before the first push, naming the service, when an
+   image has no record, was built from another commit than HEAD, or is no longer the recorded image. A dirty
+   tree is refused, and so are `--allow-dirty` and an existing `v0.8.0` tag that is not at HEAD.
    It pushes `davidamacey/{openprocessor,openprocessor-server,openprocessor-export,openprocessor-ml,openprocessor-segmenter,openprocessor-frame-engine,openprocessor-trainer,openprocessor-library-render,openprocessor-postgres,cropwright}:0.8.0`
-   (plus `latest`), pulls and resolves the third-party digests, and writes `images.lock` (23 lines) and
+   (not `latest`), pulls and resolves the third-party digests, and writes `images.lock` (23 lines) and
    `images.lock.sha256`. Check `rg 'dev[0-9a-f]$' images.lock` finds nothing, that `rg -c . images.lock`
    is 23 with a `cropwright=` line, a `tusd=` line and no `opensearch` line, and that
    `rg -c ':0\.8\.0@' images.lock` is 10.
@@ -327,6 +331,10 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
     the CI run, never a piped exit code.
 11. Publish (immediately, not a draft):
     `gh release create v0.8.0 --title "OpenProcessor v0.8.0" --notes-file docs/releases/v0.8.0.md dist/release-v0.8.0/openprocessor-deploy-v0.8.0.tar.gz dist/release-v0.8.0/SHA256SUMS dist/release-v0.8.0/setup-openprocessor.sh dist/release-v0.8.0/release-manifest.txt`
+    Then run the [post-release verification](#post-release-verification). When it passes, move `latest`:
+    `make release-promote` (`scripts/release/build_and_publish.sh --promote`; it builds and pushes no layers,
+    and refuses if a `:0.8.0` tag in the registry no longer has the digest of its `images.lock` line), then
+    `scripts/release/post_release_verify.sh --version v0.8.0 --promoted`.
 12. After the release, the same day: merge `main` into every active integration branch, so no branch builds on a
     tree that lacks the release. For each `int/*` branch: `git merge --no-ff origin/main` (resolve hunk by hunk,
     never `--ours`/`--theirs` for a whole file). A migration of the branch that reused a released revision
@@ -369,7 +377,8 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
 
 `scripts/release/post_release_verify.sh --version v0.8.0` runs the checks below that need no install: the release
 and its four assets, the installer checksum and dry run, the `api` and `cropwright` digests against `images.lock`,
-and every published image at `0.8.0` and `latest` (the image list comes from `scripts/lib/image_keys.sh`). It
+and every published image at `0.8.0` (the image list comes from `scripts/lib/image_keys.sh`); with `--promoted`,
+after `make release-promote`, also that each `:latest` has the digest of its `images.lock` line. It
 prints PASS or FAIL per check and touches no running stack. The real install, the 0.7.0 upgrade and the 0.6.0
 refusal stay manual.
 
@@ -381,7 +390,7 @@ refusal stay manual.
   `--version v0.8.0`, the health check passes, and Cropwright answers on its port.
 - `docker pull davidamacey/openprocessor:0.8.0` digest equals the `api` line in `images.lock`, and
   `docker pull davidamacey/cropwright:0.8.0` equals the `cropwright` line.
-- Docker Hub shows the ten repositories at `0.8.0` and `latest`.
+- Docker Hub shows the ten repositories at `0.8.0`, and after the promotion at `latest`.
 - On a 0.7.0 install, `./openprocessor upgrade` moves it to 0.8.0, the health check passes and the library is
   still there.
 - On a 0.6.0 install, `./setup-openprocessor.sh --version v0.8.0` is refused with "this version cannot
