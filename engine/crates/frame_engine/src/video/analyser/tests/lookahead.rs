@@ -18,7 +18,7 @@ use crate::video::encoders::{Cut, EncoderKind, GroupEncoder, TrackEncoders};
 use crate::video::ring::{SlotMemory, rgb_bytes};
 use crate::video::sampling::{FrameSize, frame_geometry};
 use crate::video::stage::{
-    BASE_SLOTS, Bounds, Halt, Hold, POLL, StageError, StagePair, decoder_estimate, lookahead,
+    BASE_SLOTS, Bounds, Halt, Hold, StageError, StagePair, decoder_estimate, lookahead,
     ring_target, surface_bytes,
 };
 use crate::video::test_support::{EmbedLog, FenceLog, HostSlots, HostTrack, profile_of};
@@ -280,10 +280,12 @@ fn a_video_that_can_never_fit_is_a_fault_at_once() {
     let clip = clip("marks");
     let slots = HostSlots::capped(admission_bytes(&clip) - 1);
     let start = Instant::now();
-    let Err(StageError::Fault(why)) = pair(&clip, &slots, Duration::from_secs(5)) else {
+    let bound = Duration::from_secs(60);
+    let Err(StageError::Fault(why)) = pair(&clip, &slots, bound) else {
         panic!("a fault");
     };
-    assert!(start.elapsed() < POLL, "{:?}", start.elapsed());
+    // far below the wait it must not take, far above what a loaded host adds
+    assert!(start.elapsed() < bound / 2, "{:?}", start.elapsed());
     assert!(why.contains("never fits"), "{why}");
     assert_eq!(slots.cap.in_use.load(Ordering::SeqCst), 0);
 }

@@ -164,6 +164,9 @@ impl Card {
 
     /// [`Card::start`], and the clips of `clips` taken where it is given.
     async fn open(models: &Path, preload: &[String], clips: Option<&clips::Taken>) -> Self {
+        // why a branch failed is only in the engine's log: its answer has the reason's name
+        let log = tracing_subscriber::fmt().with_max_level(tracing::Level::WARN);
+        let _ = log.with_test_writer().try_init();
         let models = models.to_str().expect("a UTF-8 path").to_owned();
         let trt = gpu_parity::inputs::optional("OP_TRT_LIB_DIR");
         let settings = Settings::from_lookup(&|name| match name {
