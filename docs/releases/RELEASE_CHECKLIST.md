@@ -260,7 +260,7 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
 
 1. Pre-flight: run `scripts/release/preflight.sh --version 0.8.0` (also `make release-preflight`). It refuses a
    dirty tree, checks `VERSION` and the two `[0.8.0]` changelog sections, then runs the release ancestry check
-   (`scripts/release/check_release_ancestry.py`: the latest `v*` tag is an ancestor of HEAD), pre-commit (skipping the cargo hooks),
+   (`scripts/release/check_release_ancestry.py`: the latest `v*` tag is an ancestor of HEAD), pre-commit (skipping the cargo fmt, clippy, doc, test, deny and shear hooks),
    the pre-push stage, the contract check, the naming scan, the version test, the docs check and the Trivy
    fs gate, one log per step, non-zero if any failed. The list below is what those gates cover. Confirm `VERSION` is `0.8.0`; `tests/test_version_consistency.py` guards `pyproject.toml`,
    `docs-site/package.json` and its lock, `frontend/package.json` and its lock, every `OP_IMAGE_TAG`
