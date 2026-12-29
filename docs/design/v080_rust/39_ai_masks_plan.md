@@ -666,7 +666,10 @@ comes from the registry or from git.
 | `docker/segmenter/crate_source.sh`, `docker/segmenter/Dockerfile`, `tests/test_segmenter_dockerfile.py` | the licence lookup |
 | `ATTRIBUTION.md` | `imageproc` is now used in `mask_outline` |
 
-`svc-plates` also edits `.pre-commit-config.yaml` (another place in it) and `docs-site`; nothing else overlaps.
+**Shared with the running lanes.** `svc-rust`, `svc-plates` and `svc-clips` also change `engine/Cargo.toml`,
+`engine/Cargo.lock`, `scripts/codegen/check_layering.py`, `.pre-commit-config.yaml` and `ATTRIBUTION.md`. This card adds
+a few lines to each, so the merge is by hand and small; make `Cargo.lock` again there, do not merge it. None of them
+touches `op_segment`, `op_segmenter` or `docker/segmenter/`. The lane branches from `int/svc`.
 
 **Types of `mask_outline::runs`.**
 
