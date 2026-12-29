@@ -42,7 +42,13 @@ from _library9_frame import (
     seeded_registry,
 )
 from _library_people_seed import SEED_TIMEOUT_S
-from _site_plan import assert_statement_plan, explain, explain_sql as _explain, queued_backlog
+from _site_plan import (
+    assert_plan,
+    assert_statement_plan,
+    explain,
+    explain_sql as _explain,
+    queued_backlog,
+)
 from _storage_seed import analyser
 from fixtures.seed_cache import Seed
 
@@ -415,14 +421,16 @@ def test_j1_clear_failed_reads_the_project_and_kind_index(planner, pg) -> None:
     assert found.count('SubPlan') + found.count('Anti Join') >= len(conditions), found
 
 
-def test_j1_a_resume_restarts_the_waits_of_the_queued_jobs_by_the_queued_index(planner) -> None:
+def test_j1_a_resume_restarts_the_waits_of_the_queued_jobs_by_a_live_jobs_index(planner) -> None:
+    """Either partial index of the live jobs will do. On a backlog both hold the same rows, and which is cheaper
+    turns on the order the jobs lie in the table: with queue times out of that order the planner takes
+    ``ix_jobs_active``."""
     conn, params = planner
     with queued_backlog(conn, params['p']):
         found = explain(
             conn, _named(queue_controls._RESTART_WAITS), {'queue': 'library'}, project=None
         )
-    assert 'ix_jobs_queued' in found, found
-    assert 'Seq Scan on jobs' not in found, found
+    assert_plan(found, ('ix_jobs_queued|ix_jobs_active',), never_scanned=('jobs',))
 
 
 def test_j1_a_hold_reads_the_running_jobs_of_a_queue_by_the_live_index(planner) -> None:

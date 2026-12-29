@@ -1,0 +1,2 @@
+# The plan test of the queue wait restart: renamed, as either index of the live jobs is right.
+tests/db/test_library9_plans.py::test_j1_a_resume_restarts_the_waits_of_the_queued_jobs_by_the_queued_index	python: tests/db/test_library9_plans.py::test_j1_a_resume_restarts_the_waits_of_the_queued_jobs_by_a_live_jobs_index
