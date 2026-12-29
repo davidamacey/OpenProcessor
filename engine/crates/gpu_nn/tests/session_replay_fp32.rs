@@ -209,7 +209,7 @@ fn tf32_products_replay_the_bytes_of_the_eager_tf32_run() {
     let runtime = NnRuntime::open(0, Options::default()).expect("a runtime");
     let capability = runtime.gpu().compute_capability();
     assert!(
-        !(capability.major < 8),
+        capability.major >= 8,
         "missing input: TF32 needs compute capability 8.0"
     );
     let options = SessionOptions {

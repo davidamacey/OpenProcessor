@@ -8,7 +8,10 @@
 use std::sync::Arc;
 
 use gpu_runtime::fake::{FakeMemoryProbe, FakeProbe, ModelEvent, RecordingEvents};
-use gpu_runtime::{EvictingGovernor, LeaseKind, ModelId, VramBudget, VramError};
+use gpu_runtime::{
+    EvictingGovernor, ExternalLease, GpuError, LeaseKind, MemoryProbe, ModelId, VramBudget,
+    VramError,
+};
 
 const MIB: u64 = 1 << 20;
 
@@ -74,8 +77,8 @@ fn memory_no_lease_names_past_the_headroom_refuses_a_lease_the_budget_admits() {
     assert!(
         matches!(
             err,
-            VramError::DeviceFull { requested, free, pending: 0, headroom, .. }
-                if (requested, free, headroom) == (25 * MIB, 30 * MIB, 10 * MIB)
+            VramError::DeviceFull { requested, free, pending: 0, keep_free, unfilled: 0, .. }
+                if (requested, free, keep_free) == (25 * MIB, 30 * MIB, 10 * MIB)
         ),
         "{err}"
     );
@@ -242,4 +245,200 @@ fn an_external_allocator_over_its_declaration_shrinks_the_cap_and_is_counted() {
         events.events(),
         vec![ModelEvent::Overrun("nvjpeg".to_owned())]
     );
+}
+
+/// A ledger over a card of `total` with `headroom`, whose free memory the test sets.
+fn ledger(total: u64, headroom: u64) -> (EvictingGovernor, Arc<FakeProbe>) {
+    let probe = Arc::new(FakeProbe::new(total, total));
+    let budget = VramBudget {
+        budget_bytes: total,
+        headroom_bytes: headroom,
+        reserved_external_bytes: 0,
+    };
+    (EvictingGovernor::new(budget, probe.clone()).unwrap(), probe)
+}
+
+/// The frame pool of `declared` bytes, leased with the card all free, holding `filled` of them.
+fn pool(
+    gov: &EvictingGovernor,
+    declared: u64,
+    filled: u64,
+) -> (ExternalLease, Arc<FakeMemoryProbe>) {
+    let held = Arc::new(FakeMemoryProbe::new(filled));
+    let lease = gov
+        .register_external(&ModelId::new("frame_pool"), declared, held.clone())
+        .unwrap();
+    (lease, held)
+}
+
+fn sam3() -> ModelId {
+    ModelId::new("segmenter")
+}
+
+#[test]
+fn what_the_pool_has_not_filled_stays_free_of_every_later_lease() {
+    // Measured on a card shared with other programs: 6000 MiB were left to the engine, the pool of
+    // 4096 MiB held 32 MiB, and 3096 MiB were lent to SAM 3. The pool then filled: out of memory.
+    let (gov, card) = ledger(12288 * MIB, 1024 * MIB);
+    let (_lease, _held) = pool(&gov, 4096 * MIB, 32 * MIB);
+    card.set_free((6000 - 32) * MIB);
+    let err = gov.lease_workspace(&sam3(), 3096 * MIB).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            VramError::DeviceFull { keep_free, unfilled, .. }
+                if (keep_free, unfilled) == (4064 * MIB, 4064 * MIB)
+        ),
+        "{err}"
+    );
+    assert!(err.to_string().contains("must stay free"), "{err}");
+    assert_eq!(gov.leased_to(&sam3()), 0);
+}
+
+#[test]
+fn a_pool_does_not_keep_room_free_for_itself() {
+    let (gov, _card) = ledger(100 * MIB, 0);
+    let (lease, _held) = pool(&gov, 60 * MIB, 0);
+    assert_eq!(lease.declared_bytes(), 60 * MIB);
+}
+
+#[test]
+fn a_filled_pool_leaves_the_card_to_what_fits_beside_the_headroom() {
+    let (gov, card) = ledger(12288 * MIB, 1024 * MIB);
+    let (_lease, held) = pool(&gov, 4096 * MIB, 32 * MIB);
+    card.set_free((3096 + 1024) * MIB);
+    assert!(gov.lease_workspace(&sam3(), 3096 * MIB).is_err());
+    held.set(4096 * MIB);
+    assert!(gov.lease_workspace(&sam3(), 3096 * MIB).is_ok());
+}
+
+#[test]
+fn an_unfilled_part_under_the_headroom_changes_nothing() {
+    let (gov, card) = ledger(12288 * MIB, 1024 * MIB);
+    let (_lease, _held) = pool(&gov, 727 * MIB, 0);
+    card.set_free(2024 * MIB - 1);
+    let err = gov.lease_weights(&sam3(), 1000 * MIB).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            VramError::DeviceFull { keep_free, unfilled, .. }
+                if (keep_free, unfilled) == (1024 * MIB, 727 * MIB)
+        ),
+        "{err}"
+    );
+    card.set_free(2024 * MIB);
+    assert!(gov.lease_weights(&sam3(), 1000 * MIB).is_ok());
+}
+
+#[test]
+fn a_dropped_external_lease_keeps_nothing_free() {
+    let (gov, card) = ledger(12288 * MIB, 1024 * MIB);
+    let (lease, _held) = pool(&gov, 4096 * MIB, 0);
+    card.set_free(2024 * MIB);
+    assert!(gov.lease_weights(&sam3(), 1000 * MIB).is_err());
+    drop(lease);
+    assert!(gov.lease_weights(&sam3(), 1000 * MIB).is_ok());
+}
+
+struct Unreadable;
+
+impl MemoryProbe for Unreadable {
+    fn bytes(&self) -> Result<u64, GpuError> {
+        Err(GpuError::Driver {
+            call: "cuMemPoolGetAttribute",
+            message: "no answer".to_owned(),
+        })
+    }
+}
+
+#[test]
+fn an_allocator_that_cannot_be_read_is_taken_as_unfilled() {
+    let (gov, card) = ledger(12288 * MIB, 1024 * MIB);
+    let _lease = gov
+        .register_external(
+            &ModelId::new("frame_pool"),
+            4096 * MIB,
+            Arc::new(Unreadable),
+        )
+        .unwrap();
+    card.set_free(5096 * MIB - 1);
+    let err = gov.lease_weights(&sam3(), 1000 * MIB).unwrap_err();
+    assert!(
+        matches!(err, VramError::DeviceFull { unfilled, .. } if unfilled == 4096 * MIB),
+        "{err}"
+    );
+}
+
+/// One state of an engine that has a 12 GB card for itself, in MiB.
+#[derive(Debug, Clone, Copy)]
+struct Alone {
+    pool: u64,
+    filled: u64,
+    /// Card memory no lease names, at most the headroom.
+    unnamed: u64,
+    models: u64,
+    pending: u64,
+}
+
+const TOTAL_12GB: u64 = 12288;
+const HEADROOM: u64 = 1024;
+
+/// What the ledger answers for `request` MiB in `state`, and what the budget and the headroom
+/// alone would answer.
+fn answers(state: Alone, request: u64) -> (bool, bool, bool) {
+    let (gov, card) = ledger(TOTAL_12GB * MIB, HEADROOM * MIB);
+    let (_pool, _held) = pool(&gov, state.pool * MIB, state.filled * MIB);
+    let _models = gov
+        .lease_weights(&ModelId::new("models"), state.models * MIB)
+        .unwrap();
+    let _loading = gov
+        .lease_workspace(&ModelId::new("loading"), state.pending * MIB)
+        .unwrap();
+    let free = TOTAL_12GB - state.unnamed - state.filled - state.models;
+    card.set_free(free * MIB);
+    let budget = state.pool + state.models + state.pending + request <= TOTAL_12GB - HEADROOM;
+    let headroom = request + state.pending + HEADROOM <= free;
+    let granted = gov.lease_weights(&sam3(), request * MIB).is_ok();
+    (granted, budget, headroom)
+}
+
+#[test]
+fn on_a_card_of_its_own_the_unfilled_part_refuses_nothing() {
+    let mut states = Vec::new();
+    for pool in [64, 727, 1024, 1536, 4096, 8192] {
+        for filled in [0, 32, pool / 2, pool] {
+            for unnamed in [0, 350, HEADROOM] {
+                for (models, pending) in [(0, 0), (6168, 0), (468, 1014), (0, 2000)] {
+                    states.push(Alone {
+                        pool,
+                        filled,
+                        unnamed,
+                        models,
+                        pending,
+                    });
+                }
+            }
+        }
+    }
+    let mut compared = 0;
+    for state in states {
+        let taken = state.pool + state.models + state.pending + HEADROOM;
+        // the leases of the state itself must fit
+        let Some(left) = TOTAL_12GB.checked_sub(taken) else {
+            continue;
+        };
+        for request in [1, left / 2, left.saturating_sub(1), left, left + 1, 3096] {
+            let (granted, budget, headroom) = answers(state, request);
+            assert_eq!(
+                granted,
+                budget && headroom,
+                "{state:?}, {request} MiB asked"
+            );
+            if state.pool - state.filled >= HEADROOM {
+                assert_eq!(granted, budget, "{state:?}, {request} MiB asked");
+            }
+            compared += 1;
+        }
+    }
+    assert!(compared > 500, "{compared} figures compared");
 }

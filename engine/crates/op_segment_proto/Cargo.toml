@@ -1,0 +1,21 @@
+[package]
+name = "op_segment_proto"
+description = "The op.segment.v1 contract between the engine and the segmenter: the internal proto, the gRPC client, server and message types generated from it, and the message sizes both ends set."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost = { workspace = true }
+tonic = { workspace = true, features = ["codegen"] }
+tonic-prost = { workspace = true }
+
+[build-dependencies]
+protox = { workspace = true }
+tonic-prost-build = { workspace = true }
+
+[lints]
+workspace = true

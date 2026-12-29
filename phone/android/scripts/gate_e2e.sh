@@ -4,7 +4,7 @@
 # server, albums and favorites, offline browsing, deletes both ways, free up space, change library, forget and
 # reconnect, sign out, and the upgrade from the last release's app. No step needs a person.
 #
-#   phone/android/scripts/gate_e2e.sh --account DIR --seed DIR --old DIR
+#   phone/android/scripts/gate_e2e.sh --account DIR --seed DIR --old DIR [--reverse PORT]...
 #
 #   --account  a folder with account.json ({"base_url", "email", "password", "ca"}) of a TEST server's owner and the
 #              CA file it names; the run makes three new libraries there
@@ -12,6 +12,9 @@
 #              modification time is the time the photo was taken, as a camera leaves it: Android takes no other
 #              file's date of capture for true, and the app then counts its age from the day it came to the phone
 #   --old      app.apk and test.apk, the debug builds of the last release with this tree's PairingGateTest
+#              (scripts/build_old.sh makes them)
+#   --reverse  a port of this computer that the emulator reaches as its own localhost (adb reverse), for a server
+#              the account names as https://localhost:PORT
 # This tree's app is built here; all four are signed with a key made for the run, so the upgrade installs over the old app.
 # Runs on the Mac build host (an arm64 emulator) through scripts/dev/mac_build.sh, the folders as --input. The emulator
 # is made for the run and removed. Results: $OP_RESULTS_DIR/steps.json, the screens in shots/, and summary.txt.
@@ -20,11 +23,13 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 ACCOUNT="" SEED="" OLD=""
+REVERSE=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --account) ACCOUNT=${2:?--account needs a folder} && shift ;;
         --seed) SEED=${2:?--seed needs a folder} && shift ;;
         --old) OLD=${2:?--old needs a folder} && shift ;;
+        --reverse) REVERSE+=(--reverse "${2:?--reverse needs a port}") && shift ;;
         -h | --help)
             sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
             exit 0
@@ -100,5 +105,5 @@ adb -s "$SERIAL" shell wm dismiss-keyguard
 say "steps"
 status=0
 PYTHONDONTWRITEBYTECODE=1 python3 "$ANDROID_DIR/../e2e/android_gate.py" --serial "$SERIAL" --account "$ACCOUNT/account.json" \
-    --seed "$SEED" --builds "$BUILDS" --out "$OP_RESULTS_DIR" | tee "$OP_RESULTS_DIR/summary.txt" || status=$?
+    --seed "$SEED" --builds "$BUILDS" --out "$OP_RESULTS_DIR" ${REVERSE[@]+"${REVERSE[@]}"} | tee "$OP_RESULTS_DIR/summary.txt" || status=$?
 exit "$status"

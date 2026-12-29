@@ -131,3 +131,34 @@ def test_the_base_harness_has_a_fake_segmenter_and_every_reader_of_its_url_point
         'http://fake-segmenter:8000'
     }
     assert 'fake-segmenter' not in _services('compose.docs-shots.yml')
+
+
+def test_the_real_segmenter_overlay_adds_a_segmenter_the_engine_alone_reaches() -> None:
+    """``compose.real-segmenter.yml`` (plan 39): the built segmenter image with the SAM 3 files read-only on a card
+    of its own, no published port (its gRPC port has no sign-in), and the engine told where it is."""
+    overlay = _services('compose.real-segmenter.yml')
+    assert set(overlay) == {'segmenter', 'frame-engine'}
+    segmenter = overlay['segmenter']
+    assert 'ports' not in segmenter
+    assert segmenter['image'].startswith('op-local/openprocessor-segmenter:${OP_TEST_IMAGE_TAG:?')
+    weights = segmenter['volumes'][0]
+    assert weights['source'].startswith('${OP_TEST_SAM3_DIR:?')
+    assert weights['read_only'] is True
+    assert weights['bind'] == {'create_host_path': False}
+    (device,) = segmenter['deploy']['resources']['reservations']['devices']
+    assert device['driver'] == 'nvidia'
+    assert device['device_ids'] == ['${SEGMENTER_GPU_ID:?set SEGMENTER_GPU_ID}']
+
+    product = _load_yaml(REPO_ROOT / 'docker-compose.yml')['services']['segmenter']
+    assert segmenter['healthcheck']['test'] == product['healthcheck']['test']
+    port = _env(segmenter)['SEGMENTER_GRPC_PORT']
+    assert port == _env(product)['SEGMENTER_GRPC_PORT']
+    assert _env(overlay['frame-engine']) == {'OP_FRAME_ENGINE_SEGMENTER': f'segmenter:{port}'}
+
+
+def test_the_real_segmenter_leaves_the_curation_rows_on_the_fake_one() -> None:
+    """The stack's ``OP_SEGMENTER_URL`` (HTTP) still names ``fake-segmenter``: the overlay adds a service of
+    another name and touches no other."""
+    base = _services('compose.yml')
+    assert 'segmenter' not in base
+    assert _env(base['api'])['OP_SEGMENTER_URL'] == 'http://fake-segmenter:8000'

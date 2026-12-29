@@ -466,8 +466,7 @@ fn rig_with(files: &[(&str, File)], decoders: StubDecoders, slots: u32, queue: u
     };
     let service = VideoService::new(
         ServiceConfig {
-            slots,
-            fresh_slots: 0,
+            admission: Admission::new(slots, 0).expect("slot counts"),
             media_roots: vec![ROOT.into()],
             idle: Duration::from_secs(5),
             queue,
@@ -480,8 +479,7 @@ fn rig_with(files: &[(&str, File)], decoders: StubDecoders, slots: u32, queue: u
             registry_ok: true,
             ..Facts::default()
         }),
-    )
-    .expect("slot counts");
+    );
     Rig {
         service,
         seeks,

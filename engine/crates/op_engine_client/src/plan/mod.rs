@@ -63,6 +63,8 @@ pub enum Branch {
     Detect,
     /// The key-point model run on the whole photo.
     Pose,
+    /// The oriented-box model run on the whole photo.
+    Obb,
     /// The whole-frame vector.
     EmbedFrame,
     /// One vector per box.
@@ -85,9 +87,10 @@ pub enum Branch {
 
 impl Branch {
     /// Every branch, in vocabulary order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Detect,
         Self::Pose,
+        Self::Obb,
         Self::EmbedFrame,
         Self::EmbedCrops,
         Self::ClassifyCrops,
@@ -105,6 +108,7 @@ impl Branch {
         match self {
             Self::Detect => "detect",
             Self::Pose => "pose",
+            Self::Obb => "obb",
             Self::EmbedFrame => "embed_frame",
             Self::EmbedCrops => "embed_crops",
             Self::ClassifyCrops => "classify_crops",
@@ -158,6 +162,21 @@ pub struct RegionDetectorSpec {
 #[serde(deny_unknown_fields)]
 pub struct PoseSpec {
     /// The model server's name of the pose model.
+    pub model: String,
+    /// The square the frame is letterboxed into.
+    pub input_size: u32,
+    /// The grey of the letterbox's pad.
+    pub letterbox_fill: u8,
+    /// What the call asks the model's suppression to use; `None` is the model's own.
+    #[serde(default, skip_serializing_if = "spec::suppression_absent")]
+    pub suppression: Option<SuppressionSpec>,
+}
+
+/// The oriented-box model the branch `obb` runs on the whole photo (`ObbSpec`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObbSpec {
+    /// The model server's name of the oriented-box model.
     pub model: String,
     /// The square the frame is letterboxed into.
     pub input_size: u32,
@@ -230,6 +249,9 @@ pub struct EnginePlan {
     /// The pose model, when `pose` runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pose: Option<PoseSpec>,
+    /// The oriented-box model, when `obb` runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub obb: Option<ObbSpec>,
     /// The classification model, when `classify_crops` runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop_classify: Option<CropClassifySpec>,

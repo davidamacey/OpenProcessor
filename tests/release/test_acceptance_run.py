@@ -583,6 +583,7 @@ def test_installer_phases_pass_the_installer_args_through(fake, tmp_path):
     assert by_name(data)['installer_rerun']['status'] == 'pass', data
     lines = argv_log.read_text().splitlines()
     assert lines == [
+        'start',
         'upgrade --yes --release-dir /b --version v1.2.3 --image-tag t',
         'repair --yes --release-dir /b --version v1.2.3 --image-tag t',
     ]

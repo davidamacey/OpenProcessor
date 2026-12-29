@@ -20,6 +20,7 @@ import numpy as np
 
 from src.clients.engine_control import EngineControlError
 from src.clients.model_residency import ensure_loaded_sync
+from src.config.engine_client import engine_headers
 from src.config.frame_engine import frame_engine_url
 from src.services.models import residency
 
@@ -82,7 +83,9 @@ class EngineYoloDetector:
         self.coords_normalized = coords_normalized
 
     def _input_datatype(self, model: str, input_name: str, url: str) -> str:
-        metadata = self._client.get_model_metadata(model, client_timeout=READY_TIMEOUT_S)
+        metadata = self._client.get_model_metadata(
+            model, client_timeout=READY_TIMEOUT_S, headers=engine_headers()
+        )
         datatype = {t.name: t.datatype for t in metadata.inputs}.get(input_name)
         if datatype not in ('UINT8', 'FP32'):
             msg = f'{model} at {url} takes {datatype} for {input_name!r}; only UINT8 and FP32 pixels can be fed'
@@ -98,7 +101,11 @@ class EngineYoloDetector:
         infer_input.set_data_from_numpy(tensor)
         requested = self._grpc.InferRequestedOutput(self.output_name)
         resp = self._client.infer(
-            self.model, [infer_input], outputs=[requested], client_timeout=INFER_TIMEOUT_S
+            self.model,
+            [infer_input],
+            outputs=[requested],
+            client_timeout=INFER_TIMEOUT_S,
+            headers=engine_headers(),
         )
         output = resp.as_numpy(self.output_name)
         return decode_output(

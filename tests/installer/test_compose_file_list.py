@@ -29,6 +29,7 @@ OVERLAYS = (
     'home',
     'data-dir',
     'backup-nas',
+    'engine-published',
     'pgbouncer',
     'source-roots',
     'quarantine',
@@ -36,7 +37,7 @@ OVERLAYS = (
 )
 # The shipped overlays live in deploy/compose; the generated source-roots file and the user's own
 # docker-compose.local.yml sit beside .env.
-TRACKED = {'home', 'data-dir', 'backup-nas', 'pgbouncer', 'quarantine'}
+TRACKED = {'home', 'data-dir', 'backup-nas', 'engine-published', 'pgbouncer', 'quarantine'}
 
 
 def _overlay_path(root: Path | str, name: str) -> Path:
@@ -89,6 +90,14 @@ CASES = {
         ('home', 'backup-nas'),
         ['home', 'backup-nas'],
     ),
+    # the engine's signed port is published only while OP_ENGINE_BIND_ADDRESS names where
+    'engine-published': (
+        ['OP_ENGINE_BIND_ADDRESS=127.0.0.1'],
+        ('engine-published',),
+        ['engine-published'],
+    ),
+    'engine-published-unset': (['OP_ENGINE_PORT=4620'], ('engine-published',), []),
+    'engine-published-without-file': (['OP_ENGINE_BIND_ADDRESS=127.0.0.1'], (), []),
     # the PgBouncer pooler: OP_DB_POOLER=pgbouncer in .env adds it on the scale layout, so a restart keeps it
     'pgbouncer': (['OP_DB_POOLER=pgbouncer', 'OP_LAYOUT=scale'], ('pgbouncer',), ['pgbouncer']),
     'pgbouncer-unset': (['OP_LAYOUT=scale'], ('pgbouncer',), []),

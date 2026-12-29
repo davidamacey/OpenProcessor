@@ -334,6 +334,20 @@ def test_the_key_points_of_the_pose_detection_are_served_beside_the_detectors_ow
     assert serialize_record(record, api_prefix='')['keypoints'] == [[0.1, 0.1, 1.0]]
 
 
+def test_an_item_of_a_rotated_box_serves_its_four_corners() -> None:
+    flat = [0.9, 0.7, 0.9, 0.3, -0.1, 0.3, -0.1, 0.7]
+    record = _record(detections=(_detection(), _detection(analyser_id=2, obb=flat)))
+    wired = serialize_record(record, api_prefix='')
+    assert wired['obb_corners'] == [[0.9, 0.7], [0.9, 0.3], [-0.1, 0.3], [-0.1, 0.7]]
+    assert ItemDoc.model_validate(wired).obb_corners == wired['obb_corners']
+
+
+def test_an_item_with_no_rotated_box_has_the_key_with_a_null_value() -> None:
+    assert (
+        serialize_record(_record(detections=(_detection(),)), api_prefix='')['obb_corners'] is None
+    )
+
+
 # -- the assist block -------------------------------------------------------------------------
 
 

@@ -1,6 +1,8 @@
 //! The demuxer over MP4 files built in the test with `mp4-atom`'s encoder: sample tables, seeks,
 //! the bitstream forms, and the files it refuses.
 
+mod bounded;
+
 use std::path::PathBuf;
 
 use gpu_video::demux::{Mp4Demuxer, PacketSource, VideoCodec};
@@ -11,6 +13,8 @@ use mp4_atom::{
     Stss, Stsz, StszSamples, Stts, SttsEntry, Tkhd, Trak, Visual, Vmhd,
 };
 use tempfile::TempDir;
+
+use bounded::within;
 
 /// One sample of a built file.
 #[derive(Clone, Copy)]
@@ -29,12 +33,22 @@ struct Audio {
 struct Build {
     /// Replaces `stsz` with the identical-size form claiming this many samples.
     stsz_count: Option<u32>,
+    /// The runs of `stsc`, in place of the one that `per_chunk` makes.
+    stsc: Option<Vec<StscEntry>>,
+    /// As many more sample entries, of eight bytes each.
+    parts: usize,
+    /// As many chunk offsets, those past the file's own chunks empty.
+    chunks: Option<usize>,
     codec: VideoCodec,
     timescale: u32,
     samples: Vec<S>,
     /// Samples per chunk (the last run repeats).
     per_chunk: u32,
     edit_media_time: Option<u64>,
+    /// How long the media edit shows, in milliseconds.
+    edit_ms: u64,
+    /// A second media edit after it.
+    second_edit: bool,
     /// A leading empty edit of this many milliseconds (the movie timescale is 1000), then the media
     /// from `edit_media_time` (0 when that is unset).
     dwell_ms: Option<u64>,
@@ -51,11 +65,16 @@ impl Build {
     fn new(samples: Vec<S>) -> Self {
         Self {
             stsz_count: None,
+            stsc: None,
+            chunks: None,
+            parts: 0,
             codec: VideoCodec::H264,
             timescale: 1000,
             samples,
             per_chunk: 2,
             edit_media_time: None,
+            edit_ms: 1000,
+            second_edit: false,
             dwell_ms: None,
             audio: None,
             handler: b"vide",
@@ -111,7 +130,7 @@ fn runs<T: PartialEq + Copy>(values: impl Iterator<Item = T>) -> Vec<(u32, T)> {
     out
 }
 
-fn edit_list(dwell_ms: Option<u64>, media_time: Option<u64>) -> Option<Edts> {
+fn edit_list(dwell_ms: Option<u64>, media_time: Option<u64>, shown_ms: u64) -> Option<Edts> {
     let mut entries = Vec::new();
     if let Some(ms) = dwell_ms {
         entries.push(ElstEntry {
@@ -122,9 +141,9 @@ fn edit_list(dwell_ms: Option<u64>, media_time: Option<u64>) -> Option<Edts> {
     }
     if media_time.is_some() || dwell_ms.is_some() {
         entries.push(ElstEntry {
-            segment_duration: 1000,
+            segment_duration: shown_ms,
             media_time: Some(media_time.unwrap_or(0)),
-            ..ElstEntry::default()
+            media_rate: 1.into(),
         });
     }
     (!entries.is_empty()).then_some(Edts {
@@ -150,7 +169,7 @@ fn sound_track(audio: Audio) -> Trak {
             in_movie: true,
             ..Tkhd::default()
         },
-        edts: edit_list((audio.dwell_ms > 0).then_some(audio.dwell_ms), None),
+        edts: edit_list((audio.dwell_ms > 0).then_some(audio.dwell_ms), None, 1000),
         mdia: Mdia {
             mdhd: Mdhd {
                 timescale: 48_000,
@@ -169,6 +188,14 @@ fn sound_track(audio: Audio) -> Trak {
     }
 }
 
+fn run(first_chunk: u32, samples_per_chunk: u32) -> StscEntry {
+    StscEntry {
+        first_chunk,
+        samples_per_chunk,
+        sample_description_index: 1,
+    }
+}
+
 fn moov(b: &Build, chunk_offsets: Vec<u64>, sizes: Vec<u32>) -> Moov {
     let n = b.samples.len() as u32;
     let stbl = Stbl {
@@ -179,7 +206,7 @@ fn moov(b: &Build, chunk_offsets: Vec<u64>, sizes: Vec<u32>) -> Moov {
             entries: runs(b.samples.iter().map(|s| s.delta))
                 .into_iter()
                 .map(|(sample_count, sample_delta)| SttsEntry {
-                    sample_count,
+                    sample_count: b.stsz_count.unwrap_or(sample_count),
                     sample_delta,
                 })
                 .collect(),
@@ -203,11 +230,7 @@ fn moov(b: &Build, chunk_offsets: Vec<u64>, sizes: Vec<u32>) -> Moov {
                 .collect(),
         }),
         stsc: Stsc {
-            entries: vec![StscEntry {
-                first_chunk: 1,
-                samples_per_chunk: b.per_chunk,
-                sample_description_index: 1,
-            }],
+            entries: b.stsc.clone().unwrap_or_else(|| vec![run(1, b.per_chunk)]),
         },
         stsz: Stsz {
             samples: match b.stsz_count {
@@ -223,7 +246,13 @@ fn moov(b: &Build, chunk_offsets: Vec<u64>, sizes: Vec<u32>) -> Moov {
         }),
         ..Stbl::default()
     };
-    let edts = edit_list(b.dwell_ms, b.edit_media_time);
+    let mut edts = edit_list(b.dwell_ms, b.edit_media_time, b.edit_ms);
+    if let Some(list) = edts.as_mut().and_then(|e| e.elst.as_mut())
+        && b.second_edit
+    {
+        let again = list.entries.last().cloned();
+        list.entries.extend(again);
+    }
     Moov {
         mvhd: Mvhd {
             timescale: 1000,
@@ -264,6 +293,29 @@ fn moov(b: &Build, chunk_offsets: Vec<u64>, sizes: Vec<u32>) -> Moov {
     }
 }
 
+/// Puts `count` empty sample entries after the one of the video. The chunk offsets stay: such a file is
+/// refused before they are looked at.
+fn add_sample_entries(file: &mut Vec<u8>, count: usize) {
+    let of = |file: &[u8], kind: &[u8; 4]| {
+        let at = file.windows(4).position(|w| w == kind);
+        at.expect("a box") - 4
+    };
+    let u32_at = |file: &[u8], at: usize| {
+        u32::from_be_bytes(file[at..at + 4].try_into().expect("four bytes"))
+    };
+    let entries = of(file, b"stsd");
+    let end = entries + u32_at(file, entries) as usize;
+    for kind in [b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stsd"] {
+        let at = of(file, kind);
+        let size = u32_at(file, at) + 8 * count as u32;
+        file[at..at + 4].copy_from_slice(&size.to_be_bytes());
+    }
+    let listed = u32_at(file, entries + 12) + count as u32;
+    file[entries + 12..entries + 16].copy_from_slice(&listed.to_be_bytes());
+    let small = [0, 0, 0, 8, b'n', b'o', b'n', b'e'].repeat(count);
+    file.splice(end..end, small);
+}
+
 /// ftyp, moov, mdat; chunk offsets point into the mdat.
 fn file_bytes(b: &Build) -> Vec<u8> {
     let payloads: Vec<Vec<u8>> = b
@@ -290,6 +342,7 @@ fn file_bytes(b: &Build) -> Vec<u8> {
     // The moov's size does not depend on the offsets' values (fixed-width fields).
     let mut probe = Vec::new();
     let chunks = payloads.chunks(b.per_chunk as usize).count();
+    let chunks = b.chunks.unwrap_or(chunks);
     moov(b, vec![0; chunks], sizes.clone())
         .encode(&mut probe)
         .expect("the fixture is valid");
@@ -300,10 +353,14 @@ fn file_bytes(b: &Build) -> Vec<u8> {
         offsets.push(at);
         at += chunk.iter().map(|p| p.len() as u64).sum::<u64>();
     }
+    offsets.resize(chunks, at);
     let mut out = ftyp;
     moov(b, offsets, sizes)
         .encode(&mut out)
         .expect("the fixture is valid");
+    if b.parts > 0 {
+        add_sample_entries(&mut out, b.parts);
+    }
     let data: Vec<u8> = payloads.concat();
     out.extend_from_slice(&(data.len() as u32 + 8).to_be_bytes());
     out.extend_from_slice(b"mdat");
@@ -729,4 +786,143 @@ fn the_clocks_of_real_files_are_ffprobes() {
             .expect("packets");
         assert_eq!(first, first_us, "{name}");
     }
+}
+
+/// What the video of `b` shows: the start of every packet, and the facts of the clip.
+fn shown(b: &Build) -> (Vec<i64>, gpu_video::facts::ClipFacts) {
+    let (_dir, mut d) = open(b);
+    let facts = d.clip_facts().expect("its facts");
+    (times(&mut d), facts)
+}
+
+#[test]
+fn a_table_of_runs_costs_its_length_and_not_its_square() {
+    // every chunk looks for its run: from the last on, and only the first of them holds
+    const MANY: usize = 300_000;
+    let mut b = Build::new(key_every(1, 4));
+    b.stsc = Some([vec![run(1, 2)], vec![run(u32::MAX, 1); MANY]].concat());
+    b.chunks = Some(MANY);
+    let bytes = file_bytes(&b);
+    let shown = within("a walk of the runs", move || {
+        let dir = TempDir::new().expect("a folder");
+        let path = write(&dir, "v.mp4", &bytes);
+        let mut d = Mp4Demuxer::open(&path).expect("the samples are in the first two chunks");
+        times(&mut d)
+    });
+    assert_eq!(shown, [0, 40_000, 80_000, 120_000]);
+}
+
+#[test]
+fn the_last_run_that_starts_at_or_before_a_chunk_is_its_own() {
+    // the third run starts before the second: from chunk 2 on it is the last that applies
+    let mut b = Build::new(key_every(1, 4));
+    b.per_chunk = 1;
+    b.stsc = Some(vec![run(1, 1), run(3, 7), run(2, 1)]);
+    let (_dir, mut d) = open(&b);
+    let packets = drain(&mut d);
+    assert_eq!(packets.len(), 4);
+    assert!(
+        packets
+            .iter()
+            .enumerate()
+            .all(|(i, p)| p.data.ends_with(&[i as u8, 0xAB]))
+    );
+}
+
+#[test]
+fn a_clip_that_was_trimmed_shows_what_its_edit_keeps() {
+    // 25 frames of 40 ms, a key frame every 10; a phone keeps 0.2 s to 0.5 s and stores the rest
+    let mut b = Build::new(key_every(10, 25));
+    b.edit_media_time = Some(200);
+    b.edit_ms = 300;
+    let (packets, facts) = shown(&b);
+    // the frames before the edit are decoded and not shown, those after the last one not even read
+    let kept: Vec<i64> = (0..8).map(|i| i * 40_000).collect();
+    assert_eq!(packets.len(), 13);
+    assert!(packets[..5].iter().all(|at| *at < 0), "{packets:?}");
+    assert_eq!(packets[5..], kept);
+    assert_eq!((facts.frames, facts.end_us), (kept, 300_000));
+    let (_dir, d) = open(&b);
+    assert!(
+        (d.info().duration_s - 0.28).abs() < 1e-9,
+        "{}",
+        d.info().duration_s
+    );
+}
+
+#[test]
+fn a_frame_past_the_end_that_others_need_is_decoded_and_not_shown() {
+    // composition times 80, 240, 120, 160: the P frame at 240 is past the end, the two after it in
+    // the file are not
+    let mut b = Build::new(ipbb());
+    b.edit_media_time = Some(80);
+    b.edit_ms = 120;
+    let (packets, facts) = shown(&b);
+    assert_eq!((packets[0], &packets[2..]), (0, &[40_000, 80_000][..]));
+    assert!(packets[1] < 0, "{packets:?}");
+    assert_eq!(
+        (facts.frames, facts.end_us),
+        (vec![0, 40_000, 80_000], 120_000)
+    );
+}
+
+#[test]
+fn a_frame_before_the_edit_stays_hidden_behind_a_dwell() {
+    let mut b = Build::new(key_every(1, 4));
+    b.edit_media_time = Some(80);
+    b.dwell_ms = Some(500);
+    b.audio = Some(Audio { dwell_ms: 0 });
+    let (packets, facts) = shown(&b);
+    assert!(packets[..2].iter().all(|at| *at < 0), "{packets:?}");
+    assert_eq!(packets[2..], [500_000, 540_000]);
+    assert_eq!(facts.frames, [500_000, 540_000]);
+}
+
+#[test]
+fn an_edit_without_a_length_or_that_shows_nothing_hides_no_frame_after_it() {
+    let mut b = Build::new(key_every(1, 3));
+    b.edit_media_time = Some(40);
+    b.edit_ms = 0;
+    assert_eq!(shown(&b).0, [-40_000, 0, 40_000]);
+    // past all its media: as before, the frames are where they are
+    b.edit_media_time = Some(5000);
+    b.edit_ms = 100;
+    assert_eq!(shown(&b).0, [0, 40_000, 80_000]);
+}
+
+/// Why the file of `b` is not taken as a clip.
+fn no_clip(b: &Build) -> VideoError {
+    let dir = TempDir::new().expect("a folder");
+    let path = write(&dir, "v.mp4", &file_bytes(b));
+    let source = gpu_video::demux::open_clip(&path);
+    source.err().expect("the clip is refused")
+}
+
+#[test]
+fn a_clip_that_claims_more_frames_than_an_hour_holds_is_refused_at_its_count() {
+    // one kilobyte of file; the product's own videos may be that long
+    let mut b = Build::new(key_every(1, 1));
+    b.stsz_count = Some(8 * 1024 * 1024);
+    b.stsc = Some(vec![run(1, u32::MAX)]);
+    let refused = no_clip(&b).to_string();
+    assert!(refused.contains("864000"), "{refused}");
+}
+
+#[test]
+fn a_clip_of_several_edits_is_refused_and_a_video_shows_from_the_first() {
+    let mut b = Build::new(key_every(1, 3));
+    b.edit_media_time = Some(40);
+    b.edit_ms = 40;
+    b.second_edit = true;
+    assert_eq!(shown(&b).0, [-40_000, 0, 40_000]);
+    let refused = no_clip(&b);
+    assert_eq!(refused.refusal(), Some(Refusal::Codec), "{refused}");
+}
+
+#[test]
+fn a_clip_with_a_header_of_countless_small_parts_is_refused_before_they_are_read() {
+    let mut b = Build::new(key_every(1, 3));
+    b.parts = 200_000;
+    let refused = no_clip(&b).to_string();
+    assert!(refused.contains("moov"), "{refused}");
 }

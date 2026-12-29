@@ -130,7 +130,12 @@ The draft has 16 methods in the package `op.vision.v1alpha1`. It changes once, i
   batch.
 - The comments "NOT BUILT" on `EmbedText` and `Score` go.
 
-**Kept out, and why it can be added later.** Chosen time stamps: a new field in `Sampling`. Words scored per frame:
+**It changes once more, in `svc-contract2`, after the first outside review** and before any app depends on it:
+exact times, `Sampling.end_offset`, `every` set to zero, `VideoDone.{next_offset, media_duration, cut_short}`,
+`mask_grid` for `mask`, the video kinds in `Limits`, and the reasons listed in the proto. Plan 37a says what and why.
+
+**Kept out, and why it can be added later.** Upload once and refer to it later: a new method that keeps a clip for a
+stated time. Chosen time stamps: a new field in `Sampling`. Words scored per frame:
 the app calls `EmbedText` once and compares with the frame vectors itself. Point and box prompts: new fields in
 `SegmentPromptRequest`. Masks over video: a new method. New fields and methods pass `buf breaking` at the `FILE`
 level **(read: [buf breaking rules][BUF-B])**.
@@ -151,7 +156,7 @@ engine today" is what must move into Rust.
 | `EmbedImage`, `EmbedBoxes` | `embed_frame`, `embed_crops` | unit length, the space's name (`src/services/core_encoder.py`) | `svc-map` |
 | `EmbedText`, `Score` | `Pipeline::infer_tensors` on the text towers | the tokenizer (`src/utils/cache.py:166`), unit length | `svc-tokenizer`, `svc-text` |
 | `Classify` | `classify_crops`. The whole image is the box 0 to 1 | class names | `svc-map` |
-| `Analyze` | several specs on one plan, one decode | conditions exist for `faces` and `ocr` only. A `Condition` on another task is `REQUEST_MALFORMED`. A spec of a method that is not served refuses the call, `TASK_NOT_BUILT`, naming the field | `svc-adapter` |
+| `Analyze` | several specs on one plan, one decode | conditions exist in the engine for `faces` and `ocr`; one on another task runs it and answers `SKIPPED`. Own boxes beside `detect` or `pose` are `REQUEST_MALFORMED`: the engine cuts crops from one list a photo. A spec of a method that is not served refuses the call, `TASK_NOT_BUILT`, naming the field | `svc-adapter` |
 | `Plates` (second step) | none | one or more engine calls on cut-out JPEGs, two readers (`src/config/library_plates.py`) | `svc-plates` |
 | `AnalyzeVideo` (second step) | `VideoService::analyse` in process, then each still through the photo path | the same join is Python today (`src/services/library/video/analyse_stills.py`) | `svc-clips` |
 
@@ -319,7 +324,7 @@ impl Caller {
     pub fn class(&self) -> QueueClass;
     pub fn operator(&self) -> bool;
     pub fn fairness(&self) -> [u8; 16];            // first 16 bytes of SHA-256 of the name
-    pub fn may_read(&self, key: &str) -> bool;     // whole path parts. No `.`, `..`, empty part
+    pub fn may_read(&self, key: &str) -> bool;     // it begins with a whole mount. No `.`, `..`, empty part
     pub fn take_slot(&self) -> Result<Slot, Reason>; // CLIENT_IN_FLIGHT_LIMIT
 }
 ```
@@ -337,8 +342,8 @@ operator = true
 ```
 
 - **Refused at start:** no client, two with one name, two with one secret, a relative, missing or empty secret file, a
-  secret under 32 bytes, an unknown field, more than 16 clients.
-- **Tests that fail before:** each refusal above. `a_mount_is_whole_path_parts` (`photos` does not open `photos2/x`).
+  secret under 32 bytes, an unknown field, more than 16 clients, a mount that is not a relative path of plain parts (`source` or, for less, `source/x`).
+- **Tests that fail before:** each refusal above. `a_mount_is_whole_path_parts` (`photos` does not open `photos2/x`, `projects/seven` no other of `projects`).
   `a_wrong_name_with_a_right_secret_is_refused`. `a_reload_keeps_the_calls_in_flight`.
 - **Plants:** compare the name only. Match a mount as a text prefix. A new counter on reload. Each goes red.
 
@@ -849,6 +854,23 @@ pub struct PlatesAnswer { pub rows: Vec<PlateRow>, pub state: BranchState }
   takes from its records. Here duration comes from `demux::open(..).info()` and is checked against the hour. **Rotation is new code:**
   `StreamInfo` (`engine/crates/gpu_video/src/demux.rs:61`) gains `rotation_deg`, from the track header's matrix (ISO/IEC 14496-12
   section 8.3.2, **not verified** here) and from Matroska's projection roll. An angle that is no quarter turn is `VIDEO_UNREADABLE`.
+  **So is the mirror flip.** The contract applies it, and the engine turns by quarters only: a mirrored matrix is
+  flipped too, never answered unflipped.
+- **The contract's sampling rules, which `VideoService` does not meet today:**
+  - *The grid.* `StillSchedule` (`FE/video/sampling.rs`) counts its marks from zero and takes the first frame at or
+    after a mark. The contract counts from `start_offset` and takes the frame shown then: the last one that starts at
+    or before the sample time. A frame that covers several sample times is answered once.
+  - *The range.* There is no end. Decode stops at the first frame at or after `end_offset`. A seek lands on a key
+    frame, and the frames before the one shown at `start_offset` are decoded and not answered.
+  - *Every frame.* `check_request` refuses `sample_every_s` of zero. The clip path needs a way to ask for it.
+  - *`next_offset`:* the first sample time whose frame was not answered. `truncated` only when there is one.
+  - *`media_duration`:* the end of the last frame. `StreamInfo.duration_s` is the start of it, so its own length
+    is missing.
+  - *`cut_short`.* A sample that the file does not hold ends the video like its real end (`decode_loop`,
+    `FE/video/service.rs`), and only a counter says so. The clip path needs the time of the first missing frame, and
+    `VIDEO_UNREADABLE` as the reason. A file with no frame at all stays a refusal.
+  - *Track times* cover every frame the tracker looked at, also the ones not answered.
+  - *Cancel and deadline* stop the decode and free the slot and the card memory.
 - **The request it builds** (`check_request`, `FE/video/service.rs:243`): `sample_every_s` above 0, `tasks_version` 2, a unique
   `video_ref` made by the engine, an object model exactly when objects are asked, and the scratch folder among the media roots of
   this in-process service only.
@@ -865,7 +887,8 @@ pub struct PlatesAnswer { pub rows: Vec<PlateRow>, pub state: BranchState }
   caller says otherwise.
 - **Tests that fail before:** one clip, and the same clip with a turned header: the same boxes in display coordinates. Wrong hash,
   missing chunk, too many bytes, a cancel in the middle, a drop of the stream: the folder is empty after each. Frames in order when the
-  photo path answers out of order.
+  photo path answers out of order. A clip with a start time that is not zero and an edit list. A mirrored clip. A clip cut off part
+  way. The checks M1 to M3 of the kit on a clip with uneven frame times.
 - **Plants:** the file removed only on success. Frames sent as they finish. Rotation 0 for every clip.
 
 ## E. Merge order, compile order, and the checks owed
@@ -933,6 +956,10 @@ service is not the reason for it. This plan adds **no migration**: one Alembic h
 
 The tolerances are working decisions. If the route itself moves more than that between two runs, the measured spread replaces the number,
 and the row says so.
+
+Vector bars hold for equal requests: the same boxes, embedded in the same number. The TensorRT FP16 crop encoder picks other kernels for a
+batch of exactly 32 than for a smaller one (measured on a card, 64 photos: median 0.99996, least 0.9987 between the two; NVIDIA's own
+Python API shows the same from the engine file alone). A check across different numbers of boxes needs 0.998.
 
 - **Fairness row:** `bench-bulk` holds 32 calls in flight. `bench-person` sends one photo at a time, 200 times. The bar: p95 beside the
   bulk client is at most the idle p95 plus twice the p95 of one bulk photo. Plan 36's S9.2 cannot give this bar: it measures two engine

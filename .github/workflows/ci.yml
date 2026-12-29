@@ -47,6 +47,12 @@ jobs:
               - 'engine/**'
               - 'tests/native/**'
               - 'contracts/json/frame_engine_*.json'
+              # what else the marker `native` reads: the client of tests/vision_client and of the
+              # conformance kit's test, the spaces compiled into the engine, the model configs it loads
+              - 'clients/python/**'
+              - 'tests/vision_client/**'
+              - 'contracts/json/vision_spaces.json'
+              - 'models/*/config.pbtxt'
               - '.github/workflows/ci.yml'
 
   # Docs-only PRs: the tests that read docs (found by content, so a new one is picked up)
@@ -91,6 +97,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true' || github.event_name == 'push'
     runs-on: ubuntu-latest
+    # A shard takes 16 to 30 minutes; without a limit one that hangs holds its runner for GitHub's six hours.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -101,6 +109,11 @@ jobs:
       OP_GATE_STRICT: "1"
     steps:
       - uses: actions/checkout@v7
+
+      # tests/research_scripts/test_bench3_overlay.py reads the compose files of this tag; the checkout is one commit
+      # deep and has no tags (https://github.com/actions/checkout#usage, `fetch-tags`).
+      - name: Fetch the tag a test reads files from
+        run: git fetch --no-tags --depth=1 origin refs/tags/baseline-python-before-rust:refs/tags/baseline-python-before-rust
 
       - uses: actions/setup-python@v7
         with:
@@ -125,6 +138,17 @@ jobs:
           version: v4.3.0
 
       - uses: hashicorp/setup-packer@v3
+
+      # The tests of the duplication and frontend complexity ratchets run jscpd and eslint from frontend/node_modules.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies (for the ratchet tests)
+        run: npm ci
+        working-directory: frontend
 
       - name: Install CPU torch/torchvision, then the rest of requirements-test.txt
         run: |
@@ -160,11 +184,13 @@ jobs:
   # https://docs.github.com/en/actions/using-containerized-services/about-service-containers
   #
   # Why 8 shards and 2 workers each: the tier is about 6,100 tests, 42 to 58 minutes with 8 workers on
-  # the big dev host, far past one hosted runner's 30 minutes. Each worker's server keeps its data in
-  # RAM (tmpfs), 3 to 4 GB while the 500,000-photo plan modules are seeded, so a 16 GB runner holds
-  # two workers, not more. Three runs of the single job ended in "The runner has received a shutdown
-  # signal" (exit 143) once the WAL of those servers (max_wal_size 8 GB, in RAM) filled the runner;
-  # the fixture now caps it at 1 GB (tests/fixtures/postgres.py). Splitting is pytest-split's
+  # the big dev host, far past one hosted runner's 30 minutes, and a hosted runner has 4 cores and 16 GB of RAM
+  # (https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Locally each worker's server keeps
+  # its data in RAM (tmpfs). Here it is on the disk (OP_TEST_PG_ON_DISK): the largest seeded module is 4.6 GiB and
+  # its seed, its parent's seed and its copy exist at once, so two servers filled the RAM ("No space left on
+  # device" from the tmpfs, or "The runner has received a shutdown signal", exit 143). OP_TEST_SEED_CACHE_GB is what
+  # one server keeps of the seeds it built, dropped least recently used first before each build: a whole run
+  # builds about 86 GiB of them, and the runner had 80 GB free. Splitting is pytest-split's
   # duration_based_chunks, which keeps the tests of a module in one shard, and --dist loadfile, as
   # `make test-db` runs it, keeps a module on one worker (a module seeds its database once). With no
   # timings of the db tests it splits by test count. Store the timings once with
@@ -185,6 +211,8 @@ jobs:
     env:
       COVERAGE_FILE: .coverage.shard-db${{ matrix.group }}
       OP_GATE_STRICT: "1"
+      OP_TEST_PG_ON_DISK: "1"
+      OP_TEST_SEED_CACHE_GB: "10"
     steps:
       - uses: actions/checkout@v7
 
@@ -617,6 +645,14 @@ jobs:
 
       # packer-templates (`language: system`) fails when packer is missing.
       - uses: hashicorp/setup-packer@v3
+
+      # The check-crate-externals hook reads the full dependency graph offline, so the registry must hold every crate of
+      # the lockfile (https://doc.rust-lang.org/cargo/commands/cargo-fetch.html). Nothing is compiled.
+      - name: Install the pinned Rust toolchain and fetch the crates (for the crate rule hooks)
+        working-directory: engine
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fetch --locked
 
       - name: Cache pre-commit environments
         uses: actions/cache@v6

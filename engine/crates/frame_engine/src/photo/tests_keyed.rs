@@ -241,9 +241,7 @@ async fn put(bucket: &Bucket, bytes: &Bytes) {
 
 /// The status a flow answers for `photo`, which must have been refused before any decode.
 async fn refused_status(b: &Bed, photo: Photo) -> String {
-    let answer = b
-        .flow
-        .process(photo)
+    let answer = Box::pin(b.flow.process(photo))
         .await
         .expect("an answer, not an error");
     assert_eq!(answer.decode_route, "none");

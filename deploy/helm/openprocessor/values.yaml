@@ -14,6 +14,7 @@ images:
   api: openprocessor
   front: openprocessor-server
   frameEngine: openprocessor-frame-engine
+  segmenter: openprocessor-segmenter
   postgres: openprocessor-postgres
   cropwright: cropwright
   ml: openprocessor-ml
@@ -32,7 +33,7 @@ serviceAccount:
   annotations: {}
 
 config:
-  # OP_CORE_ENCODER: pe | mobileclip | both ("" keeps the installer's default, pe).
+  # OP_CORE_ENCODER: pe | mobileclip ("" keeps the installer's default, pe).
   coreEncoder: ""
 
 # Extra environment for the API and every worker (name: value). The retired variables are refused at startup.
@@ -77,12 +78,26 @@ persistence:
     size: 1Gi
     storageClass: ""
     accessMode: ReadWriteMany
+  # The segmenter's weights (only with segmenter.enabled): model.safetensors, vocab.json and merges.txt of
+  # facebook/sam3, which you fetch yourself after accepting the SAM License (deploy/helm/README.md).
+  segmenter:
+    existingClaim: ""
+    size: 5Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
 
 # Passwords. By default the chart makes them once (kept across upgrades through `lookup`).
 # For GitOps (Argo CD, `helm template`) create the Secret yourself and name it here: keys
 # super_password, owner_password, app_password, vector_password, valkey_password, library_token_key.
+#
+# Who may call the frame engine is a second Secret, <full name>-engine-clients. The chart makes and keeps it
+# even when existingSecret is set, since your Secret has no such keys. A GitOps tool renders without a cluster,
+# so `lookup` finds nothing and each render would make a new secret: create that Secret too and name it in
+# engineClientsSecret. Its keys: openprocessor (the product's secret, 32 characters or more) and clients.toml
+# (deploy/helm/README.md shows it).
 secrets:
   existingSecret: ""
+  engineClientsSecret: ""
 
 postgresql:
   # internal: a StatefulSet of our vchord image. external: a database you run (CloudNativePG on our
@@ -164,9 +179,24 @@ frameEngine:
   gpuCount: 1
   # OP_FRAME_ENGINE_PRELOAD: the models loaded at start. Empty loads none until a call needs one.
   preload: ""
+  # OP_FRAME_ENGINE_CLIPS: other apps may send video clips (AnalyzeVideo). They take decoders and card memory.
+  clips: false
   resources:
     requests: {cpu: "2", memory: 4Gi}
     limits: {memory: 16Gi}
+
+# The segmenter (SAM 3): masks for the engine's SegmentPrompt, the API and the curation workers. Off by default; one pod,
+# on a card of its own.
+segmenter:
+  enabled: false
+  gpuCount: 1
+  # SEGMENTER_LOAD: start (the model stays on the card) or on_demand (loaded when a request asks for it).
+  load: start
+  # SEGMENTER_IDLE_UNLOAD_S: with on_demand, seconds without work after which the memory is given back; 0 never.
+  idleUnloadS: 0
+  resources:
+    requests: {cpu: "1", memory: 4Gi}
+    limits: {memory: 8Gi}
 
 migrate:
   resources:

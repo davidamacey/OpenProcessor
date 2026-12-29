@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
-use gpu_frame::OutputTensor;
+use gpu_frame::{CallTurn, OutputTensor};
 use gpu_track::dcf::RgbFrame;
 use gpu_video::VideoError;
 use gpu_video::demux::{Packet, PacketSource, StreamInfo, VideoCodec};
@@ -42,6 +42,7 @@ use crate::video::service::{
     AnalyseError, Decoders, Deps, Facts, ServiceConfig, Sources, TASKS_VERSION, VideoService,
 };
 use crate::video::settings::{DetectorInputs, TrackerProfile};
+use crate::video::slots::Admission;
 use crate::video::stage::{Answer, Bounds, Halt, Next, StageError, StagePair};
 use crate::video::test_support::SHIPPED_PROFILES;
 use crate::video::test_support::{HostBuf, HostSlots, HostTrack, held, show};
@@ -520,7 +521,7 @@ impl PixelsFactory for GoldenFactory {
     type Front = GoldenCard;
     type Track = HostTrack;
 
-    fn open(&self, _rotation_deg: i32) -> Result<(GoldenCard, HostTrack), AnalyseError> {
+    fn open(&self, _: i32, _: Option<CallTurn>) -> Result<(GoldenCard, HostTrack), AnalyseError> {
         Ok((GoldenCard::default(), HostTrack::default()))
     }
 }
@@ -818,8 +819,7 @@ pub fn service_with(clip: &Clip, on_run_end: crate::video::metrics::RunSink) -> 
     };
     VideoService::new(
         ServiceConfig {
-            slots: 4,
-            fresh_slots: 0,
+            admission: Admission::new(4, 0).expect("slot counts"),
             media_roots: vec![ROOT.into()],
             idle: Duration::from_secs(5),
             queue: 4,
@@ -832,7 +832,6 @@ pub fn service_with(clip: &Clip, on_run_end: crate::video::metrics::RunSink) -> 
             ..Facts::default()
         }),
     )
-    .expect("slot counts")
 }
 
 /// Every event the service streams for `clip`, one line each, and the status that ended it.

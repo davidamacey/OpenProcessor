@@ -2,12 +2,14 @@
 //! unload, a load beyond the budget, and the front's five calls over it.
 
 use std::num::NonZeroU32;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
-    EvictingGovernor, LoadContext, LoadError, ModelBuilder, ModelId, ModelRegistry, NoSink,
+    EvictingGovernor, Lease, LoadContext, LoadError, ModelBuilder, ModelId, ModelRegistry, NoSink,
     PinnedPool, RuntimeSettings, VramBudget, WeightStore,
 };
 use gpu_sched::{Class, FairnessKey, ResidencyState, Submission, SystemClock};
@@ -16,9 +18,11 @@ use gpu_trt::fake::FakeRows;
 use tonic::{Code, Request};
 
 use super::{
-    Families, FamilyError, LoadRequest, ModelRepository, NativeRepository, RepositoryError,
+    Families, FamilyError, GiveBack, LoadRequest, ModelRepository, NativeRepository,
+    RepositoryError,
 };
 use crate::engine::native::{StartError, stub_repository};
+use crate::front::door::let_in;
 use crate::front::{Front, FrontConfig};
 use crate::metrics::Metrics;
 use crate::models::job::{InferJob, InputSpan, ShapeKey};
@@ -395,6 +399,128 @@ async fn a_load_whose_engine_context_the_governor_refuses_is_resource_exhausted(
 }
 
 /// Milliseconds since the epoch, as `last_inference` counts them.
+/// Holds card memory beside the repository: gives back what it holds when asked, after `before`.
+#[derive(Default)]
+struct Beside {
+    held: Mutex<Option<Lease>>,
+    asked: AtomicUsize,
+    before: Mutex<Option<Receiver<()>>>,
+}
+
+impl Beside {
+    fn holding(governor: &EvictingGovernor, bytes: u64) -> Arc<Self> {
+        let lease = governor.lease_weights(&ModelId::new("segmenter"), bytes);
+        Arc::new(Self {
+            held: Mutex::new(Some(lease.expect("fits"))),
+            ..Self::default()
+        })
+    }
+
+    fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+}
+
+impl GiveBack for Beside {
+    fn give_back(&self) -> bool {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        let gate = self.before.lock().expect("the gate").take();
+        if let Some(go) = gate {
+            go.recv_timeout(Duration::from_secs(10)).expect("let go");
+        }
+        self.held.lock().expect("the lease").take().is_some()
+    }
+}
+
+/// [`card`] that counts how often its families are asked to load.
+fn counted(budget: u64, models: &[&str]) -> (Card, Arc<AtomicUsize>) {
+    struct Counted(OnlyStubs, Arc<AtomicUsize>);
+    impl Families<FakeDevice> for Counted {
+        fn load(
+            &self,
+            registry: &ModelRegistry<FakeDevice>,
+            request: LoadRequest<'_>,
+        ) -> Result<(), FamilyError> {
+            self.1.fetch_add(1, Ordering::SeqCst);
+            self.0.load(registry, request)
+        }
+    }
+    let loads = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&loads);
+    let card = card_with(budget, models, move |gov, metrics| {
+        let stubs = StubFamilies::new(Arc::clone(gov), metrics.clone()).leasing(4000);
+        Arc::new(Counted(OnlyStubs(stubs), count))
+    });
+    (card, loads)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_load_the_ledger_refuses_asks_for_the_memory_beside_and_is_tried_once_more() {
+    let (c, loads) = counted(8000, &["stub_a"]);
+    let beside = Beside::holding(&c.governor, 6000);
+    c.repo.beside(beside.clone());
+    c.repo.load("stub_a").await.expect("loads");
+    assert_eq!((beside.asked(), loads.load(Ordering::SeqCst)), (1, 2));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_load_that_still_does_not_fit_is_refused_after_one_more_try() {
+    // the card is too small for the model however much comes back
+    let (c, loads) = counted(3000, &["stub_a"]);
+    let beside = Beside::holding(&c.governor, 2000);
+    c.repo.beside(beside.clone());
+    let refused = c.repo.load("stub_a").await;
+    assert!(
+        matches!(refused, Err(RepositoryError::OverBudget(_))),
+        "{refused:?}"
+    );
+    assert_eq!((beside.asked(), loads.load(Ordering::SeqCst)), (1, 2));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_load_is_tried_once_where_nothing_comes_back_or_the_ledger_did_not_refuse_it() {
+    let (c, loads) = counted(3000, &["stub_a", "other"]);
+    let beside = Arc::new(Beside::default());
+    c.repo.beside(beside.clone());
+    let other = c.repo.load("other").await;
+    assert!(
+        matches!(other, Err(RepositoryError::NotNative(_))),
+        "{other:?}"
+    );
+    assert_eq!(beside.asked(), 0);
+    c.repo.load("stub_a").await.expect_err("no room");
+    assert_eq!((beside.asked(), loads.load(Ordering::SeqCst)), (1, 2));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn other_calls_go_on_while_a_load_waits_for_the_memory_beside() {
+    let (c, _) = counted(8000, &["stub_a", "stub_b"]);
+    c.repo.load("stub_b").await.expect("loads");
+    let beside = Beside::holding(&c.governor, 2000);
+    let (go, gate) = channel();
+    *beside.before.lock().expect("the gate") = Some(gate);
+    c.repo.beside(beside.clone());
+    let waiting = tokio::spawn({
+        let repo = c.repo.clone();
+        async move { repo.load("stub_a").await }
+    });
+    while beside.asked() == 0 {
+        tokio::task::yield_now().await;
+    }
+    let served = async {
+        c.repo.index(false).await.expect("index");
+        assert!(c.repo.is_ready("stub_b"));
+        c.repo.tensor_model("stub_b").await.expect("a table");
+        c.repo.unload("stub_b").await.expect("unloads");
+        c.repo.load("stub_b").await.expect("loads again");
+    };
+    tokio::time::timeout(Duration::from_secs(5), served)
+        .await
+        .expect("nothing is held over the wait");
+    go.send(()).expect("it waits");
+    waiting.await.expect("ends").expect("loads");
+}
+
 fn now_ms() -> u64 {
     let since = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -808,7 +934,7 @@ async fn a_tensor_model_of_the_contract_answers_only_while_the_repository_has_it
     };
     assert!(!ready().await, "not loaded");
     let refused = front
-        .model_infer(Request::new(call()))
+        .model_infer(let_in(call()))
         .await
         .expect_err("not loaded");
     assert_eq!(refused.code(), Code::Unavailable);
@@ -822,7 +948,7 @@ async fn a_tensor_model_of_the_contract_answers_only_while_the_repository_has_it
         .expect("loads");
     assert!(ready().await, "loaded");
     let answered = front
-        .model_infer(Request::new(call()))
+        .model_infer(let_in(call()))
         .await
         .expect("answers")
         .into_inner();

@@ -76,6 +76,9 @@ pub const REGION: &str = "region";
 pub const POSE: &str = "pose";
 /// The `classify_crops` branch: each box's cut and resample, and the classifier's calls over them.
 pub const CLASSIFY_CROPS: &str = "classify_crops";
+/// The `obb` branch: the letterbox of the whole photo for the oriented-box model, its call and its
+/// settle.
+pub const OBB: &str = "obb";
 /// The `expressions` branch: the landmarker crops warped from the frame (and the wait for room).
 pub const EXPRESSION_CROP: &str = "expression_crop";
 /// The landmarker's calls.
@@ -83,8 +86,13 @@ pub const EXPRESSION_LANDMARKS: &str = "expression_landmarks";
 /// The blendshape model's values written from the host, and its calls.
 pub const EXPRESSION_SCORES: &str = "expression_scores";
 
-/// Every stage this engine records, in the contract's order.
-pub const ALL: [&str; 32] = [
+/// The square of the task layer ([`crate::branches::square`]): its resample, its copy to the host and
+/// its rows. As the square is no word of the protocol, this is no stage of the contract, so it stands in
+/// none of the tables below; only a photo asked for its square is counted under it.
+pub const SQUARE: &str = "square";
+
+/// Every stage of the contract, in its order.
+pub const ALL: [&str; 33] = [
     QUEUE,
     BUDGET,
     DECODE,
@@ -117,6 +125,7 @@ pub const ALL: [&str; 32] = [
     REGION,
     POSE,
     CLASSIFY_CROPS,
+    OBB,
 ];
 
 /// What a stage belongs to in a cost table: the plan branch whose work it is, `always` for the
@@ -126,7 +135,7 @@ pub const ALL: [&str; 32] = [
 /// crop cuts, counted under `detect` with the detection crops; `blur` is the detection boxes'
 /// sharpness.
 #[cfg(test)]
-pub const STAGE_BRANCH: [(&str, &str); 32] = [
+pub const STAGE_BRANCH: [(&str, &str); 33] = [
     (QUEUE, "always"),
     (BUDGET, "always"),
     (DECODE, "always"),
@@ -159,11 +168,12 @@ pub const STAGE_BRANCH: [(&str, &str); 32] = [
     (REGION, "region"),
     (POSE, "pose"),
     (CLASSIFY_CROPS, "classify_crops"),
+    (OBB, "obb"),
 ];
 
 /// The kernel stages whose end waits for the stream under `OP_FRAME_ENGINE_STAGE_SYNC`
 /// (`stage_metrics.ASYNC_STAGES`, the ones of the branches built here).
-pub const SYNCED: [&str; 12] = [
+pub const SYNCED: [&str; 13] = [
     LETTERBOX,
     EMBED_FRAME,
     EMBED_CROPS,
@@ -176,6 +186,7 @@ pub const SYNCED: [&str; 12] = [
     REGION,
     POSE,
     CLASSIFY_CROPS,
+    OBB,
 ];
 
 /// One photo's seconds per stage, published to the metrics when dropped.

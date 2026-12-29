@@ -59,6 +59,7 @@ from src.services.detection.segmenter_http import (
     segment_once,
     segment_prompts_once,
 )
+from src.services.detection.segmenter_state import health_status, takes_work
 
 
 if TYPE_CHECKING:
@@ -88,9 +89,10 @@ the image is encoded once either way, and the card's determinism row asks for th
 
 
 def check_health(body: dict[str, Any]) -> list[str]:
-    """What is wrong with a ``GET /health`` body; empty when it is the contract's and loaded."""
+    """What is wrong with a ``GET /health`` body; empty when it is the contract's and it takes work
+    (one that loads its model on demand is ``loaded: false`` until a call asks for it)."""
     problems = [f'missing key {k!r}' for k in HEALTH_KEYS if k not in body]
-    if body.get('loaded') is not True:
+    if not takes_work(health_status(body)):
         problems.append(f'not loaded: status {body.get("status")!r}, reason {body.get("reason")!r}')
     return problems
 

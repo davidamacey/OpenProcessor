@@ -112,7 +112,10 @@ def test_stages_without_names_what_cannot_run_and_what_depends_on_it() -> None:
     # without the detector a crop can still come from a pose model's person box
     assert off({'yolo26_small_trt'}, encoder='pe') == {'detect', 'region', 'plates', 'face_traits'}
     both = off({'yolo26_small_trt', 'yolo26_small_pose'}, encoder='pe')
-    assert {'embed_crops', 'clustering'} <= both
+    # a rotated box can still supply the crops: the table names no model for ``obb`` until its engine is built by the
+    # export batch, so nothing can switch that stage off yet
+    assert {'detect', 'pose'} <= both
+    assert not {'obb', 'embed_crops', 'clustering'} & both
     # a model of the family that is not active blocks nothing
     assert off({'mobileclip2_s2_image_encoder'}, encoder='pe') == set()
 

@@ -33,8 +33,8 @@ pub fn pair(
     active: u32,
 ) -> StagePair {
     stages(
-        GpuPixels::open(card, request.rotation_deg).expect("card side"),
-        GpuTrack::new(card),
+        GpuPixels::open(card, request.rotation_deg, None).expect("card side"),
+        GpuTrack::new(card, None),
         StageSetup {
             config: Arc::new(config.clone()),
             request: request.clone(),

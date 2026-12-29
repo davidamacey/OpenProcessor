@@ -61,6 +61,8 @@ data/
 secrets/
 contracts/
 monitoring/
+# the Python client of the shared engine: a package for other apps, in no image
+clients/
 docker/bench/
 docker/test/
 # the native workspace's build output (the image builds in its own cache mount)

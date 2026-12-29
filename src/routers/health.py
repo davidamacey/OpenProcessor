@@ -24,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.app.startup_gate import startup_probes
 from src.clients.model_client_manager import get_async_model_client
 from src.config import get_settings
+from src.config.engine_client import engine_headers
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.config.frame_engine import frame_engine_url
 from src.core import disk_space
@@ -136,7 +137,8 @@ async def _probe_frame_engine() -> tuple[bool, str]:
             get_async_model_client(frame_engine_url()),
             timeout=_READY_PROBE_TIMEOUT_S,
         )
-        if not await asyncio.wait_for(client.is_server_live(), timeout=_READY_PROBE_TIMEOUT_S):
+        live = client.is_server_live(headers=engine_headers())
+        if not await asyncio.wait_for(live, timeout=_READY_PROBE_TIMEOUT_S):
             raise ProbeFailedError('is_server_live returned False')
         return 'is_server_live OK'
 

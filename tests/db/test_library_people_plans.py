@@ -25,7 +25,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from _people_handle import PEOPLE_SEED, people_from_handle
+from _people_handle import PEOPLE_SEED, PROJECT_FACES, people_from_handle
 from _site_plan import capturing, check_captured, explain, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
@@ -166,7 +166,7 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
         ),
         {'project': None, 'pattern': 'a%', 'n': 8, 'exclude': []},
     ),
-    ('faces of the library', 'ix_faces_project_key', ('faces',), _psycopg(reads._FACES_TOTAL), {}),
+    ('faces of the library', PROJECT_FACES, ('faces',), _psycopg(reads._FACES_TOTAL), {}),
     (
         'faces no person holds',
         'ix_faces_project_key|uq_faces_face_id|pk_face_state',

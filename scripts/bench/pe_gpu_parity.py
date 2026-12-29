@@ -30,6 +30,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from src.config.engine_client import engine_headers
 from src.config.settings import ServedModels
 
 
@@ -68,7 +69,7 @@ def capture(args: argparse.Namespace) -> None:
         batch = np.stack(crops[start : start + BATCH])
         inp = grpc.InferInput('images', list(batch.shape), 'UINT8')
         inp.set_data_from_numpy(batch)
-        out = client.infer(MODEL, [inp]).as_numpy('image_embeddings')
+        out = client.infer(MODEL, [inp], headers=engine_headers()).as_numpy('image_embeddings')
         vectors.append(out.astype(np.float32))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     np.savez(args.out, vectors=np.concatenate(vectors), label=args.label)

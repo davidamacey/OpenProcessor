@@ -32,3 +32,52 @@ env_port() {
     fi
     echo "$default"
 }
+
+# --- Choosing a port to publish -------------------------------------------------
+# The installer's port planning and `openprocessor engine-clients publish` share these.
+
+_host_ports_from_docker_ports() {
+    grep -oE '[0-9.]*:[0-9]+->' | sed -E 's/.*:([0-9]+)->/\1/' | sort -u
+}
+
+# collect_docker_ports PROJECT -> fills OWN_PORTS (PROJECT's containers) and DOCKER_PORTS (every
+# container, stopped ones included); 1 when `docker ps` fails.
+collect_docker_ports() {
+    local out port
+    OWN_PORTS=" "
+    DOCKER_PORTS=" "
+    out="$(docker ps --filter "label=com.docker.compose.project=$1" --format '{{.Ports}}')" || return 1
+    while read -r port; do [[ -n "$port" ]] && OWN_PORTS+="${port} "; done < <(printf '%s\n' "$out" | _host_ports_from_docker_ports)
+    out="$(docker ps -a --format '{{.Ports}}')" || return 1
+    while read -r port; do [[ -n "$port" ]] && DOCKER_PORTS+="${port} "; done < <(printf '%s\n' "$out" | _host_ports_from_docker_ports)
+    return 0
+}
+
+# port_in_use PORT -- this project's own containers count as free
+port_in_use() {
+    local port="$1"
+    [[ "${OWN_PORTS:- }" == *" ${port} "* ]] && return 1
+    [[ "${DOCKER_PORTS:- }" == *" ${port} "* ]] && return 0
+    if command -v ss > /dev/null 2>&1; then
+        [[ -n "$(ss -ltnH "sport = :${port}" 2> /dev/null)" ]]
+        return
+    fi
+    if command -v lsof > /dev/null 2>&1; then
+        lsof -iTCP:"${port}" -sTCP:LISTEN > /dev/null 2>&1
+        return
+    fi
+    (exec 3<> "/dev/tcp/127.0.0.1/${port}") 2> /dev/null
+}
+
+# next_free_port PORT TAKEN -> first free port >= PORT not in TAKEN
+next_free_port() {
+    local port="$1" taken="${2:- }"
+    while ((port <= 65535)); do
+        if [[ "$taken" != *" ${port} "* ]] && ! port_in_use "$port"; then
+            echo "$port"
+            return 0
+        fi
+        port=$((port + 1))
+    done
+    return 1
+}

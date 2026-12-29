@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -455,3 +456,16 @@ def test_default_out_is_in_the_main_checkout_even_from_a_worktree(tmp_path: Path
 def test_an_output_directory_outside_artifacts_local_is_refused(tmp_path: Path) -> None:
     with pytest.raises(paths.NotPrivatePathError):
         _run(_plan(tmp_path), FakeHost(_values()), tmp_path / 'docs')
+
+
+def test_a_client_gets_the_sign_in_of_the_engine_and_nothing_else_of_this_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_FRAME_ENGINE_CLIENT_SECRET_FILE', '/run/secrets/a-client')
+    monkeypatch.setenv('OP_SOMETHING_ELSE', '1')
+    monkeypatch.delenv('OP_FRAME_ENGINE_CLIENT', raising=False)
+    show = [sys.executable, '-c', 'import json, os; print(json.dumps(dict(os.environ)))']
+    seen = json.loads(run_hold.RealHost(0).run(show, 30).stdout)
+    assert seen['OP_FRAME_ENGINE_CLIENT_SECRET_FILE'] == '/run/secrets/a-client'
+    assert 'OP_FRAME_ENGINE_CLIENT' not in seen
+    assert 'OP_SOMETHING_ELSE' not in seen

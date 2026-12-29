@@ -61,6 +61,32 @@ project, and a project of the other size is refused until then.
 Healthy means the engine's models are loaded and the card answers. It is also on
 the metrics port (4613, `op_frame_engine_*` series, see [Monitoring](./monitoring.mdx)).
 
+## Who may call it
+
+Every gRPC port of the engine asks each call for a sign-in: a client name, that client's secret and a queue
+class, as call metadata. The one exception is the liveness call (`ServerLive`). The ports are the internal one on
+8001, the published one when you publish it, and the video service's. The product's own services sign in as the
+client `openprocessor`; you add clients for other apps with `./openprocessor engine-clients`
+([use the engine from another app](../guides/use-the-engine-from-another-app.mdx)).
+
+| Port | Who reaches it | Sign-in |
+|---|---|---|
+| 8001, gRPC | containers on `op_net` and `engine_net`; never published | yes |
+| 8003, gRPC, published as 4620 | off by default, `engine-clients publish`; TLS with a certificate in `secrets/tls`, required beyond loopback | yes |
+| 8002, metrics, published on loopback as 4613 | the host, and containers on `op_net` and `engine_net` | **no** |
+| the engine's own video service, when on | the product's own services | yes, operators only for running videos |
+
+The clients are the `[[client]]` tables of `secrets/engine/clients.toml`, each with its secret in one file under
+`secrets/engine/clients/`. The engine reads them at start, and a change is seen within 5 seconds with no
+restart. A file it cannot use (unreadable, open to every user, wrong) keeps the clients it had and is logged; a
+bad file at start stops the start. A renewed certificate needs a restart. The health check signs in, so
+`./openprocessor health` keeps working. The engine that waits out a failing start behind the back-off has the same
+sign-in.
+
+The metrics port is not signed. It shows client names and call counts
+([the two client series](./monitoring.mdx#calls-by-client)). The `video` tier's separate video engine
+(`video-engine-0`) does not ask for a sign-in; its gRPC port is not published.
+
 ## Restart back-off
 
 Docker restarts the engine whenever it exits (`restart: always`). On its own Docker waits 100 ms after the
@@ -86,6 +112,12 @@ Kubernetes (the [Helm chart](../deployment/kubernetes.mdx)) a restarted containe
 layer, so it has no record, and the chart mounts no volume at `/tmp` on purpose: the kubelet's own
 CrashLoopBackOff (10 s, doubling, at most 5 minutes) is the only back-off, and the engine's delay is not stacked
 on it. A test of the chart keeps it that way.
+
+## What a stop does
+
+The photos in flight get `OP_FRAME_ENGINE_DRAIN_SECONDS` (30) to end. The video clips of other apps are not waited for:
+each caller is told `ENGINE_DRAINING` at once. Docker and Kubernetes kill the engine after 60 seconds, so keep the
+setting under 50.
 
 ## What a 503 `engine_unavailable` means
 
@@ -181,6 +213,8 @@ comments is in `env.template`.
 | `OP_FRAME_ENGINE_MIN_MEGAPIXELS` | `0` | below it a JPEG is decoded on the host; `0` keeps every baseline JPEG on the GPU |
 | `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS` | `15` | a model call that has run this long is canceled; its wait in the queue is bounded by the request deadline |
 | `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS` | `60` | keep under the API's 120 s call timeout |
+| `OP_FRAME_ENGINE_CLIPS` | `false`, `true` in an install of the engine alone | other apps should send video clips ([Send a video clip](../guides/use-the-engine-from-another-app.mdx#send-a-video-clip)); a clip takes a decoder and card memory |
+| `OP_FRAME_ENGINE_SEGMENTER` | empty | the engine should answer `SegmentPrompt` from a running segmenter: its `host:port` ([Prompts and masks](../reference/vision-methods.mdx#prompts-and-masks)) |
 | `OP_FRAME_ENGINE_JPEG_QUALITY` | `90` | quality of the crop JPEGs |
 | `OP_FRAME_ENGINE_WAIT` | `auto` | the CPU is the limit: `block` lets a thread that waits for the card sleep instead of spinning on a core; each wait then ends a little later. `auto` is the driver's choice, which spins; `spin` always spins |
 
@@ -208,6 +242,10 @@ OpenMetrics text and writes no `_created` series.
 `op_frame_engine_card_memory_bytes{uuid,name,compute_capability}` is the installed memory of the card the engine
 opened. The Models screen and the capabilities page name the card from it: a card's number differs between the host
 and each container, its UUID does not.
+
+`op_frame_engine_segmenter_leased_bytes` is the card memory booked for the segmenter's model
+([Prompts and masks](../reference/vision-methods.mdx#prompts-and-masks)); `op_frame_engine_ledger_bytes` counts it
+with the workspaces. It is zero where no segmenter shares the engine's card.
 
 ### The video decode-ahead arm
 

@@ -26,6 +26,10 @@ engine that refuses its task statement and a detector that is still not loaded a
 engine still holds for the video from an earlier attempt (this job owns the video's one analysis, so it is stale)
 is cancelled and the video started again within seconds, not counted as a failure; a video in
 flight when the engine fails twice is sent ``solo`` the next time and refused ``video_engine_failed`` the third.
+
+An engine that refuses the server's sign-in (the video engine, or the photo engine on a still or a model load)
+is none of these: the job ends at once as ``engine_credentials_refused``, with no backoff and nothing marked, and
+the next analysis of the video goes on from the last stored window.
 """
 
 from __future__ import annotations
@@ -38,10 +42,11 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
 from src.clients import video_engine as engine_client
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
+from src.config.engine_client import VIDEO_REFUSED_MESSAGE
 from src.core.logging import get_logger
 from src.db.repos.video_frames import RunStart
 from src.domain.decode_route import VIDEO_GPU, VIDEO_PREPARED
-from src.domain.job_failure import JobFailedError
+from src.domain.job_failure import EngineCredentialsRefusedError, JobFailedError
 from src.domain.video_analysis import (
     MAX_FRAMES_PER_VIDEO,
     REOPEN_REASONS,
@@ -282,12 +287,17 @@ def pick_replica(
     waiting line). ``stated``: the tasks are more than the fixed set a ``tasks_version`` 0 engine runs.
 
     Raises:
+        VideoEngineSignInRefusedError: no engine is ready and one refuses this client.
         VideoEngineUnavailableError: no engine is ready.
         LacksTasksError: engines are ready and none runs the tasks.
     """
     ready = [(s.url, s.status) for s in statuses if s.usable and s.status is not None]
     if not ready:
         why = '; '.join(f'{s.url}: {s.reason or "not ready"}' for s in statuses) or 'no engine'
+        if any(s.refused for s in statuses):
+            raise engine_client.VideoEngineSignInRefusedError(
+                f'the video engine refused this client ({why})'
+            )
         raise engine_client.VideoEngineUnavailableError(f'no video engine is ready ({why})')
     able = [
         (s.url, s.status) for s in statuses if s.status is not None and s.runs_tasks(stated=stated)
@@ -773,6 +783,13 @@ async def _rejection(ports: Ports, exc: engine_client.VideoEngineError) -> Refus
     return Refused(TASKS_REJECTED, await _refusal_basis(ports))
 
 
+def _refused_job(error: engine_client.VideoEngineRejectedError) -> JobFailedError:
+    """How the job ends on an engine that will not take the call: who is calling, or what is asked."""
+    if isinstance(error, engine_client.VideoEngineSignInRefusedError):
+        return EngineCredentialsRefusedError(VIDEO_REFUSED_MESSAGE)
+    return JobFailedError('video_engine_rejected', str(error))
+
+
 async def analyse(
     ctx: JobContext, ports: Ports, *, priority: str, copy_failed: bool = False
 ) -> Stop:
@@ -807,7 +824,7 @@ async def analyse(
             logger.warning('video_tasks_rejected', error=type(exc).__name__, detail=str(exc)[:300])
             outcome = await _rejection(ports, exc)
         except engine_client.VideoEngineRejectedError as exc:
-            raise JobFailedError('video_engine_rejected', str(exc)) from None
+            raise _refused_job(exc) from None
         except (
             engine_client.VideoEngineUnavailableError,
             engine_client.VideoEngineTimeoutError,

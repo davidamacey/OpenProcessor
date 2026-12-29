@@ -239,6 +239,14 @@ tiers_lack_curation() {
     [[ -n "${list//,/}" && ",${list}," != *,curation,* ]]
 }
 
+# footprint_segmenter_env_lines FOOTPRINT ENGINE_ONLY -- KEY=VALUE lines of a segmenter on a shared card: it loads
+# its model when a request asks and gives the memory back after 300 s without work. Nothing elsewhere (it loads when
+# it starts).
+footprint_segmenter_env_lines() {
+    [[ "$1" == tiny || "$1" == small || "$2" == 1 ]] || return 0
+    printf 'SEGMENTER_LOAD=on_demand\nSEGMENTER_IDLE_UNLOAD_S=300\n'
+}
+
 # footprint_env_lines FOOTPRINT FREE_MIB [LAYOUT] -> the KEY=VALUE lines the installer and `openprocessor layout set`
 # and `footprint set` write into .env: OP_FOOTPRINT always; for tiny and small every non-empty cell of the table; on
 # the home layout the OP_HOME_* cells too, which for `standard` are all it writes (its other values are the compose

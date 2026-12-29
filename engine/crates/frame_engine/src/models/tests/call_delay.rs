@@ -122,6 +122,7 @@ async fn a_call_with_its_own_delay_does_not_wait_for_the_models() {
     let (behind, entered, release) = load_behind(&c, "det", Duration::from_secs(600));
     let video = CallTurn {
         owner: Some([9; 16]),
+        class: TurnClass::Bulk,
         delay: Some(Duration::ZERO),
     };
     // a photo, then a video's frame, each sent while the batch ahead of it is being launched

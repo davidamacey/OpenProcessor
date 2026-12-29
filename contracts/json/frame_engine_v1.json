@@ -54,6 +54,12 @@
       "face_blur_sums",
       "face_overflow"
     ],
+    "obb": [
+      "obb_corners",
+      "obb_boxes",
+      "obb_scores",
+      "obb_classes"
+    ],
     "ocr": [
       "ocr_quads",
       "ocr_texts",
@@ -88,6 +94,7 @@
   "branches": [
     "detect",
     "pose",
+    "obb",
     "embed_frame",
     "embed_crops",
     "classify_crops",
@@ -107,6 +114,7 @@
     "expressions",
     "face_embed",
     "faces",
+    "obb",
     "ocr",
     "pose",
     "region",
@@ -810,6 +818,36 @@
       ]
     },
     {
+      "datatype": "FP32",
+      "name": "obb_corners",
+      "shape": [
+        -1,
+        8
+      ]
+    },
+    {
+      "datatype": "FP32",
+      "name": "obb_boxes",
+      "shape": [
+        -1,
+        4
+      ]
+    },
+    {
+      "datatype": "FP32",
+      "name": "obb_scores",
+      "shape": [
+        -1
+      ]
+    },
+    {
+      "datatype": "INT32",
+      "name": "obb_classes",
+      "shape": [
+        -1
+      ]
+    },
+    {
       "datatype": "INT32",
       "name": "crop_class_ids",
       "shape": [
@@ -1063,6 +1101,7 @@
     "face_embed": "face_embed",
     "face_letterbox": "faces",
     "letterbox": "detect",
+    "obb": "obb",
     "ocr_boxes": "ocr",
     "ocr_crops": "ocr",
     "ocr_decode": "ocr",
@@ -1106,7 +1145,8 @@
     "signals",
     "region",
     "pose",
-    "classify_crops"
+    "classify_crops",
+    "obb"
   ],
   "tensor_check_order": [
     {

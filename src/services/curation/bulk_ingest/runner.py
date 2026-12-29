@@ -15,6 +15,9 @@ this job runs in.
       -> ``concurrency`` workers, each one batch in flight at a time
       -> rows settled, counters, progress and checkpoint
 
+An engine that refuses the server's sign-in ends the run at once as ``engine_credentials_refused``: the files
+of the batches in flight are handed back ``pending``, with no attempt and no transient failure counted.
+
 The runner holds paths, never image bytes, so its memory does not grow with the source or the
 images. Re-running is idempotent: ``ingest_batch`` dedups by content hash.
 """
@@ -28,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.core.logging import get_logger
+from src.domain.job_failure import EngineCredentialsRefusedError
 from src.domain.job_perf import RESULT_KEY, JobPerfSummary
 from src.services.curation.bulk_ingest.limits import (
     CLAIM_BATCH,
@@ -39,7 +43,11 @@ from src.services.curation.bulk_ingest.limits import (
     RATE_WINDOW_S,
     RETRY_WAIT_SLICE_S,
 )
-from src.services.curation.bulk_ingest.sender import BatchBusyError, BatchRequestError
+from src.services.curation.bulk_ingest.sender import (
+    BatchBusyError,
+    BatchRequestError,
+    BatchSignInRefusedError,
+)
 from src.services.curation.ingest_models import ERROR_KIND_BUSY, TRANSIENT_ERROR_KINDS
 
 
@@ -256,6 +264,8 @@ class BulkIngestRun:
         self._counted_holders: set[str] = set()
         self._consecutive_failed_batches = 0
         self._abort: str | None = None
+        # The route's sentence once it has answered that an engine refuses this server.
+        self._refused: str | None = None
         self._stage = STAGE_INGEST
         self._waiting: RetryWait | None = None
         self._retry_wait_s = 0.0
@@ -270,7 +280,7 @@ class BulkIngestRun:
     # ------------------------------------------------------------------ control
 
     def _stopping(self) -> bool:
-        return self._abort is not None or self.reporter.cancelled()
+        return self._abort is not None or self._refused is not None or self.reporter.cancelled()
 
     # ----------------------------------------------------------------- progress
 
@@ -425,6 +435,9 @@ class BulkIngestRun:
                 run_id=self.run_id,
                 stages=batch[0].stages,
             )
+        except BatchSignInRefusedError as exc:
+            self._refused = str(exc)  # the run stops; release() hands these files back
+            return
         except BatchRequestError as exc:
             logger.error('bulk_ingest_batch_failed', error=str(exc), n=len(batch))
             if isinstance(exc, BatchBusyError):
@@ -577,7 +590,8 @@ class BulkIngestRun:
         """Drain the queue and return the job's result. Files that fail transiently are waited
         for and sent again; the run ends when none waits. Raises :class:`BulkRunAbortedError`
         when the run gave up (5 batches in a row failed entirely: the files stay ``failed``, none
-        is dead); a stop request ends it early with the counts so far."""
+        is dead); a stop request ends it early with the counts so far. Raises
+        :class:`~src.domain.job_failure.EngineCredentialsRefusedError` when an engine refuses the server."""
         self.discovered = await self.ledger.remaining() + self._carried
         await self._sample_stages(force=True)
         await self.reporter.progress(
@@ -592,6 +606,8 @@ class BulkIngestRun:
             await self.ledger.release()
         self._waiting = None
         await self._flush(force=True)
+        if self._refused:
+            raise EngineCredentialsRefusedError(self._refused)
         if self._abort:
             raise BulkRunAbortedError(self._abort)
         return self._result()

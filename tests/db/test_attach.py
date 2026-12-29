@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from src.db import vector_ddl
 from src.db.repos import classes
@@ -184,6 +185,35 @@ def test_an_item_that_lost_its_last_detection_goes_with_its_item_and_box_vectors
     assert out.before == (1, 1)
     assert out.gone.deleted == (out.item_key,)
     assert out.after == (0, 0, 0, 0)
+
+
+def test_the_corner_column_reads_back_the_eight_values_attach_writes_and_refuses_seven() -> None:
+    corners = [0.5, 0.75, 1.02, 0.5, 0.5, 0.25, 0.25, 0.5]
+
+    async def _run() -> Any:
+        record = await aseed_project(f'att{uuid.uuid4().hex[:8]}', vector_tables=True)
+
+        async def store(values: list[float]) -> Any:
+            async with async_session_factory()() as session, project_tx(session, record.id):
+                analyser = await get_or_create_analyser(
+                    session, kind='detector', name='obb', version='', params={}
+                )
+                [photo_key] = (await insert_photos(session, record.id, [_photo()])).values()
+                row = {**_detection(analyser), 'obb': values}
+                found = {photo_key: [FoundObject(uuid.uuid4().hex, BOX, row)]}
+                await attach(
+                    session, record.id, [photo_key], found, CONTEXT, lock_key=record.lock_key
+                )
+                return await _scalar(
+                    session, 'SELECT obb FROM detections WHERE photo_key = :p', p=photo_key
+                )
+
+        stored = await store(corners)
+        with pytest.raises(IntegrityError, match='ck_detections_obb'):
+            await store(corners[:7])
+        return stored
+
+    assert asyncio.run(_run()) == pytest.approx(corners)
 
 
 def test_a_held_out_item_keeps_its_stored_answer_and_takes_a_first_one_dated_after_the_freeze() -> (

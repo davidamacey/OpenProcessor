@@ -4,8 +4,9 @@
 //! wire's candidates (v0.8.0 card S2). The rules are the Python service's, except the box rule, which
 //! does not guess whether a box is in pixels or already normalized (sam3rs always answers pixels).
 
+use mask_outline::mask_polygon;
+
 use crate::error::SegmentError;
-use crate::polygon::mask_polygon;
 
 /// The most candidates one prompt can ask for (`GET /health`'s `max_candidates`).
 pub const MAX_CANDIDATES: usize = 128;
@@ -92,6 +93,25 @@ pub fn rectangularity(mask: &[u8], width: usize, height: usize) -> f64 {
     area as f64 / ((x_max - x_min + 1) * (y_max - y_min + 1)) as f64
 }
 
+/// The instances of one prompt that are answered: those above the floor with a usable box, best score
+/// first (equal scores keep the model's order), at most `rules.max_candidates`. Each is its score, its
+/// normalized box and its mask.
+pub(crate) fn choose<'a>(
+    detected: &[Detected<'a>],
+    width: usize,
+    height: usize,
+    rules: Rules,
+) -> Vec<(f32, [f64; 4], &'a [u8])> {
+    let mut kept: Vec<(f32, [f64; 4], &[u8])> = detected
+        .iter()
+        .filter(|d| d.score > rules.min_score)
+        .filter_map(|d| bbox_norm(d.bbox_px, width, height).map(|b| (d.score, b, d.mask)))
+        .collect();
+    kept.sort_by(|a, b| b.0.total_cmp(&a.0));
+    kept.truncate(rules.max_candidates.min(MAX_CANDIDATES));
+    kept
+}
+
 /// The candidates of one prompt: instances above the floor with a usable box, best score first
 /// (equal scores keep the model's order), at most `rules.max_candidates`, each with its rectangularity
 /// and, when `return_masks`, its polygon. Masks are read only for the instances that are kept.
@@ -106,14 +126,8 @@ pub fn build_candidates(
     rules: Rules,
     return_masks: bool,
 ) -> Result<Vec<Candidate>, SegmentError> {
-    let mut kept: Vec<(f32, [f64; 4], &[u8])> = detected
-        .iter()
-        .filter(|d| d.score > rules.min_score)
-        .filter_map(|d| bbox_norm(d.bbox_px, width, height).map(|b| (d.score, b, d.mask)))
-        .collect();
-    kept.sort_by(|a, b| b.0.total_cmp(&a.0));
-    kept.truncate(rules.max_candidates.min(MAX_CANDIDATES));
-    kept.into_iter()
+    choose(detected, width, height, rules)
+        .into_iter()
         .map(|(score, bbox_norm, mask)| {
             if mask.len() != width * height {
                 return Err(SegmentError::Model(format!(

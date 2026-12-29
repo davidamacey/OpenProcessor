@@ -397,6 +397,13 @@ impl TuneTable {
             .unwrap_or_else(|| choose(key, batch))
     }
 
+    /// The measured row [`Self::tile`] reads for `key` at `batch` images, `None` where the
+    /// heuristic decides.
+    fn measured_row(&self, key: &ConvKey, batch: usize) -> Option<(ConvKey, BatchBucket)> {
+        let row = (*key, BatchBucket::of(batch));
+        self.chosen.contains_key(&row).then_some(row)
+    }
+
     /// The keys of `keys` this table holds no measured choice for in `batch`'s bucket: the layers
     /// that still run on the heuristic, in key order (what a tune of a new input shape or batch has
     /// left to measure).
@@ -511,6 +518,10 @@ impl TileChoice for Tiles<'_> {
 
     fn joined_gate(&self) -> bool {
         !self.0.arms.contains(GATE_APART)
+    }
+
+    fn row(&self, conv: &Conv, batch: usize) -> Option<(ConvKey, BatchBucket)> {
+        ConvKey::of(conv).and_then(|key| self.0.measured_row(&key, batch))
     }
 }
 

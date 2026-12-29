@@ -27,24 +27,34 @@
   const imageLoading = $derived(loader.imageLoading);
   const contextRes = $derived(loader.contextRes);
 
-  // v0.4.0: the served mask outline (already image-normalised), drawn as
-  // served. Only a crop read singly carries it; a list-served one is null.
-  const maskShapes = $derived<OverlayShape[]>(
-    crop.mask_polygon != null && crop.mask_polygon.length >= 3
-      ? [
-          {
-            key: 'mask',
-            kind: 'polygon',
-            dimmed: false,
-            label: 'mask',
-            title: 'mask',
-            points: crop.mask_polygon
-              .filter((p) => p.length >= 2)
-              .map((p) => [p[0]!, p[1]!] as [number, number]),
-          },
-        ]
-      : [],
-  );
+  // Served outlines, already image-normalised, drawn as served: the mask of a
+  // prompted object and the four corners of a rotated box (a corner may lie
+  // outside the photo). Only a crop read singly carries them; a list-served
+  // one is null.
+  function outline(
+    key: string,
+    label: string,
+    points: number[][] | null | undefined,
+  ): OverlayShape[] {
+    if (points == null || points.length < 3) return [];
+    return [
+      {
+        key,
+        kind: 'polygon',
+        dimmed: false,
+        label,
+        title: label,
+        points: points
+          .filter((p) => p.length >= 2)
+          .map((p) => [p[0]!, p[1]!] as [number, number]),
+      },
+    ];
+  }
+
+  const outlineShapes = $derived<OverlayShape[]>([
+    ...outline('mask', 'mask', crop.mask_polygon),
+    ...outline('obb', 'rotated box', crop.obb_corners),
+  ]);
 </script>
 
 <div class="mt-4 border-t border-line pt-3">
@@ -60,7 +70,7 @@
           imageId={contextRes.image.image_id}
           selectedCropId={crop.id}
           context={contextRes}
-          extraShapes={[...maskShapes, ...skeletonShapes(crop.keypoints)]}
+          extraShapes={[...outlineShapes, ...skeletonShapes(crop.keypoints)]}
         />
       </div>
     {/if}

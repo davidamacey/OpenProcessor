@@ -72,7 +72,7 @@ def test_a_statement_is_planned_for_every_kind_that_has_a_basis() -> None:
     assert set(absent_analysis.BASIS) == set(absent_analysis.PAGES) == set(absent_analysis.AMONG)
 
 
-@pytest.mark.parametrize('kind', ['face_expressions', 'focus_grid', 'classifier'])
+@pytest.mark.parametrize('kind', ['face_expressions', 'focus_grid', 'classifier', 'obb'])
 def test_the_page_of_photos_with_no_row_reads_the_photos_in_key_order_and_the_ledger_by_key(
     planned: Planned, kind: str
 ) -> None:
@@ -88,7 +88,7 @@ def test_the_page_of_photos_with_no_row_reads_the_photos_in_key_order_and_the_le
     )
 
 
-@pytest.mark.parametrize('kind', ['face_expressions', 'focus_grid', 'classifier'])
+@pytest.mark.parametrize('kind', ['face_expressions', 'focus_grid', 'classifier', 'obb'])
 def test_the_lookup_of_a_chunk_reads_the_ledger_by_key(planned: Planned, kind: str) -> None:
     plan = plan_of(
         planned.conn,

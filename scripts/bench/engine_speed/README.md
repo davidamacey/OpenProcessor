@@ -11,6 +11,7 @@ not product claims. The first pass (24 Dec 2026) is written up in
 | `photo_rows.sh` | the photo rows, full or `--short` |
 | `video_rows.sh` | the video rows |
 | `settings_ab.sh` | the short rows once per settings variant, and the two-engine test |
+| `fairness_row.sh`, `fairness_row.py` | the shared service: ingest with and without another app in bulk, a person's wait in both, a call beside `ModelInfer`, the reverse row |
 | `tasks_row.sh`, `tasks_row.py` | the several-tasks row: a plan run while two tensor models are called, card memory per model |
 | `restart_time.sh` | from a forced exit to the first answer and to full residency |
 | `make_plans.py` | the plan files, from the API's own plan builder |
@@ -23,6 +24,10 @@ not product claims. The first pass (24 Dec 2026) is written up in
 ## Rules
 
 - One engine container on one card. The only exception is the two-engine test.
+- Every call signs in. `engine_up.sh` writes a clients file with `bench-bulk`, `bench-person` and `bench-app` and their
+  throw-away secrets under `artifacts_local/bench_clients/` (`BENCH_CLIENT_DIR`), and the scripts sign as
+  `bench-bulk`. A load client binary built before the door has no sign-in flags and is run without them; it
+  belongs with an engine image of that time, which ignores the clients file.
 - Every command names its card (`--gpu` or `BENCH_GPU`, `--gpu-index` for `../nsys_photo.py`). None has a
   default card.
 - Photos are public sets (COCO val2017, Wikimedia Commons). A private list is optional, given with
@@ -115,7 +120,7 @@ scripts/bench/engine_speed/settings_ab.sh --abba 2 --loadgen BIN --results $RESU
     --row coco_0.3mp:only_pose:8 "conn32=--env CUDA_DEVICE_MAX_CONNECTIONS=32"
 ```
 
-`--dry-run` of `photo_rows.sh`, `settings_ab.sh`, `tasks_row.sh` and `restart_time.sh` checks the files, prints
+`--dry-run` of `photo_rows.sh`, `settings_ab.sh`, `tasks_row.sh`, `fairness_row.sh` and `restart_time.sh` checks the files, prints
 what would run and touches no card, container or load client.
 
 A failed row makes the script exit 1 and name it, after the other rows have run:
@@ -224,6 +229,22 @@ scripts/bench/engine_speed/tasks_row.sh --gpu N --loadgen BIN --tasks TASK_MODEL
 model and the calls of each task model inside the row's window. The script exits 1 and names the row when a
 model cannot be served or holds no card memory, a photo or a call failed, or a task model had no call inside
 the window.
+
+## Fairness row
+
+`fairness_row.sh` measures what a second app and a person see of the shared service. The ingest is the load
+client (`ModelInfer`, client `bench-bulk`, the `library_full` plan); the other app and the person call
+`Analyze` through `clients/python` (`bench-app` in `bulk`, `bench-person` in `interactive`).
+
+```bash
+scripts/bench/engine_speed/fairness_row.sh --gpu N --loadgen BIN --results $RESULTS
+```
+
+It first measures the idle engine (a person's photo, one bulk photo, `Detect` beside `ModelInfer`), then the
+ingest alone and beside the other app in A B B A order with a person's 200 photos in each, then the reverse row
+(the person without a pause at 4 in flight, every ingest photo inside 60 s). `$RESULTS/fairness/TAG/fairness_row.md`
+holds the figures and the script exits 1 naming each bar that is not met: the person's p95 beside the ingest is at
+most the idle p95 plus twice the p95 of one bulk photo alone.
 
 ## Restart time
 

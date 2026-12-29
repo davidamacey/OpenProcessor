@@ -541,13 +541,28 @@ def test_a_refreshed_photo_with_the_same_geometry_loses_only_the_boxes_of_the_de
     None
 ):
     kept, moved = _refresh_with_size(400, 300), _refresh_with_size(200, 300)
-    bare = cast('Any', SimpleNamespace(replaces=None))  # a prepared photo with no re-run
+    # a prepared photo with no re-run
+    bare = cast('Any', SimpleNamespace(replaces=None, box_models=()))
     group = _Group([bare, bare])
     group.photo_keys = {0: 7, 1: 8}
     group.inserted = {0, 1}
     group.refreshed = {0: kept, 1: moved}
 
     assert replaced_photos(group) == {Replaces(detectors=True): [7]}
+
+
+def test_an_edit_that_keeps_the_geometry_also_loses_the_boxes_of_the_box_models_that_run_again() -> (
+    None
+):
+    """A moved box has a new object id, so the earlier row of the same object would stay beside it."""
+    ran = (SimpleNamespace(model='pose_model'), SimpleNamespace(model='obb_model'))
+    group = _Group([cast('Any', SimpleNamespace(replaces=None, box_models=ran))])
+    group.photo_keys, group.inserted = {0: 7}, {0}
+    group.refreshed = {0: _refresh_with_size(400, 300)}
+
+    [(replaces, keys)] = replaced_photos(group).items()
+    assert keys == [7]
+    assert replaces == Replaces(detectors=True, box_models=('pose_model', 'obb_model'))
 
 
 def test_after_a_crop_the_faces_are_matched_by_embedding_and_keep_their_ids() -> None:

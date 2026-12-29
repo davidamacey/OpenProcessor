@@ -151,7 +151,7 @@ PE-Core powers the curation subsystem's semantic (text-to-image) search
 
 ## Meta SAM 3 (Segment Anything Model 3)
 
-The optional segmenter container (`docker/segmenter/`) serves Meta's SAM 3 to the curation detection cascade's segmenter leg and the open-vocabulary pass, from Rust: the `op-segmenter` binary runs the weights with sam3rs.
+The optional segmenter container (`docker/segmenter/`) serves Meta's SAM 3 to the curation detection cascade's segmenter leg, the open-vocabulary pass and the image engine's `SegmentPrompt` (other apps' masks, whose use the SAM License covers too), from Rust: the `op-segmenter` binary runs the weights with sam3rs.
 
 ### Repository Information
 
@@ -172,9 +172,33 @@ The optional segmenter container (`docker/segmenter/`) serves Meta's SAM 3 to th
 
 ### Usage in This Project
 
-- `engine/crates/op_segment` calls `sam3rs::Sam3` (default features off: no Hugging Face client) and `engine/crates/op_segmenter` serves it over HTTP; no SAM 3 or sam3rs source is vendored into this repository
+- `engine/crates/op_segment` calls `sam3rs::Sam3` (default features off: no Hugging Face client) and `engine/crates/op_segmenter` serves it over HTTP and gRPC; no SAM 3 or sam3rs source is vendored into this repository
 - the image (`docker/segmenter/Dockerfile`) also carries NVIDIA's cuBLAS 13 from the `nvidia-cublas` pip wheel, pinned by version and SHA-256 in `docker/segmenter/cuda-pins.txt` (NVIDIA's CUDA user-space licence applies to that library)
 - Service-local attribution detail: [`docker/segmenter/NOTICE`](docker/segmenter/NOTICE)
+
+---
+
+## CLIP tokenizer file and ftfy's text fixes (the engine's text towers)
+
+The frame engine turns a text into token numbers itself, so that its text vectors are the product's.
+
+### Repository Information
+
+- **Tokenizer:** `tokenizer.json` of https://huggingface.co/openai/clip-vit-base-patch32 at revision
+  `3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268`, unmodified, in `engine/crates/frame_engine/assets/clip/`.
+  The Hugging Face repository states no licence; OpenAI's CLIP repository, https://github.com/openai/CLIP,
+  is under the MIT License, Copyright (c) 2021 OpenAI
+- **ftfy:** https://github.com/rspeer/python-ftfy 6.3.1, Apache License 2.0, Copyright 2023 Robyn Speer
+
+### Usage in This Project
+
+- `engine/crates/frame_engine/src/front/vision/words/mod.rs` compiles the tokenizer file into the engine
+  and reads it with Hugging Face `tokenizers` (Apache-2.0)
+- `engine/crates/frame_engine/src/front/vision/words/clean.rs` ports the steps and the character tables of
+  `ftfy.fix_text` with its default settings from Python to Rust. Changed: the repair of broken encodings
+  is left out
+- The same file resolves HTML references as CPython's `html.unescape` does (PSF License), over the
+  entity table of the `htmlize` crate (MIT or Apache-2.0)
 
 ---
 
@@ -566,7 +590,7 @@ Pinned exactly in `engine/Cargo.toml` (`[workspace.dependencies]`); `cargo deny`
 | `half` (Rust) | 2.7.1 | MIT OR Apache-2.0 | FP16 and BF16 values of the weights and the kernel inputs (https://github.com/VoidStarKat/half-rs) |
 | `safetensors` (Rust) | 0.8.0 | Apache-2.0 | reads the converted model weights (https://github.com/huggingface/safetensors) |
 | `memmap2` (Rust) | 0.9.12 | MIT OR Apache-2.0 | maps a weight file without a copy (https://github.com/RazrFalcon/memmap2-rs) |
-| `imageproc` (Rust) | 0.27.0 | MIT | contour tracing of a segment mask in `op_segment` (https://github.com/image-rs/imageproc) |
+| `imageproc` (Rust) | 0.27.0 | MIT | contour tracing of a segment mask in `mask_outline` (https://github.com/image-rs/imageproc) |
 | `prost-reflect` (Rust) | 0.16.5 | MIT OR Apache-2.0 | reads the model repository's text-format config by descriptor (https://github.com/andrewhickman/prost-reflect) |
 | `sam3rs` (Rust) | 0.4.0 | Apache-2.0 | SAM 3 inference in Rust, in `op_segment` behind `op_segmenter` (https://github.com/avencera/sam3rs) |
 | `cargo_metadata` (Rust) | 0.23.1 | MIT | the build tool reads the workspace graph (https://github.com/oli-obk/cargo_metadata) |
@@ -732,6 +756,13 @@ beside them).
   restrictions", and "United States Government Work" images, and writes
   per-image author/license/URL to `data/samples/coco_va/ATTRIBUTION.csv`.
 - **Used for:** the main 10-class vehicle+animal sample set (`make sample-coco`) and the README quick-start subset (`make sample-coco-readme`).
+
+### COCO 2017 mask proof list
+
+- **What:** `tests/live/vision_mask_objects.json`: for ten val2017 photos, the class name, box and true mask (run
+  lengths) of one object each, made from the annotations by `scripts/validation/mask_objects.py`. No photo is copied.
+- **Annotations:** CC BY 4.0 (COCO Consortium).
+- **Images:** each Flickr upload keeps its own licence, stated with its object in the list, with its COCO URL.
 
 ### COCO 2017 converter check photos
 
@@ -1050,6 +1081,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `ftfy` (Python) | 6.3.1 | Apache-2.0 | repair of broken text read from metadata |
 | `google-auth` (Python) | 2.63.1 | Apache-2.0 | Google Calendar sign-in |
 | `google-auth-oauthlib` (Python) | 1.5.0 | Apache-2.0 | Google Calendar OAuth flow |
+| `googleapis-common-protos` (Python) | 1.76.0 | Apache-2.0 | `google.rpc` error details in the engine's Python client (`clients/python`); in no image |
 | `gpxpy` (Python) | 1.6.2 | Apache-2.0 | GPS track files |
 | `grpcio` (Python) | 1.84.0 | Apache-2.0 | the frame-engine and video-engine gRPC clients |
 | `httpcore` (Python) | 1.0.9 | BSD-3-Clause | transport under httpx |
@@ -1102,6 +1134,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `png` (Rust) | 0.18.1 | MIT OR Apache-2.0 | PNG decode and encode |
 | `proptest` (Rust) | 1.12.0 | MIT OR Apache-2.0 | property tests |
 | `prost` (Rust) | 0.14.6 | Apache-2.0 | protobuf messages |
+| `prost-types` (Rust) | 0.14.6 | Apache-2.0 | protobuf well-known types of the engine's contract |
 | `protox` (Rust) | 0.10.0 | MIT OR Apache-2.0 | protobuf compiler for the build |
 | `rcgen` (Rust) | 0.14.10 | MIT OR Apache-2.0 | test certificates |
 | `reqwest` (Rust) | 0.13.5 | MIT OR Apache-2.0 | HTTP client |
@@ -1110,6 +1143,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `serde` (Rust) | 1.0.230 | MIT OR Apache-2.0 | serialisation |
 | `serde-json` (Rust) | 1.0.157 | MIT OR Apache-2.0 | JSON |
 | `sha2` (Rust) | 0.11.3 | MIT OR Apache-2.0 | SHA-256 digests |
+| `subtle` (Rust) | 2.6.1 | BSD-3-Clause | constant-time comparison of the engine's client secrets |
 | `tempfile` (Rust) | 3.27.0 | MIT OR Apache-2.0 | temporary files |
 | `testcontainers-modules` (Rust) | 0.15.0 | MIT | database containers in tests only |
 | `thiserror` (Rust) | 2.0.21 | MIT OR Apache-2.0 | error types |
@@ -1124,6 +1158,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `tonic` (Rust) | 0.14.9 | MIT | gRPC |
 | `tonic-prost` (Rust) | 0.14.9 | MIT | gRPC messages |
 | `tonic-prost-build` (Rust) | 0.14.9 | MIT | gRPC code generation for the build |
+| `tonic-types` (Rust) | 0.14.9 | MIT | the reason and retry details of a gRPC refusal |
 | `tower` (Rust) | 0.5.3 | MIT | service layers |
 | `tower-http` (Rust) | 0.7.1 | MIT | HTTP middleware |
 | `tracing` (Rust) | 0.1.44 | MIT | structured logs |

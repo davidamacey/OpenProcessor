@@ -85,6 +85,11 @@ fn engine(host_default: &[&str]) -> Fixture {
     fixture.write("crates/frame_engine/src/lib.rs", "");
     fixture.write("kernels/manifest.toml", &manifest());
     fixture.write("kernels/tolerances.toml", &tolerances());
+    // The check refuses to run without the list of exact kernels.
+    fixture.write(
+        "xtask/src/kernels/exact_entries.toml",
+        "[[entry]]\nname = \"ncopy_u32\"\nreason = \"a copy\"\n",
+    );
     fixture.write(
         "kernels/op-nn-kernels/Cargo.toml",
         "[package]\nname = \"op-nn-kernels\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[workspace]\n\n[features]\nncopy = []\nelementwise = []\ngelu = []\nnorm = []\nconv = []\nyolo = []\nattn = []\nobb = []\nclip = []\nconvmma = []\ntrack = []\nanchor = []\nvprep = []\nocr16 = []\nvit16 = []\ntier-sm80 = []\n",
@@ -167,6 +172,18 @@ fn a_built_area_passes_and_a_planted_ptx_edit_fails() {
         &check(&fixture, &[]),
         "ncopy.sm75.ptx does not match its manifest",
     );
+}
+
+#[test]
+fn an_inexact_instruction_in_a_listed_kernel_fails_the_check() {
+    let fixture = engine(&[]);
+    let out = build(&fixture, ENTRIES);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let inexact = fixture
+        .read(PTX)
+        .replace("\tret;\n", "\trcp.approx.f32 \t%f1, %f2;\n\tret;\n");
+    fixture.write(PTX, &inexact);
+    fails_with(&check(&fixture, &[]), "`ncopy_u32` must be exact (a copy)");
 }
 
 #[test]

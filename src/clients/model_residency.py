@@ -33,6 +33,7 @@ import asyncio
 import time
 from typing import TYPE_CHECKING, Any, Protocol
 
+from src.config.engine_client import engine_headers
 from src.config.env import env_int, env_str
 from src.config.footprint import SMALL_MIN_FREE_MIB
 from src.domain import model_sets
@@ -60,13 +61,21 @@ class _SyncClient(Protocol):
     index (of a load the engine refused), and the statistics and unload of a ``make_room`` policy, through
     :class:`~src.clients.engine_control.SyncEngineControl`."""
 
-    def is_model_ready(self, model_name: str, *, client_timeout: float) -> bool: ...
-    def load_model(self, model_name: str, *, client_timeout: float) -> None: ...
-    def get_model_repository_index(self, *, as_json: bool, client_timeout: float) -> Any: ...
-    def get_inference_statistics(
-        self, model_name: str, *, as_json: bool, client_timeout: float
+    def is_model_ready(
+        self, model_name: str, *, headers: dict[str, str], client_timeout: float
+    ) -> bool: ...
+    def load_model(
+        self, model_name: str, *, headers: dict[str, str], client_timeout: float
+    ) -> None: ...
+    def get_model_repository_index(
+        self, *, as_json: bool, headers: dict[str, str], client_timeout: float
     ) -> Any: ...
-    def unload_model(self, model_name: str, *, client_timeout: float) -> None: ...
+    def get_inference_statistics(
+        self, model_name: str, *, as_json: bool, headers: dict[str, str], client_timeout: float
+    ) -> Any: ...
+    def unload_model(
+        self, model_name: str, *, headers: dict[str, str], client_timeout: float
+    ) -> None: ...
 
 
 class MakeRoom(Protocol):
@@ -134,14 +143,18 @@ def ensure_loaded_sync(
     with :func:`src.services.sync_model.engine_client`); both calls are bounded by ``client_timeout``."""
     if not loads_on_demand(model_name):
         return
-    if client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
+    if client.is_model_ready(model_name, headers=engine_headers(), client_timeout=READY_TIMEOUT_S):
         return
     unloaded: list[str] = []
     while True:
         try:
-            client.load_model(model_name, client_timeout=LOAD_TIMEOUT_S)
+            client.load_model(model_name, headers=engine_headers(), client_timeout=LOAD_TIMEOUT_S)
             return
         except Exception as exc:
+            from src.utils.retry import note_refused_sign_in
+
+            if note_refused_sign_in(exc):
+                raise
             if _ready_after_failed_load_sync(client, model_name):
                 return
             if make_room is None:
@@ -169,10 +182,15 @@ def call_reloading_sync[T](
     raises one of ``errors`` is the engine asked; ``call`` runs once more when the model turns out not to
     be loaded and is loaded, or when the engine refused it as not ready and the model is ready by now.
     A call that answers costs nothing extra."""
+    # Imported here: the Celery app imports this module, and tritonclient must stay out of it.
+    from src.utils.retry import note_refused_sign_in
+
     try:
         return call()
     except errors as exc:
-        if not _worth_another_run_sync(client, model_name, exc, make_room):
+        if note_refused_sign_in(exc) or not _worth_another_run_sync(
+            client, model_name, exc, make_room
+        ):
             raise
         return call()
 
@@ -191,7 +209,9 @@ def _worth_another_run_sync(
     if not loads_on_demand(model_name):
         return False
     try:
-        if client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
+        if client.is_model_ready(
+            model_name, headers=engine_headers(), client_timeout=READY_TIMEOUT_S
+        ):
             return is_not_ready_refusal(failure)
     except InferenceServerException:
         return False
@@ -252,6 +272,7 @@ async def ensure_loaded(
     # Imported here: engine_control rests on ``src.utils.retry``, which imports tritonclient, and the
     # Celery app imports this module (tests/tasks/test_no_cuda_import.py).
     from src.clients.engine_control import EngineControl, EngineControlError
+    from src.utils.retry import note_refused_sign_in
 
     control = EngineControl() if url is None else EngineControl(url)
     if await control.is_ready(model_name):
@@ -264,6 +285,8 @@ async def ensure_loaded(
             await control.load(model_name)
             return True
         except EngineControlError as exc:
+            if note_refused_sign_in(exc):
+                raise
             if await _ready_after_failed_load(control, model_name):
                 return True
             if make_room is None or not exc.card_full:
@@ -323,7 +346,7 @@ async def call_reloading[T](
     async def worth_another_run(failure: object) -> bool:
         # Imported here for the reason given in ensure_loaded.
         from src.clients.engine_control import CardClaimedError, EngineControlError
-        from src.utils.retry import is_not_ready_refusal
+        from src.utils.retry import is_not_ready_refusal, note_refused_sign_in
 
         try:
             if await load_unloaded(
@@ -333,15 +356,17 @@ async def call_reloading[T](
         except CardClaimedError:
             raise
         except EngineControlError as exc:
-            if exc.refused:
+            if exc.refused or note_refused_sign_in(exc):
                 raise
             return False
         return isinstance(failure, BaseException) and is_not_ready_refusal(failure)
 
+    from src.utils.retry import note_refused_sign_in
+
     try:
         result = await call()
     except errors as exc:
-        if not failed(exc) or not await worth_another_run(exc):
+        if note_refused_sign_in(exc) or not failed(exc) or not await worth_another_run(exc):
             raise
         return await call()
     if failed(result) and await worth_another_run(result):

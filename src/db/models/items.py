@@ -72,6 +72,7 @@ class Detection(Base):
         fk_index('detections', 'import_id', partial=True),
         check('bbox', bbox_check('bbox')),
         check('keypoints', 'keypoints IS NULL OR cardinality(keypoints) % 3 = 0'),
+        check('obb', 'obb IS NULL OR cardinality(obb) = 8'),
     )
 
     detection_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -104,6 +105,8 @@ class Detection(Base):
     # The share of the box's pixels at or below the dark cut and at or above the bright cut; revision 0087.
     exposure_dark: Mapped[float | None] = mapped_column(REAL)
     exposure_bright: Mapped[float | None] = mapped_column(REAL)
+    # A rotated box's four corners as eight flat ``x, y`` values (revision 0114).
+    obb: Mapped[list[float] | None] = mapped_column(RealArray)
 
 
 Index(

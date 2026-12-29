@@ -353,6 +353,23 @@ def _external_metadata(
     return {'packages': packages, 'resolve': {'nodes': nodes}}
 
 
+def test_a_failed_cargo_metadata_says_what_cargo_said(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A CI runner with an empty registry: the hook ended in a traceback that hid cargo's own message."""
+    cargo = tmp_path / '.cargo' / 'bin' / 'cargo'
+    cargo.parent.mkdir(parents=True)
+    cargo.write_text(
+        '#!/bin/sh\necho "error: failed to download from the registry" >&2\nexit 101\n'
+    )
+    cargo.chmod(0o755)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    with pytest.raises(SystemExit) as stopped:
+        guard.run_externals_rule(tmp_path, None)
+    assert 'failed to download from the registry' in str(stopped.value)
+    assert '--locked --offline' in str(stopped.value)
+
+
 @pytest.fixture
 def _no_external_exceptions(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(guard, 'EXTERNAL_EXCEPTIONS', {})

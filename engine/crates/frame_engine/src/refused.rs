@@ -4,17 +4,19 @@
 //! (the process is up), says not ready on `ModelReady` (so the container's health check and the API's
 //! readiness probe are false), and answers every photo and every repository call `UNAVAILABLE` or
 //! `FAILED_PRECONDITION` with the reason the last run failed and the seconds left. The API's `/ready`
-//! reads the repository index, so the reason shows there instead of a silent connection refusal.
+//! reads the repository index, so the reason shows there instead of a silent connection refusal. The
+//! engine's door stands before it: the reason names models and files, which is a client's to read.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::Notify;
 
-use crate::front::{Front, FrontConfig, ServeConfig, serve};
+use crate::front::door::Door;
+use crate::front::vision::Vision;
+use crate::front::{Front, FrontConfig, Ports, ServeConfig, serve};
 use crate::metrics::Metrics;
 use crate::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError};
 use crate::proto::{ModelConfig, ModelStatistics};
@@ -113,13 +115,15 @@ pub enum Held {
     Stopped,
 }
 
-/// Serves the refusal on `listener` for `wait`, or until a stop signal.
+/// Serves the refusal behind `door` on `ports` for `wait`, or until a stop signal.
 ///
 /// # Errors
 ///
 /// A signal handler cannot be installed, or the server fails.
 pub async fn hold(
-    listener: TcpListener,
+    ports: Ports,
+    door: &Door,
+    vision: Arc<Vision>,
     front: FrontConfig,
     serve_config: ServeConfig,
     reason: &str,
@@ -128,6 +132,7 @@ pub async fn hold(
     let refused = Arc::new(Refused::new(reason, wait));
     let repository: Arc<dyn ModelRepository> = Arc::clone(&refused) as _;
     let (service, handle) = Front::with_repository(refused, Metrics::new(), front, repository);
+    let service = service.with_vision(vision);
     let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
     let mut int = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
     let stopped = AtomicBool::new(false);
@@ -138,7 +143,7 @@ pub async fn hold(
             _ = int.recv() => stopped.store(true, Ordering::SeqCst),
         }
     };
-    serve(listener, service, handle, serve_config, shutdown)
+    serve(ports, door, service, handle, serve_config, shutdown)
         .await
         .map_err(|e| e.to_string())?;
     Ok(if stopped.load(Ordering::SeqCst) {

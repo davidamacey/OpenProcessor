@@ -12,10 +12,12 @@
 //! | `stage=NAME` | the stage the held photo is in (a name of the contract's stage list) |
 //! | `status=NAME` | the photo is not decoded: that status, route `none`, every branch `image_failed` |
 //!
+//! `fake:hold_ms=N`, the conformance kit's word for a held call, holds it too.
+//!
 //! Readiness follows a file: while the file named by `--stub-not-ready-file` exists the pipeline
 //! is not ready. The health tick reads it, as it probes the context in the real pipeline.
 //!
-//! With `--stub-decode` a photo that is not `stub:` text is decoded and answered from its pixels
+//! With `--stub-decode` a photo that is no steering text is decoded and answered from its pixels
 //! ([`crate::stub_picture`]): its real size, one detection, vectors that follow its colours, real
 //! crop files, and the status `corrupt` for bytes no decoder opens. Without the flag every plain
 //! photo gets the same fixed answer.
@@ -24,8 +26,12 @@
 //! two boxes again under that detector's own letterbox (so two detectors give two boxes each), the
 //! `det_source` of each, one `det_letterbox` row per detector and no `detector_errors`; a plan with
 //! `region` is answered with one box inside each given box, and one with `classify_crops` with the
-//! first `top_k` classes of every box. `--stub-decode` answers one detector
+//! first `top_k` classes of every box; one the task layer asks number plates of (`EnginePlan::plates`)
+//! with one plate in every box it searches. `--stub-decode` answers one detector
 //! only: its crops are cut from that detector's boxes, so it refuses a plan with `more_detectors`.
+//!
+//! A plan of the photo's square alone ([`crate::branches::square`]) is answered with a flat grey square
+//! of the picture's size, and `huge` for a side above the plan's longest.
 //!
 //! A request with `derived` is answered with the names of the files it asks for (`derived_names`)
 //! and without `crop_jpegs` and `derivative_jpegs`, as the engine answers, and the stub writes
@@ -49,7 +55,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use bytes::Bytes;
 use gpu_frame::OutputTensor;
@@ -59,6 +64,7 @@ use crate::admission::Overload;
 use crate::branches::derivatives::{Pixels, thumbhash, thumbhash_output};
 use crate::branches::detect::Detections;
 use crate::branches::faces::region;
+use crate::branches::square::{self, Square};
 use crate::branches::{colour_names, crops, signals};
 use crate::geometry::{crop_rect, letterbox_geometry, stored_box_rects, undo_letterbox};
 use crate::photo::cut::plain_boxes;
@@ -79,12 +85,17 @@ use op_storage::keys::DerivedKind;
 use std::sync::Arc;
 
 #[path = "stub_detectors.rs"]
-mod detectors;
+pub(crate) mod detectors;
 use detectors::{
-    Found, classify_tensor, detect_tensor, given_rect_tensor, pose_tensor, region_tensor,
+    Found, above_floor, classify_tensor, detect_tensor, given_rect_tensor, obb_tensor, pose_tensor,
+    region_tensor,
 };
+#[path = "stub_plates.rs"]
+mod plates;
+#[path = "stub_steering.rs"]
+pub(crate) mod steering;
+use steering::{script, words};
 
-const PREFIX: &[u8] = b"stub:";
 /// The number of detections the stub finds, and of faces, text lines and vectors it makes.
 const DETECTIONS: usize = 2;
 /// The stub's photo is this many pixels wide and high (the `size` answer).
@@ -97,48 +108,6 @@ const STORED_ORDER: u32 = 1;
 const ENCODER_DIM: usize = 1024;
 /// Width of the face vectors: the API's `embedding` field (`embedding_dim`, same file).
 const FACE_DIM: usize = 512;
-
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Script {
-    fail: Option<String>,
-    hold: Option<Duration>,
-    stage: Option<&'static str>,
-    status: Option<String>,
-}
-
-fn script(image: &[u8]) -> Result<Script, PipelineError> {
-    let mut out = Script::default();
-    let Some(words) = image.strip_prefix(PREFIX) else {
-        return Ok(out);
-    };
-    let bad = |what: String| PipelineError::Engine(format!("stub photo: {what}"));
-    let text = std::str::from_utf8(words).map_err(|e| bad(e.to_string()))?;
-    for word in text.split(',').filter(|w| !w.is_empty()) {
-        let (key, value) = word
-            .split_once('=')
-            .ok_or_else(|| bad(format!("{word:?} is no key=value")))?;
-        match key {
-            "fail" => out.fail = Some(value.to_owned()),
-            "hold_ms" => {
-                let ms: u64 = value
-                    .parse()
-                    .map_err(|_| bad(format!("hold_ms={value:?}")))?;
-                out.hold = Some(Duration::from_millis(ms));
-            }
-            "stage" => {
-                let stage = contract().stages.iter().find(|s| s.as_str() == value);
-                out.stage = Some(
-                    stage
-                        .map(String::as_str)
-                        .ok_or_else(|| bad(format!("stage={value:?}")))?,
-                );
-            }
-            "status" => out.status = Some(value.to_owned()),
-            other => return Err(bad(format!("unknown word {other:?}"))),
-        }
-    }
-    Ok(out)
-}
 
 fn fp32(shape: &[i64], value: f32) -> Tensor {
     let n: i64 = shape.iter().product();
@@ -164,7 +133,8 @@ fn embeddings(rows: usize, dim: usize) -> Tensor {
 }
 
 /// The two detections of a frame: boxes in letterboxed input pixels inside the canvas, as the
-/// detector's `settle` keeps them, with the rectangles the blur sums read.
+/// detector's `settle` keeps them, with the rectangles the blur sums read; none under the plan's
+/// score floor.
 fn detections(spec: &DetectorSpec) -> Result<Detections, PipelineError> {
     let (w, h) = (f64::from(FRAME.0), f64::from(FRAME.1));
     let lb = letterbox_geometry(
@@ -194,7 +164,7 @@ fn detections(spec: &DetectorSpec) -> Result<Detections, PipelineError> {
         ));
         d.boxes.push(canvas.map(|v| v as f32));
     }
-    Ok(d)
+    Ok(above_floor(d, spec))
 }
 
 /// Laplacian sums (sum, sum of squares) of a rectangle of `pixels`: a mean response of 8 and a
@@ -400,6 +370,7 @@ fn tensor(
         .or_else(|| expression_tensor(name, plan, frame))
         .or_else(|| region_tensor(name, rows))
         .or_else(|| pose_tensor(name))
+        .or_else(|| obb_tensor(name))
         .or_else(|| classify_tensor(name, rows, plan))
     {
         return t;
@@ -463,17 +434,20 @@ fn plain_answer(
         ));
     }
     let frame = pic.map_or(FRAME, |p| p.frame);
+    if plan.square.is_some_and(|most| frame.0.max(frame.1) > most) {
+        return Ok((refused_answer(plan, "huge".into()), Vec::new()));
+    }
     let main = match pic {
         Some(p) => p.detections.clone(),
         None => plan.detector.as_ref().map(detections).transpose()?,
     };
     let det = main.map(|d| Found::new(plan, d, frame)).transpose()?;
-    // a plan with the pose model and no detector cuts its crops from the people the stub finds: no one
-    let poses_only = pic.is_none() && det.is_none() && plan.runs("pose");
+    // a plan with `pose` or `obb` and no detector cuts its crops from what the stub finds: nothing
+    let own_only = pic.is_none() && det.is_none() && (plan.runs("pose") || plan.runs("obb"));
     let rows = match (pic, &photo.boxes) {
         (Some(p), _) => p.rows(),
         (None, Some(stored)) => stored.len(),
-        (None, None) if poses_only => 0,
+        (None, None) if own_only => 0,
         (None, None) => DETECTIONS * det.as_ref().map_or(1, |f| 1 + f.later.len()),
     };
     let orientation = pic.map_or(STORED_ORDER, |p| p.orientation);
@@ -506,7 +480,7 @@ fn plain_answer(
             i64::from(frame.0),
             i64::from(frame.1),
         )),
-        None if poses_only => Some(Vec::new()),
+        None if own_only => Some(Vec::new()),
         None => None,
     };
     outputs.extend(
@@ -537,8 +511,18 @@ fn plain_answer(
             .map(|b| (b, BranchState::Ok))
             .collect(),
         outputs,
+        plates: plates::plates(plan, det.as_ref().map(|found| &found.main), frame),
+        square: plan.square.map(|_| grey_square(frame)),
     };
     Ok((answer, files))
+}
+
+/// The square of a picture displayed at `display`: flat mid-grey.
+fn grey_square(display: (u32, u32)) -> Square {
+    Square {
+        rgb: Bytes::from(vec![128; square::BYTES]),
+        display,
+    }
 }
 
 /// The stub's placeholder: the ThumbHash of a flat mid-grey picture.
@@ -569,6 +553,8 @@ fn refused_answer(plan: &EnginePlan, status: String) -> PhotoAnswer {
             .map(|b| (b, BranchState::Error(IMAGE_FAILED)))
             .collect::<BTreeMap<_, _>>(),
         outputs: Vec::new(),
+        plates: None,
+        square: None,
     }
 }
 
@@ -664,7 +650,7 @@ impl StubPipeline {
     /// The answer of a photo with no steering: fixed, or from its pixels when decoding is on. The
     /// decode and the vectors run on tokio's blocking pool, as the read does.
     async fn answer(&self, photo: &Photo, image: &Bytes) -> Result<PhotoAnswer, PipelineError> {
-        if !self.decode || image.starts_with(PREFIX) {
+        if !self.decode || words(image).is_some() {
             return self.written(photo, plain_answer(photo, None)?).await;
         }
         let (data, plan, boxes) = (image.clone(), photo.plan.clone(), photo.boxes.clone());
@@ -854,10 +840,10 @@ impl Pipeline for StubPipeline {
                 return Err(PipelineError::ModelServerUnavailable("stub: mode".into()));
             }
             Mode::Overloaded => {
-                return Err(PipelineError::Overload(Overload {
-                    cause: "model".into(),
-                    detail: "stub: mode".into(),
-                }));
+                return Err(PipelineError::Overload(Overload::of_limit(
+                    "model",
+                    "stub: mode",
+                )));
             }
             Mode::Unknown(word) => {
                 return Err(PipelineError::Engine(format!(
@@ -894,10 +880,10 @@ impl Pipeline for StubPipeline {
                 return Err(PipelineError::ModelServerUnavailable("stub: mode".into()));
             }
             Mode::Overloaded => {
-                return Err(PipelineError::Overload(Overload {
-                    cause: "budget".into(),
-                    detail: "stub: mode".into(),
-                }));
+                return Err(PipelineError::Overload(Overload::of_limit(
+                    "budget",
+                    "stub: mode",
+                )));
             }
             Mode::Unknown(word) => {
                 return Err(PipelineError::Engine(format!(
@@ -917,10 +903,9 @@ impl Pipeline for StubPipeline {
         match script.fail.as_deref() {
             None => {}
             Some("overload") => {
-                return Err(PipelineError::Overload(Overload {
-                    cause: "budget".into(),
-                    detail: "stub".into(),
-                }));
+                return Err(PipelineError::Overload(Overload::of_limit(
+                    "budget", "stub",
+                )));
             }
             Some("unavailable") => {
                 self.wake.notify_one();

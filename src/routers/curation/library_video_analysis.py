@@ -345,10 +345,10 @@ async def get_video_still(
     dependencies=LIBRARY,
 )
 async def refresh_transcript(image_id: str, _job_key: JobStartKey = None) -> JobRefWire:
-    """Read the video's transcript again from OpenTranscribe (the speakers may have been named there since), or
+    """Read the video's transcript from OpenTranscribe now (the speakers may have been named there since), or
     send the sound of a video whose transcript failed again. The answer is the job. 404 for a video this
     library does not serve (one in the trash or in the locked folder too); 409 `transcript_busy` while the
-    sound is being sent or transcribed, and 409 `transcript_off`, `transcript_not_connected` or
+    sound waits to be sent or is being sent, and 409 `transcript_off`, `transcript_not_connected` or
     `transcript_no_audio` (with the served words) when there is nothing to do."""
     return await transcript_link.refresh(current_project_id(), wire_uuid('video', image_id))
 

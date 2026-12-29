@@ -109,6 +109,11 @@ pytest-xdist==3.8.0
 pytest-split==0.11.0
 coverage[toml]==7.17.5
 
+# tests/test_docs_screenshot_*.py, tests/test_user_screenshots.py and tests/scripts/test_round_release.py import the
+# capture scripts of frontend/scripts/, which import it; the browser is replaced, so none is installed. Same pin as
+# frontend/e2e/requirements.txt.
+playwright==1.65.2
+
 # Static checks. The mypy hook runs from this environment so numpy, fastapi and pydantic
 # types are real; ruff and vulture are the versions scripts/codegen/check_ruff_ratchet.py
 # and check_vulture.py run (keep ruff equal to the rev in .pre-commit-config.yaml).
@@ -125,6 +130,10 @@ types-tqdm==4.70.0.20261122
 grpcio-tools==1.81.0
 mypy-protobuf==5.1.0
 types-protobuf==7.35.1.20261122
+
+# clients/python (the shared engine's client): google.rpc.ErrorInfo and RetryInfo, which its errors module
+# reads (https://grpc.io/docs/guides/error/). Needs protobuf>=6.33.5,<8 (requirements.txt pins 6.33.6).
+googleapis-common-protos==1.76.0
 
 # tests/curation/test_seed_class_registry.py (reads ONNX metadata)
 onnx==1.21.0

@@ -131,6 +131,12 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
             'op_config',
             'op_local_file',
             'op_storage',
+            # The contract of the shared service, and the rules of its door and adapter (plan 38).
+            'op_vision_proto',
+            'op_vision_server',
+            # The segmenter's contract, not the segmenter (`op_segment`), and the mask writer of the stub.
+            'op_segment_proto',
+            'mask_outline',
             'gpu_parity',
             'gpu_sched',
             'gpu_kernels_ptx_sm75',
@@ -163,6 +169,14 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     # LibRaw 0.22.3 built from its unmodified source and its bindings (plan 08 section 4.1): a
     # leaf, no workspace crate.
     'libraw_sys': frozenset(),
+    # The shared engine service (plan 37): the contract is a leaf; the fake engine implements it; the
+    # conformance kit speaks it, and tests itself against the fake (a dev-dependency).
+    'op_vision_proto': frozenset(),
+    # `mask_outline`, a leaf, so that the fake's masks are written by the one writer.
+    'op_vision_fake': frozenset({'op_vision_proto', 'mask_outline'}),
+    'op_vision_conformance': frozenset({'op_vision_proto', 'op_vision_fake'}),
+    # The engine's side of the contract (plan 38); the engine alone uses it.
+    'op_vision_server': frozenset({'op_vision_proto'}),
     # The print PDF writer reads a document and files it is given: no workspace crate.
     'op_print': frozenset(),
     'op_engine_client': frozenset({'op_config', 'frame_engine', 'op_local_file', 'gpu_parity'}),
@@ -242,8 +256,13 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     # The core (kalman, assoc, lifecycle, config, sort) names no workspace crate; the NvDCF-equivalent's
     # kernels (plan section 6.7, `dcf/`) are the reason for the row.
     'gpu_track': frozenset({'gpu_runtime', 'gpu_nn', 'gpu_parity'}),
-    'op_segment': frozenset(),
-    'op_segmenter': frozenset({'op_segment', 'op_config'}),
+    # A leaf: the outline and the run lengths of a mask.
+    'mask_outline': frozenset(),
+    # `gpu_parity` is the dev-dependency the device test reads its inputs through.
+    'op_segment': frozenset({'mask_outline', 'gpu_parity'}),
+    # A leaf: the internal contract between the engine and the segmenter.
+    'op_segment_proto': frozenset(),
+    'op_segmenter': frozenset({'op_segment', 'op_segment_proto', 'op_config'}),
     # The repository tool (`cargo xtask`): the kernel toolchain; no crate depends on it.
     'xtask': frozenset(),
 }
@@ -266,7 +285,9 @@ PLANNED_CRATES = frozenset(
         'ppocr_rs',
         'gpu_video',
         'gpu_track',
+        'mask_outline',
         'op_segment',
+        'op_segment_proto',
         'op_segmenter',
     }
 )
@@ -308,29 +329,31 @@ def crate_violations(metadata: dict[str, Any]) -> list[str]:
     return problems
 
 
-def cargo_metadata(repo_root: Path) -> dict[str, Any]:
+def _cargo_metadata(repo_root: Path, *flags: str) -> dict[str, Any]:
     env = {
         **os.environ,
         'PATH': f'{Path.home() / ".cargo" / "bin"}{os.pathsep}{os.environ["PATH"]}',
     }
-    out = subprocess.run(  # nosec B603 B607  fixed argv, cargo from PATH
-        [
-            'cargo',
-            'metadata',
-            '--no-deps',
-            '--format-version',
-            '1',
-            '--manifest-path',
-            NATIVE_MANIFEST,
-        ],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=True,
-        env=env,
-    ).stdout
-    metadata: dict[str, Any] = json.loads(out)
+    argv = [
+        'cargo',
+        'metadata',
+        *flags,
+        '--format-version',
+        '1',
+        '--manifest-path',
+        NATIVE_MANIFEST,
+    ]
+    done = subprocess.run(  # nosec B603  fixed argv, cargo from PATH
+        argv, cwd=repo_root, capture_output=True, text=True, check=False, env=env
+    )
+    if done.returncode != 0:
+        sys.exit(f'ERROR: {" ".join(argv)} exited {done.returncode}:\n{done.stderr.strip()}')
+    metadata: dict[str, Any] = json.loads(done.stdout)
     return metadata
+
+
+def cargo_metadata(repo_root: Path) -> dict[str, Any]:
+    return _cargo_metadata(repo_root, '--no-deps')
 
 
 def run_crate_rule(repo_root: Path, metadata_file: Path | None) -> int:
@@ -475,29 +498,9 @@ def external_violations(metadata: dict[str, Any]) -> list[str]:
 
 
 def cargo_metadata_full(repo_root: Path) -> dict[str, Any]:
-    env = {
-        **os.environ,
-        'PATH': f'{Path.home() / ".cargo" / "bin"}{os.pathsep}{os.environ["PATH"]}',
-    }
-    out = subprocess.run(  # nosec B603 B607  fixed argv, cargo from PATH
-        [
-            'cargo',
-            'metadata',
-            '--locked',
-            '--offline',
-            '--format-version',
-            '1',
-            '--manifest-path',
-            NATIVE_MANIFEST,
-        ],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=True,
-        env=env,
-    ).stdout
-    metadata: dict[str, Any] = json.loads(out)
-    return metadata
+    """The resolved graph with every registry crate, read from the local registry alone: a host that has built nothing
+    yet fetches it first (``cargo fetch --locked``, https://doc.rust-lang.org/cargo/commands/cargo-fetch.html)."""
+    return _cargo_metadata(repo_root, '--locked', '--offline')
 
 
 def run_externals_rule(repo_root: Path, metadata_file: Path | None) -> int:

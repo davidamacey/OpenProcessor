@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from src.config.engine_client import engine_headers
 from src.config.frame_engine import frame_engine_url
 from src.config.settings import ServedModels
 
@@ -72,7 +73,12 @@ def _embed(images: list[Path], batch: int = 32) -> np.ndarray:
         tensors = np.stack([_preprocess_for_pe(Image.open(p)) for p in chunk])
         inp = InferInput('images', list(tensors.shape), 'UINT8')
         inp.set_data_from_numpy(np.ascontiguousarray(tensors))
-        res = client.infer(_PE_MODEL, [inp], outputs=[InferRequestedOutput('image_embeddings')])
+        res = client.infer(
+            _PE_MODEL,
+            [inp],
+            outputs=[InferRequestedOutput('image_embeddings')],
+            headers=engine_headers(),
+        )
         out.append(np.asarray(res.as_numpy('image_embeddings'), dtype=np.float32))
     emb = np.vstack(out)
     norms = np.linalg.norm(emb, axis=1, keepdims=True)

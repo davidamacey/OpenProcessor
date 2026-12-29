@@ -57,7 +57,7 @@ Interval = tuple[int, int]
 Stream = tuple[int, int, int]  # device, context, stream
 SCHEMA_MAJOR = '3'
 DEFAULT_PREFIX = 'm'  # the engine's model runner threads, m<NN>-<model> (gpu_runtime/src/runner.rs)
-EXPORT_TIMEOUT_S = 900
+TRACE_DUMP_SECONDS = 900
 WAITS = frozenset({'cuEventSynchronize', 'cuStreamSynchronize', 'cuCtxSynchronize'})
 # the driver's symbol variants of one function: per-thread default stream, versioned
 API_SUFFIX = re.compile(r'(_ptsz|_ptds|_v\d+)+$')
@@ -439,7 +439,7 @@ def export_report(report: Path, nsys: str | None) -> Path:
         text=True,
         errors='replace',
         check=False,
-        timeout=EXPORT_TIMEOUT_S,
+        timeout=TRACE_DUMP_SECONDS,
     )  # fmt: skip
     if done.returncode:
         said = ' '.join(f'{done.stdout} {done.stderr}'.split())[-500:]

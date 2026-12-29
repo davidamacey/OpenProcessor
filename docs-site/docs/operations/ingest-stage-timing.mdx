@@ -40,6 +40,7 @@ overloads, region registrations, failed model calls and image outcomes
 | `embed_pe_frame` | The embedding model call over the whole-frame square (the wait for its answer) |
 | `embed_pe_crops` | The embedding model calls over the crop squares (the wait for their answers) |
 | `classify_crops` | One square per box for the classifier, and the classifier calls over them |
+| `obb` | The oriented-box model's letterbox of the whole photo, its call and the settle of its rows |
 | `crop_copy` | Device-to-host copy of each detection's pixels |
 | `crop_jpeg` | JPEG encode, summed over the image's crops (host threads) |
 | `blur` | Laplacian sums of the frame and every detection |

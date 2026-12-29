@@ -33,6 +33,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench import gpu_memory_budget as gmb
+from src.config.engine_client import engine_headers
 
 
 if TYPE_CHECKING:
@@ -90,7 +91,9 @@ def call_model(
     client = grpcclient.InferenceServerClient(url=url)
     started = time.monotonic()
     try:
-        config = client.get_model_config(model, as_json=True, client_timeout=CONFIG_TIMEOUT_S)
+        config = client.get_model_config(
+            model, as_json=True, client_timeout=CONFIG_TIMEOUT_S, headers=engine_headers()
+        )
         inputs = []
         for tensor in config['config']['input']:
             datatype = tensor['data_type'].removeprefix('TYPE_')
@@ -104,7 +107,13 @@ def call_model(
         outputs = [grpcclient.InferRequestedOutput(t['name']) for t in config['config']['output']]
         while True:
             started = time.monotonic()
-            client.infer(model, inputs, outputs=outputs, client_timeout=CALL_TIMEOUT_S)
+            client.infer(
+                model,
+                inputs,
+                outputs=outputs,
+                client_timeout=CALL_TIMEOUT_S,
+                headers=engine_headers(),
+            )
             record.record(model, started, None)
             if done():
                 return

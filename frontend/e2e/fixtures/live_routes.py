@@ -32,6 +32,7 @@ from typing import Any
 from urllib.parse import quote
 
 from fixtures import live_auth
+from fixtures.busy_reads import urlopen_waiting
 
 
 API_PREFIX = '/curation'
@@ -102,7 +103,7 @@ def http_get_json(base_url: str, path: str, environ: dict[str, str] | None = Non
         method='GET',
         headers=live_auth.sign_in_headers(base_url, environ),
     )
-    with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as response:  # same
+    with urlopen_waiting(request, timeout=HTTP_TIMEOUT_S) as response:
         return json.loads(response.read())
 
 

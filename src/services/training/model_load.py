@@ -21,6 +21,7 @@ from src.core.logging import get_logger
 from src.services.models import residency
 from src.services.training.promote_errors import ModelLoadError
 from src.services.training.unload_marker import set_explicitly_unloaded
+from src.utils.retry import note_refused_sign_in
 
 
 if TYPE_CHECKING:
@@ -144,6 +145,8 @@ class ModelLoadControl:
         try:
             await EngineControl().unload(served_name)
         except EngineControlError as exc:
+            if note_refused_sign_in(exc):
+                raise  # 503 engine_credentials_refused; nothing is deleted
             logger.warning('train_unload_engine_failed', served_name=served_name, error=str(exc))
             return False
         return True

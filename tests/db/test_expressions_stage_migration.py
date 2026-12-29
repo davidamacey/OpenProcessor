@@ -77,9 +77,9 @@ def test_a_stored_full_library_gets_the_stage_on_and_the_others_off(pg_own: PgDa
     assert _read(pg, custom)[0]['stages']['expressions'] is False
     assert _read(pg, workspace)[0]['stages']['expressions'] is False
     assert _read(pg, never)[0] is None
-    # 0089, 0106 (the face_traits key) and 0113 (the classify key), the last two also at the head, each raise the
-    # settings revision once
-    assert _read(pg, full)[1] == before[full] + 3
+    # 0089, 0106 (the face_traits key), 0113 (the classify key) and 0114 (the obb key), the last three also at the
+    # head, each raise the settings revision once
+    assert _read(pg, full)[1] == before[full] + 4
     assert _read(pg, never)[1] == before[never]
 
 

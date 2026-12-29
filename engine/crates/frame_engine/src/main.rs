@@ -17,8 +17,17 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use frame_engine::engine::native::stub_repository;
+use frame_engine::engine::sidecar_lease::SideCar;
 use frame_engine::engine::{GpuPipeline, read_roots};
-use frame_engine::front::{Front, FrontConfig, ServeConfig, serve};
+use frame_engine::front::door::Door;
+use frame_engine::front::door::reload::{self, Hangup};
+use frame_engine::front::door::settings::{DoorSettings, Published, clients_file};
+use frame_engine::front::vision::Vision;
+use frame_engine::front::vision::clips::{ClipSpool, Desk, VideoClips};
+use frame_engine::front::vision::masks::{MaskDesk, Polling, RemoteMasks};
+use frame_engine::front::{
+    Front, FrontConfig, Keepalive, Ports, PublishedListener, ServeConfig, serve,
+};
 use frame_engine::health;
 use frame_engine::host;
 use frame_engine::metrics::{self, Metrics};
@@ -30,6 +39,9 @@ use frame_engine::restart::{self, Ledger};
 use frame_engine::self_check::{self, Models};
 use frame_engine::settings::Settings;
 use frame_engine::stub::StubPipeline;
+use frame_engine::stub_clips::StubClips;
+use frame_engine::stub_masks::StubMasks;
+use frame_engine::video::service::VideoService;
 use frame_engine::video::wiring::{self as video, VideoTask};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -181,7 +193,7 @@ struct Args {
 }
 
 fn main() -> ExitCode {
-    let args = Args::parse();
+    let mut args = Args::parse();
     // Services log to stderr, as `op_server` and `op_segmenter` do; `fmt()` writes to stdout unless told
     // otherwise (https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/index.html).
     tracing_subscriber::fmt()
@@ -207,10 +219,10 @@ fn main() -> ExitCode {
         }
     };
     let outcome = runtime.block_on(async {
-        match (args.command, args.pipeline) {
-            (Some(Command::Health { timeout_seconds }), _) => {
+        match args.command.take() {
+            Some(Command::Health { timeout_seconds }) => {
                 let wait = Duration::from_secs_f64(timeout_seconds);
-                match health::probe(settings.port, wait).await {
+                match health::check(settings.port, wait, clients_file().as_deref()).await {
                     Ok(true) => Ok(ExitCode::SUCCESS),
                     Ok(false) => {
                         tracing::error!("the engine on port {} is not ready", settings.port);
@@ -219,16 +231,13 @@ fn main() -> ExitCode {
                     Err(e) => Err(e.into()),
                 }
             }
-            (
-                Some(Command::SelfCheck {
-                    photo,
-                    detector,
-                    frame_encoder,
-                    crop_encoder,
-                    ready_seconds,
-                }),
-                _,
-            ) => {
+            Some(Command::SelfCheck {
+                photo,
+                detector,
+                frame_encoder,
+                crop_encoder,
+                ready_seconds,
+            }) => {
                 let models = Models {
                     detector,
                     frame_encoder,
@@ -241,28 +250,9 @@ fn main() -> ExitCode {
                     ExitCode::FAILURE
                 })
             }
-            (Some(Command::Engines { action }), _) => Ok(engines_exit(&action, &settings)),
-            (Some(Command::HostDecode(args)), _) => Ok(host_decode_exit(&args, &settings)),
-            (None, Some(PipelineChoice::Gpu)) => run_gpu(settings).await,
-            (None, Some(PipelineChoice::Stub) | None) => {
-                let roots = read_roots(&settings)?;
-                let metrics = Metrics::new();
-                let mut stub = StubPipeline::new(args.stub_not_ready_file)
-                    .with_roots(roots)
-                    .with_store(derived_store(&settings)?);
-                if let Some(dir) = &settings.native.model_dir {
-                    let repository =
-                        stub_repository(dir, &settings.native.preload, &metrics.models)?;
-                    stub = stub.with_repository(Arc::new(repository));
-                }
-                if let Some(mode_file) = args.stub_mode_file {
-                    stub = stub.with_mode_file(mode_file);
-                }
-                if args.stub_decode {
-                    stub = stub.with_decode();
-                }
-                run(settings, metrics, Arc::new(stub), None, None).await
-            }
+            Some(Command::Engines { action }) => Ok(engines_exit(&action, &settings)),
+            Some(Command::HostDecode(args)) => Ok(host_decode_exit(&args, &settings)),
+            None => serving(settings, args).await,
         }
     });
     match outcome {
@@ -382,24 +372,159 @@ fn derived_store(settings: &Settings) -> Result<Option<Arc<DerivedStore>>, Strin
     )
 }
 
+/// The door of this process, the port it publishes beside the inner one, and the task layer behind it.
+struct Doorway {
+    door: Door,
+    published: Option<Published>,
+    vision: Arc<Vision>,
+    /// The scratch folder of the clips, until something looks at them.
+    spool: Option<ClipSpool>,
+}
+
+impl Doorway {
+    /// Listens on `port` and on the published port, where the door allows it.
+    async fn listen(&self, port: u16) -> std::io::Result<Ports> {
+        let address = self.door.address();
+        let mut ports = Ports::inner(TcpListener::bind((address, port)).await?);
+        if let Some(published) = &self.published {
+            ports.published = Some(PublishedListener {
+                listener: TcpListener::bind((address, published.port)).await?,
+                tls: published.tls.clone(),
+            });
+            tracing::info!(
+                "published port {} ({})",
+                published.port,
+                if published.tls.is_some() {
+                    "TLS"
+                } else {
+                    "no TLS: on this host's loopback only"
+                }
+            );
+        }
+        Ok(ports)
+    }
+}
+
+/// The serving command: the engine with the pipeline `args` names.
+async fn serving(settings: Settings, args: Args) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    // first: a SIGHUP during a model load of minutes would end the process
+    let hangup = Hangup::catch()?;
+    let metrics = Metrics::new();
+    let DoorSettings {
+        clients_file,
+        published,
+    } = DoorSettings::from_env()?;
+    let door = Door::open(clients_file, &metrics.door)?;
+    hangup.watch(door.clone(), reload::EVERY);
+    // before the pipeline: a wrong setting ends the start, not the first call
+    let process = |name: &str| std::env::var(name).ok();
+    let vision = Vision::from_settings(&settings, &process)?;
+    let mut doorway = Doorway {
+        door,
+        published,
+        vision: Arc::new(vision),
+        spool: ClipSpool::from_settings(&process)?,
+    };
+    if matches!(args.pipeline, Some(PipelineChoice::Gpu)) {
+        return run_gpu(settings, metrics, doorway).await;
+    }
+    let mut stub = StubPipeline::new(args.stub_not_ready_file)
+        .with_roots(read_roots(&settings)?)
+        .with_store(derived_store(&settings)?);
+    if let Some(dir) = &settings.native.model_dir {
+        let repository = stub_repository(dir, &settings.native.preload, &metrics.models)?;
+        stub = stub.with_repository(Arc::new(repository));
+    }
+    if let Some(mode_file) = args.stub_mode_file {
+        stub = stub.with_mode_file(mode_file);
+    }
+    if args.stub_decode {
+        stub = stub.with_decode();
+    }
+    let looks = || Arc::new(StubClips::new(settings.native.model_dir.clone()));
+    let masks = doorway.vision.segmenter().map(|_| StubMasks::desk());
+    let beside = Beside {
+        desk: doorway.spool.take().map(|spool| Desk::new(looks(), spool)),
+        masks,
+        ..Beside::default()
+    };
+    run(settings, metrics, doorway, Arc::new(stub), beside).await
+}
+
 /// The GPU pipeline: waits out the back-off of the last failed run, starts, and serves. A start that is
 /// refused is written to the restart record with its reason (`restart.rs`) before the process exits.
-async fn run_gpu(settings: Settings) -> Result<ExitCode, Box<dyn std::error::Error>> {
+async fn run_gpu(
+    settings: Settings,
+    metrics: Arc<Metrics>,
+    mut doorway: Doorway,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let ledger = Ledger::at(restart::RECORD_PATH);
-    if wait_out_backoff(&settings, &ledger).await? == Held::Stopped {
+    if wait_out_backoff(&settings, &doorway, &ledger).await? == Held::Stopped {
         return Ok(ExitCode::SUCCESS);
     }
-    let metrics = Metrics::new();
     let store = derived_store(&settings)?;
-    let pipeline = match GpuPipeline::start(&settings, Arc::clone(&metrics), store) {
+    // before the pipeline: its ledger books the segmenter from the first model it loads
+    let segmenter = doorway.vision.segmenter();
+    let segmenter = segmenter.map(|address| RemoteMasks::connect(address, Polling::default()));
+    let segmenter = segmenter.transpose()?.map(Arc::new);
+    let beside = segmenter.clone().map(|remote| remote as Arc<dyn SideCar>);
+    let pipeline = match GpuPipeline::start_beside(&settings, Arc::clone(&metrics), store, beside) {
         Ok(pipeline) => Arc::new(pipeline),
         Err(refusal) => {
             ledger.record(&refusal, restart::now_unix());
             return Err(refusal.into());
         }
     };
-    let video = video::spawn(&settings, &pipeline, &metrics.video).await?;
-    run(settings, metrics, pipeline, video, Some(ledger)).await
+    let video = video::spawn(&settings, &pipeline, &metrics.video, &doorway.door).await?;
+    let spool = doorway.spool.take();
+    let desk = spool.and_then(|spool| {
+        let serving = VideoClips::serving(spool.root());
+        let service =
+            video::for_clips(&settings, &pipeline, serving, video.as_ref(), &doorway.door);
+        clip_desk(service, spool)
+    });
+    let beside = Beside {
+        video,
+        desk,
+        masks: segmenter.map(|segmenter| MaskDesk::new(segmenter)),
+        ledger: Some(ledger),
+    };
+    run(settings, metrics, doorway, pipeline, beside).await
+}
+
+/// The desk of the clips on the card. Where it cannot start, the engine serves everything else and its
+/// `Capabilities` say that it takes no clips.
+fn clip_desk(service: Result<VideoService, String>, spool: ClipSpool) -> Option<Desk> {
+    match service {
+        Ok(service) => Some(Desk::new(Arc::new(VideoClips::new(service)), spool)),
+        Err(why) => {
+            tracing::error!("OP_FRAME_ENGINE_CLIPS: this engine takes no clips: {why}");
+            None
+        }
+    }
+}
+
+/// What runs beside the photos of a serving engine.
+#[derive(Default)]
+struct Beside {
+    /// The product's video service, where it has a port.
+    video: Option<VideoTask>,
+    /// The clips of the task layer, where the engine takes any.
+    desk: Option<Desk>,
+    /// The masks of the task layer, where the engine has a segmenter.
+    masks: Option<MaskDesk>,
+    /// The restart record (`restart.rs`).
+    ledger: Option<Ledger>,
+}
+
+/// Waits until no clip and no video runs any more: the card is closed after it.
+async fn drained(desk: Option<Arc<Desk>>, video: Option<VideoTask>) {
+    if let Some(desk) = desk {
+        desk.finished().await;
+    }
+    if let Some(video) = video {
+        video.finished().await;
+    }
 }
 
 /// Clears the restart record once the run has stayed up for [`restart::HEALTHY_AFTER`]; the task is
@@ -436,6 +561,7 @@ fn serve_config(settings: &Settings) -> ServeConfig {
     ServeConfig {
         max_message_mib: settings.max_message_mib,
         drain: Duration::from_secs_f64(settings.drain_seconds),
+        keepalive: Keepalive::default(),
     }
 }
 
@@ -444,6 +570,7 @@ fn serve_config(settings: &Settings) -> ServeConfig {
 /// being stopped.
 async fn wait_out_backoff(
     settings: &Settings,
+    doorway: &Doorway,
     ledger: &Ledger,
 ) -> Result<Held, Box<dyn std::error::Error>> {
     let Some(failure) = ledger.last() else {
@@ -459,9 +586,10 @@ async fn wait_out_backoff(
         failure.reason,
         wait.as_secs()
     );
-    let listener = TcpListener::bind(("0.0.0.0", settings.port)).await?;
     Ok(refused::hold(
-        listener,
+        doorway.listen(settings.port).await?,
+        &doorway.door,
+        Arc::clone(&doorway.vision),
         front_config(settings),
         serve_config(settings),
         &failure.reason,
@@ -470,19 +598,25 @@ async fn wait_out_backoff(
     .await?)
 }
 
-/// Serves until SIGTERM or SIGINT (exit 0) or a lost CUDA context (exit 1). `video` is the video
-/// service that runs beside the photos; it drains on the same signal and the card is closed after.
-/// `ledger` keeps the restart record (`restart.rs`): a lost context is written to it, and a run that
-/// stays up for ten minutes, or stops cleanly, clears it.
+/// Serves until SIGTERM or SIGINT (exit 0) or a lost CUDA context (exit 1). The videos and the clips that
+/// run `beside` the photos drain on the same signal and the card is closed after. A lost context is
+/// written to the restart record, and a run that stays up for ten minutes, or stops cleanly, clears it.
 async fn run<P: Pipeline>(
     settings: Settings,
     metrics: Arc<Metrics>,
+    doorway: Doorway,
     pipeline: Arc<P>,
-    video: Option<VideoTask>,
-    ledger: Option<Ledger>,
+    beside: Beside,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let Beside {
+        video,
+        desk,
+        masks,
+        ledger,
+    } = beside;
+    let desk = desk.map(Arc::new);
     let scrape = TcpListener::bind(("0.0.0.0", settings.metrics_port)).await?;
-    let listener = TcpListener::bind(("0.0.0.0", settings.port)).await?;
+    let ports = doorway.listen(settings.port).await?;
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
     let (stop_metrics, metrics_stopped) = tokio::sync::oneshot::channel::<()>();
@@ -506,6 +640,10 @@ async fn run<P: Pipeline>(
         ),
         None => Front::new(Arc::clone(&pipeline), Arc::clone(&metrics), config),
     };
+    let front = front
+        .with_vision(Arc::clone(&doorway.vision))
+        .with_clips(desk.clone())
+        .with_masks(masks.map(Arc::new));
     // the health tick and the signals both end the serving: one stop for the front
     let (stop, stopped) = tokio::sync::oneshot::channel::<bool>();
     let tick = tokio::spawn({
@@ -529,11 +667,10 @@ async fn run<P: Pipeline>(
             ended = stopped => lost.set(ended.unwrap_or(false)),
         }
     };
-    serve(listener, front, handle, serve_config(&settings), shutdown).await?;
+    let config = serve_config(&settings);
+    serve(ports, &doorway.door, front, handle, config, shutdown).await?;
     healthy.iter().for_each(tokio::task::JoinHandle::abort);
-    if let Some(video) = video {
-        video.finished().await;
-    }
+    drained(desk, video).await;
     tick.abort();
     // the tick holds the pipeline: wait for its end so the close below can own it
     let _ = tick.await;

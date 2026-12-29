@@ -860,3 +860,87 @@ def test_the_classify_branch_rules(over: dict[str, Any], fault: str, detail: str
     with pytest.raises(wire.EnginePlanError) as caught:
         wire.parse_plan(_classify(**over), has_boxes=False)
     assert (caught.value.fault, caught.value.detail) == (fault, detail)
+
+
+# ------------------------------------------------------------------ the obb branch (rotated boxes)
+
+OBB = {'model': 'yolo26_small_obb', 'input_size': 1024, 'letterbox_fill': 114}
+OBB_OUTPUTS = ('obb_corners', 'obb_boxes', 'obb_scores', 'obb_classes')
+
+
+def _obb(**over: Any) -> str:
+    body = {'branches': ['obb'], 'detector': None, 'embed': None, 'crops': 'none', 'obb': OBB}
+    body.update(over)
+    return _plan(**body)
+
+
+def test_an_obb_plan_parses_round_trips_and_answers_its_four_tensors() -> None:
+    plan = wire.parse_plan(_obb(), has_boxes=False)
+    assert plan.branches == ('obb',)
+    assert plan.obb == wire.ObbSpec('yolo26_small_obb', 1024, 114)
+    assert type(plan.obb) is wire.ObbSpec
+    assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
+    assert wire.expected_outputs(plan) == OBB_OUTPUTS
+    assert 'obb' in wire.BUILT_BRANCHES
+    assert [engine_out.OUTPUT_DATATYPES[n] for n in OBB_OUTPUTS] == [
+        'FP32',
+        'FP32',
+        'FP32',
+        'INT32',
+    ]
+
+
+def test_an_obb_plan_carries_its_own_suppression() -> None:
+    held = {**OBB, 'suppression': {'conf': 0.4, 'max_det': 10}}
+    plan = wire.parse_plan(_obb(obb=held), has_boxes=False)
+    assert plan.obb is not None
+    assert (plan.obb.suppression.conf, plan.obb.suppression.max_det) == (0.4, 10)
+    assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
+
+
+def test_an_obb_plan_cuts_its_crops_from_the_rotated_boxes() -> None:
+    embedded = wire.parse_plan(
+        _plan(branches=['obb', 'embed_crops'], detector=None, embed=None, obb=OBB), has_boxes=False
+    )
+    names = wire.expected_outputs(embedded)
+    assert names.index('obb_boxes') < names.index('crop_embeddings')
+    assert names.count('blur_sums') == 1
+    assert names.count('box_exposure') == 1
+    jpegs_only = wire.parse_plan(_obb(crops='inline'), has_boxes=False)
+    assert wire.expected_outputs(jpegs_only) == (
+        *OBB_OUTPUTS,
+        'blur_sums',
+        'box_exposure',
+        'crop_jpegs',
+    )
+
+
+def test_the_classifier_takes_the_rotated_boxes_as_its_box_source() -> None:
+    plan = wire.parse_plan(
+        _classify(branches=['obb', 'classify_crops'], detector=None, embed=None, obb=OBB),
+        has_boxes=False,
+    )
+    assert wire.expected_outputs(plan)[-3:] == CLASSIFY_OUTPUTS
+
+
+@pytest.mark.parametrize(
+    ('over', 'has_boxes', 'fault', 'detail'),
+    [
+        ({'obb': None}, False, 'missing_field', 'obb'),
+        ({'branches': ['detect'], 'detector': DETECTOR}, False, 'bad_field', 'obb'),
+        ({'obb': 'm'}, False, 'bad_field', 'obb'),
+        ({'obb': {**OBB, 'angle': 0}}, False, 'unknown_field', 'obb.angle'),
+        ({'obb': {'model': 'm', 'input_size': 1024}}, False, 'missing_field', 'obb.letterbox_fill'),
+        ({'obb': {**OBB, 'model': ''}}, False, 'bad_field', 'obb.model'),
+        ({'obb': {**OBB, 'input_size': 31}}, False, 'bad_field', 'obb.input_size'),
+        ({'obb': {**OBB, 'letterbox_fill': 256}}, False, 'bad_field', 'obb.letterbox_fill'),
+        ({'obb': {**OBB, 'suppression': {'conf': 2}}}, False, 'bad_field', 'obb.suppression.conf'),
+        ({'branches': ['embed_crops', 'obb']}, True, 'boxes_with_detect', 'obb'),
+    ],
+)
+def test_the_obb_branch_rules(
+    over: dict[str, Any], has_boxes: bool, fault: str, detail: str
+) -> None:
+    with pytest.raises(wire.EnginePlanError) as caught:
+        wire.parse_plan(_obb(**over), has_boxes=has_boxes)
+    assert (caught.value.fault, caught.value.detail) == (fault, detail)

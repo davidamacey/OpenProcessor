@@ -93,6 +93,16 @@ jobs:
           OP_GATE_STRICT: '1'
         run: xvfb-run -a npm run test:e2e
 
+      # The actual, expected and diff pictures of a screen that no longer looks like its reference.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: visual-failures
+          path: frontend/e2e/.visual-failures/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
   changelog:
     runs-on: ubuntu-latest
     steps:

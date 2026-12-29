@@ -49,6 +49,10 @@ class ServedModels:
     # (src/clients/model_residency.py `opt_in_models`).
     POSE_MODEL = env_str('OP_POSE_MODEL', 'yolo26_small_pose')
 
+    # Rotated boxes: the model of the photo engine's `obb` branch (the stage `obb`), loaded on first use like the
+    # pose model.
+    OBB_MODEL = env_str('OP_OBB_MODEL', 'yolo26_small_obb')
+
     # Classification of the detected boxes (the photo engine's `classify_crops` branch, the stage
     # `classify`): loaded on first use like the pose model. Not a setting yet.
     CLASSIFY_MODEL = 'yolo26_small_cls'

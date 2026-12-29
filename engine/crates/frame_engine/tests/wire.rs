@@ -7,7 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::{BufMut, Bytes, BytesMut};
-use frame_engine::front::{Front, FrontConfig, ServeConfig, serve};
+use frame_engine::front::door::Door;
+use frame_engine::front::door::metrics::DoorMetrics;
+use frame_engine::front::{Front, FrontConfig, Keepalive, Ports, ServeConfig, serve};
 use frame_engine::metrics::Metrics;
 use frame_engine::proto::{ModelInferRequest, model_infer_request::InferInputTensor};
 use frame_engine::stub::StubPipeline;
@@ -40,11 +42,20 @@ async fn running(max_message_mib: u32) -> Running {
     let serve_config = ServeConfig {
         max_message_mib,
         drain: Duration::from_secs(2),
+        keepalive: Keepalive::default(),
     };
+    let door = Door::open(None, &DoorMetrics::default()).expect("no file to read");
     let server = tokio::spawn(async move {
-        serve(listener, front, handle, serve_config, async {
-            let _ = stopped.await;
-        })
+        serve(
+            Ports::inner(listener),
+            &door,
+            front,
+            handle,
+            serve_config,
+            async {
+                let _ = stopped.await;
+            },
+        )
         .await
         .expect("served");
     });

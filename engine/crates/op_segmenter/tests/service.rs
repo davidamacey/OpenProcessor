@@ -15,14 +15,15 @@ use axum::http::{Request, StatusCode, header};
 use base64::Engine as _;
 use http_body_util::BodyExt;
 use op_segment::{
-    Candidate, Job, JobResult, PromptOutcome, PromptSpec, Reply, SegmentError, Segmenter, Status,
+    Candidate, Job, JobResult, MaskJob, MasksReply, Priority, PromptOutcome, PromptSpec, Reply,
+    SegmentError, Segmenter, Status,
 };
 use op_segmenter::routes::{App, router};
 use op_segmenter::serve::{Stopped, serve};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tower::ServiceExt;
 
 const CASES: &str = include_str!(concat!(
@@ -31,11 +32,15 @@ const CASES: &str = include_str!(concat!(
 ));
 
 type Handler = dyn Fn(Job) -> Result<Reply, SegmentError> + Send + Sync;
+/// Where the test answers the job that was taken last.
+type Held = Arc<Mutex<Option<oneshot::Sender<JobResult>>>>;
 
 struct Stub {
     status: Mutex<Status>,
     handler: Box<Handler>,
     seen: Mutex<Vec<Vec<PromptSpec>>>,
+    /// Set for a model that is loaded on demand: its status, as it changes.
+    changes: Option<watch::Sender<Status>>,
 }
 
 impl Stub {
@@ -47,7 +52,31 @@ impl Stub {
             status: Mutex::new(status),
             handler: Box::new(handler),
             seen: Mutex::default(),
+            changes: None,
         })
+    }
+
+    /// A model loaded on demand that starts in `status`; its jobs are answered by the test.
+    fn on_demand(status: Status) -> (Arc<Self>, Held) {
+        let held = Held::default();
+        let keeps = Arc::clone(&held);
+        let mut stub = Self::new(status.clone(), move |_| {
+            let (tx, rx) = oneshot::channel();
+            *keeps.lock().unwrap() = Some(tx);
+            Ok(rx)
+        });
+        if let Some(stub) = Arc::get_mut(&mut stub) {
+            stub.changes = Some(watch::Sender::new(status));
+        }
+        (stub, held)
+    }
+
+    /// The status the model is in from now on.
+    fn becomes(&self, status: Status) {
+        *self.status.lock().unwrap() = status.clone();
+        if let Some(changes) = &self.changes {
+            changes.send_replace(status);
+        }
     }
 
     /// A stub that answers every prompt with one candidate scored by its position.
@@ -61,13 +90,32 @@ impl Segmenter for Stub {
         self.status.lock().unwrap().clone()
     }
 
+    fn on_demand(&self) -> bool {
+        self.changes.is_some()
+    }
+
+    fn changes(&self) -> watch::Receiver<Status> {
+        match &self.changes {
+            Some(changes) => changes.subscribe(),
+            None => watch::channel(self.status()).1,
+        }
+    }
+
     fn device(&self) -> String {
         "cuda:0".into()
+    }
+
+    fn busy(&self) -> bool {
+        false
     }
 
     fn submit(&self, job: Job) -> Result<Reply, SegmentError> {
         self.seen.lock().unwrap().push(job.prompts.clone());
         (self.handler)(job)
+    }
+
+    fn submit_masks(&self, _job: MaskJob, _: Priority) -> Result<MasksReply, SegmentError> {
+        unreachable!("the HTTP routes ask for no mask job")
     }
 }
 
@@ -467,6 +515,132 @@ async fn a_prompt_the_model_fails_on_carries_its_error_in_its_slot() {
     assert_eq!(answer["results"][1]["error"], Value::Null);
 }
 
+/// An answer as the wire has it: the status, `content-type`, `retry-after` and the body, with the time
+/// taken written as 0.
+async fn raw(app: Router, method: &str, path: &str, body: String) -> Value {
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    let status = response.status().as_u16();
+    let header = |name| {
+        let value = response.headers().get(name)?;
+        Some(value.to_str().unwrap().to_owned())
+    };
+    let (content_type, retry_after) = (header(header::CONTENT_TYPE), header(header::RETRY_AFTER));
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let mut text = String::from_utf8(bytes.to_vec()).unwrap();
+    if let Some((before, rest)) = text.split_once("\"elapsed_ms\":") {
+        let after = rest.trim_start_matches(|c: char| c.is_ascii_digit() || ".e-".contains(c));
+        text = format!("{before}\"elapsed_ms\":0{after}");
+    }
+    json!({"status": status, "content_type": content_type, "retry_after": retry_after, "body": text})
+}
+
+/// The model's own error, with a piece of the prompt in it.
+const MODEL_ERROR: &str = "token \"zebracorn</w>\" not in vocab";
+
+#[tokio::test]
+async fn the_http_answers_are_byte_equal_to_their_fixture() {
+    let echoing = || Stub::answering();
+    let failing = |error: fn() -> SegmentError| {
+        Stub::new(Status::Ready, move |_| match error() {
+            SegmentError::QueueFull => Err(SegmentError::QueueFull),
+            other => Ok(ready(Err(other))),
+        })
+    };
+    let with_status = |status| Stub::new(status, |_| unreachable!("an unready service"));
+    let body = |edit: Value| {
+        let mut body = segment_body();
+        for (k, v) in edit.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        body.to_string()
+    };
+    let one = || body(json!({}));
+    let never = Stub::new(Status::Ready, |_| {
+        let (tx, rx) = oneshot::channel::<JobResult>();
+        std::mem::forget(tx);
+        Ok(rx)
+    });
+    let mixed = Stub::new(Status::Ready, |_| {
+        let mut without = candidate(0.625);
+        without.mask_polygon = None;
+        Ok(ready(Ok(vec![
+            Err(SegmentError::Model(MODEL_ERROR.into())),
+            Ok(vec![candidate(0.75), without]),
+        ])))
+    });
+    let prompts = prompts_body(json!([
+        {"text_prompt": "zebracorn"}, {"text_prompt": ""}, {"text_prompt": "a car", "max_candidates": 2},
+    ]));
+    let health = |stub| (App::new(stub), "GET", "/health", String::new());
+    let segment = |stub, body| (App::new(stub), "POST", "/segment", body);
+    let calls = [
+        ("health", health(echoing())),
+        ("health loading", health(with_status(Status::Loading))),
+        (
+            "health not ready",
+            health(with_status(Status::NotReady(
+                "no weights in /models/sam3".into(),
+            ))),
+        ),
+        (
+            "one prompt",
+            segment(echoing(), body(json!({"return_masks": true}))),
+        ),
+        (
+            "several prompts",
+            (
+                App::new(mixed),
+                "POST",
+                "/segment/prompts",
+                prompts.to_string(),
+            ),
+        ),
+        ("not the request", segment(echoing(), "[1, 2]".into())),
+        (
+            "number out of range",
+            segment(echoing(), body(json!({"max_candidates": 0}))),
+        ),
+        (
+            "not an image",
+            segment(
+                echoing(),
+                body(json!({"crop_jpeg_b64": "bm90IGFuIGltYWdl"})),
+            ),
+        ),
+        ("loading", segment(with_status(Status::Loading), one())),
+        (
+            "queue full",
+            segment(failing(|| SegmentError::QueueFull), one()),
+        ),
+        (
+            "model failed",
+            segment(failing(|| SegmentError::Model(MODEL_ERROR.into())), one()),
+        ),
+        (
+            "timed out",
+            (
+                App::with_bounds(never, 1, Duration::from_millis(20)),
+                "POST",
+                "/segment",
+                one(),
+            ),
+        ),
+    ];
+    let expected: Value = serde_json::from_str(include_str!("fixtures/http_answers.json")).unwrap();
+    let mut got = serde_json::Map::new();
+    for (name, (app, method, path, body)) in calls {
+        got.insert(name.into(), raw(router(app), method, path, body).await);
+    }
+    let got = Value::Object(got);
+    assert_eq!(got, expected, "{got:#}");
+}
+
 async fn http(addr: std::net::SocketAddr, path: &str, body: &str) -> String {
     let mut stream = TcpStream::connect(addr).await.unwrap();
     let request = format!(
@@ -545,4 +719,74 @@ async fn shutdown_gives_up_on_a_request_that_outlasts_the_grace() {
         .await
         .unwrap();
     assert_eq!(ended.unwrap().unwrap(), Stopped::GraceExpired);
+}
+
+const WAITING: &str = "The segmenter is waiting for memory on the graphics card.";
+
+#[tokio::test]
+async fn a_model_loaded_on_demand_says_its_state_and_takes_jobs_before_it_is_loaded() {
+    for (status, said) in [
+        (Status::Idle, "idle"),
+        (Status::WaitingForMemory, "waiting_for_memory"),
+        (Status::Loading, "loading"),
+    ] {
+        let (stub, _held) = Stub::on_demand(status);
+        let (code, _, body) = call(router(App::new(stub.clone())), "GET", "/health", None).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(
+            (&body["status"], &body["loaded"], &body["on_demand"]),
+            (&json!(said), &json!(false), &json!(true))
+        );
+        assert_eq!(body["reason"], Value::Null);
+    }
+}
+
+/// Run one request on the on-demand `stub`, then do as `then` says.
+async fn asked_of(
+    stub: &Arc<Stub>,
+    then: impl Future<Output = ()>,
+) -> (StatusCode, Option<String>, Value) {
+    let app = router(App::new(stub.clone()));
+    let request = call(app, "POST", "/segment", Some(segment_body()));
+    tokio::join!(request, then).0
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_waits_twenty_seconds_for_a_load_and_is_told_to_come_again() {
+    let (stub, _held) = Stub::on_demand(Status::Idle);
+    let started = tokio::time::Instant::now();
+    let (code, retry, body) = asked_of(&stub, async {}).await;
+    assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(retry.as_deref(), Some("5"));
+    assert_eq!(body["detail"], "the model is still loading");
+    assert_eq!(started.elapsed().as_secs(), 20);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_load_that_ends_in_time_is_not_the_bound_of_the_segmentation() {
+    let (stub, held) = Stub::on_demand(Status::Idle);
+    let (code, _, body) = asked_of(&stub, async {
+        tokio::time::sleep(Duration::from_secs(19)).await;
+        stub.becomes(Status::Ready);
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        let reply = held.lock().unwrap().take().unwrap();
+        reply.send(Ok(vec![Ok(vec![candidate(0.9)])])).unwrap();
+    })
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_load_refused_for_memory_is_busy_and_not_an_outage() {
+    let (stub, held) = Stub::on_demand(Status::Idle);
+    let (code, retry, body) = asked_of(&stub, async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        stub.becomes(Status::WaitingForMemory);
+        let reply = held.lock().unwrap().take().unwrap();
+        reply.send(Err(SegmentError::WaitingForMemory)).unwrap();
+    })
+    .await;
+    assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(retry.as_deref(), Some("5"));
+    assert_eq!(body["detail"], WAITING);
 }

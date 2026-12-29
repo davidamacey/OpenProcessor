@@ -1,10 +1,11 @@
-//! What the stub answers for the branches over boxes: several detectors, `pose`, `region` and
-//! `classify_crops` (see the module documentation of [`super`]).
+//! What the stub answers for the branches over boxes: several detectors, `pose`, `obb`, `region`
+//! and `classify_crops` (see the module documentation of [`super`]).
 
 use super::{PipelineError, Tensor};
 use crate::branches::detect::{self, Detections};
 use crate::geometry::letterbox_geometry;
 use crate::wire::EnginePlan;
+use crate::wire::plan::DetectorSpec;
 
 /// What the stub's detectors found: the main detector's detections, and each later detector's
 /// own (the same boxes under that detector's letterbox, so two detectors give two boxes each).
@@ -37,6 +38,30 @@ impl Found {
             .into_iter()
             .flat_map(Detections::frame_boxes)
             .collect()
+    }
+}
+
+/// The rows of `rows` whose place in `keep` is true.
+fn kept<T>(rows: Vec<T>, keep: &[bool]) -> Vec<T> {
+    rows.into_iter()
+        .zip(keep)
+        .filter_map(|(row, &keep)| keep.then_some(row))
+        .collect()
+}
+
+/// `found` without the rows under the score floor the plan asks `spec` for: the engine keeps a row
+/// that scores strictly above it (`keep_asked` in `models/yolo.rs`).
+pub(crate) fn above_floor(found: Detections, spec: &DetectorSpec) -> Detections {
+    let Some(floor) = spec.suppression.as_ref().and_then(|asked| asked.conf) else {
+        return found;
+    };
+    let keep: Vec<bool> = found.scores.iter().map(|&s| s > floor as f32).collect();
+    Detections {
+        boxes: kept(found.boxes, &keep),
+        scores: kept(found.scores, &keep),
+        classes: kept(found.classes, &keep),
+        rects: kept(found.rects, &keep),
+        letterbox: found.letterbox,
     }
 }
 
@@ -134,6 +159,29 @@ pub(super) fn pose_tensor(name: &str) -> Option<Tensor> {
             data: Vec::new(),
         },
         "pose_classes" => Tensor::Int32 {
+            shape: vec![0],
+            data: Vec::new(),
+        },
+        _ => return None,
+    })
+}
+
+/// The answers of the branch `obb`: the stub finds no box, so every tensor has no row.
+pub(super) fn obb_tensor(name: &str) -> Option<Tensor> {
+    Some(match name {
+        "obb_corners" => Tensor::Fp32 {
+            shape: vec![0, 8],
+            data: Vec::new(),
+        },
+        "obb_boxes" => Tensor::Fp32 {
+            shape: vec![0, 4],
+            data: Vec::new(),
+        },
+        "obb_scores" => Tensor::Fp32 {
+            shape: vec![0],
+            data: Vec::new(),
+        },
+        "obb_classes" => Tensor::Int32 {
             shape: vec![0],
             data: Vec::new(),
         },

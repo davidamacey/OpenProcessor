@@ -8,8 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use gpu_frame::TurnClass;
 use tonic::{Code, Request, Response, Status};
 
+use super::door::let_in;
 use super::{Front, FrontConfig, FrontHandle};
 use crate::metrics::Metrics;
 use crate::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError, RequestState, Tensor};
@@ -57,10 +59,7 @@ async fn infer<P: Pipeline>(
     front: &Front<P>,
     r: ModelInferRequest,
 ) -> Result<ModelInferResponse, Status> {
-    front
-        .model_infer(Request::new(r))
-        .await
-        .map(Response::into_inner)
+    front.model_infer(let_in(r)).await.map(Response::into_inner)
 }
 
 fn refused(result: Result<ModelInferResponse, Status>) -> Status {
@@ -70,7 +69,11 @@ fn refused(result: Result<ModelInferResponse, Status>) -> Status {
 #[tokio::test]
 async fn the_checks_run_in_the_contract_order() {
     let (front, _) = front(1, 30.0);
-    let _full = front.state.cap.try_admit().expect("fill the cap");
+    let _full = front
+        .state
+        .cap
+        .try_admit(TurnClass::Bulk)
+        .expect("fill the cap");
     let blocked = std::env::temp_dir().join(format!("fe-front-order-{}", std::process::id()));
     std::fs::write(&blocked, b"").expect("create");
     let (not_ready, _) = {
@@ -135,6 +138,9 @@ async fn an_overload_is_counted_and_the_slot_comes_back() {
         let r = request(b"stub:hold_ms=200", FRAME);
         let front = Front {
             state: Arc::clone(&front.state),
+            vision: None,
+            desk: None,
+            masks: None,
         };
         async move { infer(&front, r).await }
     });
@@ -419,6 +425,8 @@ async fn an_answered_photo_is_not_cancelled_when_the_handler_returns() {
                 decode_route: "gpu".into(),
                 branches: BTreeMap::new(),
                 outputs: Vec::new(),
+                plates: None,
+                square: None,
             })
         }
     }
@@ -542,7 +550,7 @@ async fn metadata_is_the_contracts_tensors_and_an_unknown_model_is_not_found() {
                 .collect()
         )
     );
-    assert_eq!(answer.outputs.len(), 50);
+    assert_eq!(answer.outputs.len(), 54);
     let status = front
         .model_metadata(Request::new(ModelMetadataRequest {
             name: "x".into(),
@@ -576,6 +584,8 @@ async fn a_tensor_of_the_wrong_type_is_the_engines_own_failure() {
                 decode_route: "gpu".into(),
                 branches: BTreeMap::from([("detect".to_owned(), BranchState::Ok)]),
                 outputs: self.1.clone(),
+                plates: None,
+                square: None,
             })
         }
     }

@@ -39,7 +39,8 @@ impl<D: Device> Work<'_, D> {
         let (w, h) = self.size;
         let (stage, model, input, outputs, resample): (_, &str, _, &[&str], _) =
             if let Some(reader) = &spec.line_reader {
-                let (input, r) = slots::read_canvas(reader, w, h).map_err(engine)?;
+                let (input, r) = slots::read_canvas(reader, [0, 0, i64::from(w), i64::from(h)])
+                    .map_err(engine)?;
                 (
                     OCR_REC,
                     reader.model.as_str(),
@@ -86,9 +87,10 @@ impl<D: Device> Work<'_, D> {
         };
         let (w, h) = self.size;
         if let Some(reader) = &spec.line_reader {
+            let rect = [0, 0, i64::from(w), i64::from(h)];
             return self
                 .clock
-                .time(OCR_DECODE, || slots::settle_line(&answer, reader, w, h))
+                .time(OCR_DECODE, || slots::settle_line(&answer, reader, rect))
                 .map(Some)
                 .map_err(engine);
         }

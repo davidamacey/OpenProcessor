@@ -9,6 +9,7 @@ over the items already stored, without writing anything.
 from __future__ import annotations
 
 import contextlib
+from typing import get_args
 
 from src.clients.pe_encoder import PE_EMBEDDING_DIM
 from src.config.project_context import current_project_id
@@ -24,16 +25,20 @@ from src.routers.curation._ingest_policy_models import (
 )
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.services.curation.detector_vocabulary import detector_labels
+from src.services.curation.ingest_box_models import BoxModelStage
 from src.services.curation.ingest_detector import project_ingest_profiles
+from src.services.curation.ingest_library_settings import project_recipe
 from src.services.curation.ingest_policy import IngestPolicy, IngestPolicyBody, unknown_names
 from src.services.curation.ingest_policy_preview import preview_embedding
 from src.services.curation.ingest_policy_store import get_ingest_policy, put_ingest_policy
 from src.services.curation.policy_doc_store import PolicyConflictError
+from src.services.curation.stage_model import stage_model_labels
+from src.utils.class_names import normalize_class_name
 
 
 async def _known_slugs() -> set[str]:
-    """Names a policy can sensibly mention: registry classes and the labels of the
-    detector the project will run."""
+    """Names a policy can sensibly mention: registry classes, the labels of the detector the project will run
+    and those of each box model (pose, rotated boxes) whose stage its processing choice runs."""
     known = {c.class_name for c in (await get_class_registry().snapshot()).classes}
     # An unresolvable profile propagates (503): an unknown-names answer built from
     # the wrong detector would be silently wrong.
@@ -42,6 +47,10 @@ async def _known_slugs() -> set[str]:
         # a detector with no readable label list contributes no names
         with contextlib.suppress(ValueError, OSError):
             known |= {label.slug for label in detector_labels(profile)}
+    recipe = await project_recipe()
+    for stage in get_args(BoxModelStage):
+        if recipe.runs(stage):
+            known |= {normalize_class_name(name) for name in await stage_model_labels(stage)}
     return known
 
 

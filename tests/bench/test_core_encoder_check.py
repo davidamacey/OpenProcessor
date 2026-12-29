@@ -262,8 +262,8 @@ def test_switch_is_refused_then_erases_the_photos_and_restarts_in_order(tmp_path
         'run --rm --no-deps -T db-migrate',
         'run --rm --no-deps -T db-migrate',
         (
-            'up --no-deps --force-recreate --wait --wait-timeout 600 api-py jobs-worker periodic-worker '
-            'library-worker library-scan-worker media-analyse-worker phone-ingest-worker'
+            'up --no-deps --force-recreate --wait --wait-timeout 600 frame-engine api-py jobs-worker '
+            'periodic-worker library-worker library-scan-worker media-analyse-worker phone-ingest-worker'
         ),
     ]
     assert [env['OP_CORE_ENCODER'] for _, env, _ in docker.calls] == ['mobileclip'] * 3
@@ -315,6 +315,7 @@ def test_a_recreate_that_times_out_is_a_failure_with_the_state_of_every_service(
     docker = FakeDocker(
         timeout_on='--force-recreate',
         encoders={
+            'frame-engine': 'mobileclip',
             'api-py': 'pe',
             'jobs-worker': 'mobileclip',
             'periodic-worker': '',
@@ -338,6 +339,7 @@ def test_a_recreate_that_times_out_is_a_failure_with_the_state_of_every_service(
     assert '--wait-timeout 600' in failed[0]
     assert 'did not finish within 660 s' in failed[0]
     assert lines == [
+        'frame-engine: running (Up 3 minutes), OP_CORE_ENCODER=mobileclip',
         'api-py: running (Up 3 minutes), OP_CORE_ENCODER=pe',
         'jobs-worker: running (Up 3 minutes), OP_CORE_ENCODER=mobileclip',
         'periodic-worker: running (Up 3 minutes), OP_CORE_ENCODER=unset (pe)',
@@ -363,8 +365,11 @@ def test_a_stack_whose_container_is_gone_is_named_unknown(tmp_path: Path) -> Non
         report=lines.append,
     )
     assert failed == ['db-migrate did not align core with mobileclip: boom']
-    assert lines[0] == 'api-py: running (Up 3 minutes), OP_CORE_ENCODER=pe'
-    assert lines[1].endswith('OP_CORE_ENCODER=unknown (no running container answered)')
+    assert 'api-py: running (Up 3 minutes), OP_CORE_ENCODER=pe' in lines
+    unknown = [line for line in lines if line.startswith('jobs-worker: ')]
+    assert unknown == [
+        'jobs-worker: running (Up 3 minutes), OP_CORE_ENCODER=unknown (no running container answered)'
+    ]
 
 
 def test_a_docker_step_that_runs_too_long_raises_a_clear_error_not_a_traceback(

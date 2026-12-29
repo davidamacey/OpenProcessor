@@ -31,6 +31,9 @@ def live_run(**env: str) -> subprocess.CompletedProcess[str]:
             'no:cacheprovider',
             '-p',
             'no:xdist',
+            # it empties the folder of failed pictures at every start, the outer run's included
+            '-p',
+            'no:playwright_visual_snapshot',
             '-rs',
         ],
         cwd=FRONTEND,

@@ -89,6 +89,24 @@ pub struct Poses {
     pub classes: Vec<i32>,
 }
 
+/// `obb`: an oriented-box model's objects, one row each in every field. The rows are aligned and
+/// come best score first, at most the plan's `max_det` of them, 300 when it gives none. Two rows
+/// may hold one box (one object scored as two classes): the engine merges none. A box with a
+/// clamped side under 2e-6 of the displayed photo's is in none of the fields.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OrientedBoxes {
+    /// The four corners `x, y` of each box, normalised to the oriented photo and **not** clamped (a
+    /// box across the edge has corners outside 0 to 1): `c+u+v, c+u-v, c-u-v, c-u+v`, `u` half the
+    /// longer side and `v` half the shorter one.
+    pub corners: Vec<[f32; 8]>,
+    /// The upright bounds `x1, y1, x2, y2` of each box, clamped to 0 to 1.
+    pub boxes: Vec<[f32; 4]>,
+    /// One score per box.
+    pub scores: Vec<f32>,
+    /// One class id per box, in the oriented-box model's own classes.
+    pub classes: Vec<i32>,
+}
+
 /// `signals`: the five integers of the photo's quality picture, at a long edge of at most 1024 px,
 /// and the pixels of that picture in each of the eleven basic colours and unnamed, counted for the
 /// whole picture and for its centre box.
@@ -180,6 +198,7 @@ const POSE: [&str; 4] = [
     "pose_scores",
     "pose_classes",
 ];
+const OBB: [&str; 4] = ["obb_corners", "obb_boxes", "obb_scores", "obb_classes"];
 const REGION: [&str; 4] = [
     "region_boxes",
     "region_scores",
@@ -227,6 +246,7 @@ pub fn expected_outputs(plan: &EnginePlan) -> Vec<&'static str> {
         names.extend(match branch {
             Branch::Detect => DETECT.as_slice(),
             Branch::Pose => POSE.as_slice(),
+            Branch::Obb => OBB.as_slice(),
             Branch::EmbedFrame => EMBED_FRAME.as_slice(),
             Branch::EmbedCrops => EMBED_CROPS.as_slice(),
             Branch::ClassifyCrops => CLASSIFY_CROPS.as_slice(),
@@ -351,6 +371,23 @@ fn read_poses(t: &Outputs<'_>) -> Result<Poses, AnswerError> {
     })
 }
 
+fn read_oriented(t: &Outputs<'_>) -> Result<OrientedBoxes, AnswerError> {
+    let corners = t.rows::<f32, 8>("obb_corners")?;
+    let boxes = t.rows::<f32, 4>("obb_boxes")?;
+    let scores = t.list::<f32>("obb_scores")?;
+    let classes = t.list::<i32>("obb_classes")?;
+    same_length(
+        "obb_scores",
+        &[corners.len(), boxes.len(), scores.len(), classes.len()],
+    )?;
+    Ok(OrientedBoxes {
+        corners,
+        boxes,
+        scores,
+        classes,
+    })
+}
+
 fn read_regions(t: &Outputs<'_>) -> Result<Regions, AnswerError> {
     let boxes = t.rows::<f64, 4>("region_boxes")?;
     let scores = t.list::<f64>("region_scores")?;
@@ -464,6 +501,24 @@ fn read_size(t: &Outputs<'_>) -> Result<FrameSize, AnswerError> {
     }
 }
 
+/// The groups of the models that find objects in the whole photo.
+fn read_objects(
+    answer: &mut Answer,
+    t: &Outputs<'_>,
+    plan: &EnginePlan,
+) -> Result<(), AnswerError> {
+    if plan.runs(Branch::Detect) {
+        answer.detections = group(t, &DETECT, || read_detections(t))?;
+    }
+    if plan.runs(Branch::Pose) {
+        answer.poses = group(t, &POSE, || read_poses(t))?;
+    }
+    if plan.runs(Branch::Obb) {
+        answer.oriented = group(t, &OBB, || read_oriented(t))?;
+    }
+    Ok(())
+}
+
 /// Fills the answer's tensor groups from the response, for the branches `plan` asked for.
 pub(super) fn read_into(
     answer: &mut Answer,
@@ -471,12 +526,7 @@ pub(super) fn read_into(
     plan: &EnginePlan,
 ) -> Result<(), AnswerError> {
     answer.size = Some(read_size(t)?);
-    if plan.runs(Branch::Detect) {
-        answer.detections = group(t, &DETECT, || read_detections(t))?;
-    }
-    if plan.runs(Branch::Pose) {
-        answer.poses = group(t, &POSE, || read_poses(t))?;
-    }
+    read_objects(answer, t, plan)?;
     if plan.runs(Branch::EmbedFrame) {
         answer.whole_embedding = group(t, &EMBED_FRAME, || t.list::<f32>("whole_embedding"))?;
     }
@@ -547,6 +597,7 @@ pub(super) fn require_all(answer: &Answer, plan: &EnginePlan) -> Result<(), Answ
             DETECT[0],
         ),
         (plan.runs(Branch::Pose), answer.poses.is_some(), POSE[0]),
+        (plan.runs(Branch::Obb), answer.oriented.is_some(), OBB[0]),
         (
             plan.runs(Branch::EmbedFrame),
             answer.whole_embedding.is_some(),

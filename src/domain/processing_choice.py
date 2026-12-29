@@ -59,6 +59,7 @@ if TYPE_CHECKING:
 ProcessingStage = Literal[
     'detect',
     'pose',
+    'obb',
     'open_vocab',
     'classify',
     'region',
@@ -92,9 +93,9 @@ STAGE_REQUIRES: Final[Mapping[ProcessingStage, tuple[ProcessingStage, ...]]] = {
     'near_duplicates': ('embed_frame',),
 }
 STAGE_REQUIRES_ANY: Final[Mapping[ProcessingStage, tuple[ProcessingStage, ...]]] = {
-    # a crop is cut from a detector's box or a pose model's person box
-    'embed_crops': ('detect', 'pose'),
-    'classify': ('detect', 'pose'),
+    # a crop is cut from a detector's box, a pose model's person box or the upright bounds of a rotated box
+    'embed_crops': ('detect', 'pose', 'obb'),
+    'classify': ('detect', 'pose', 'obb'),
 }
 SWITCH_NEEDS: Final[Mapping[ProcessingStage, Switch]] = {
     'expressions': 'faces',
@@ -112,6 +113,7 @@ KIND_ALLOWED: Final[Mapping[ChoiceKind, frozenset[ProcessingStage]]] = {
         {
             'detect',
             'pose',
+            'obb',
             'open_vocab',
             'classify',
             'region',
@@ -142,8 +144,8 @@ _FULL_LIBRARY: Final = frozenset[ProcessingStage](
         'clustering',
     }
 )
-# ``pose``, ``open_vocab`` and ``classify`` are in no preset: a person turns them on (plan 13 section 4.6 and 4.7,
-# plan 34 card J5). ``plates``
+# ``pose``, ``obb``, ``open_vocab`` and ``classify`` are in no preset: a person turns them on (plan 13 sections 4.6
+# and 4.7, plan 34 cards J5 and J7). ``plates``
 # is in none either: it is switched (the library's plate mode), not chosen.
 _FULL_WORKSPACE: Final = _FULL_LIBRARY & KIND_ALLOWED['workspace']
 PRESET_STAGES: Final[
@@ -171,6 +173,7 @@ PRESET_STAGES: Final[
 _STAGE_BRANCHES: Final[Mapping[ProcessingStage, tuple[Branch, ...]]] = {
     'detect': ('detect',),
     'pose': ('pose',),
+    'obb': ('obb',),
     'embed_crops': ('embed_crops',),
     'classify': ('classify_crops',),
     'embed_frame': ('embed_frame',),
@@ -195,6 +198,7 @@ FEATURE_NEEDS: Final[Mapping[str, tuple[ProcessingStage, ...]]] = {
     'assist_loop': ('embed_crops', 'clustering'),
     'plates': ('plates',),
     'poses': ('pose',),
+    'rotated_boxes': ('obb',),
     'prompt_objects': ('open_vocab',),
     'classification': ('classify',),
 }

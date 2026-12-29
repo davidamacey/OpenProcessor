@@ -13,8 +13,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # Built from parts so this file does not match itself.
 FORBIDDEN = ('zid' + 'ane', 'ultralytics.com/' + 'images', 'bus' + '.jpg')
-# Release notes name what was replaced.
-EXEMPT = {'CHANGELOG.md', 'frontend/CHANGELOG.md'}
+# Release notes name what was replaced; the vocabulary of a published text model holds a footballer's name as a word.
+EXEMPT = {
+    'CHANGELOG.md',
+    'frontend/CHANGELOG.md',
+    'engine/crates/frame_engine/assets/clip/tokenizer.json',
+}
 
 
 def _tracked_text_files() -> list[Path]:

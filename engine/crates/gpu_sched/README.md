@@ -5,7 +5,7 @@ no `cudarc`, `cudakit`, `tonic` or `axum` crate (the layering check enforces thi
 
 | Module | What it is |
 |---|---|
-| `class`, `queue` | Three request classes (`Interactive > Ingest > Background`), strict priority, round-robin over fairness keys inside a class, FIFO inside a key, a bound per class that refuses with the item returned. |
+| `class`, `queue` | Four request classes (`Live > Interactive > Bulk > Backfill`), strict priority with a turn for a starved class, round-robin over fairness keys inside a class, FIFO inside a key, a bound per class that refuses with the item returned. |
 | `batcher` | `BatcherCore`: the dynamic batcher over that queue. A poll of an idle model (nothing in flight) sends what is queued at once; behind a batch in flight, preferred sizes go at once, the delay timer belongs to the oldest queued item and is never extended, a batch forms only among items with an equal compatibility key (the input shape), an expired deadline is dropped before dispatch. A pure state machine over the time its caller passes in. |
 | `admission` | A work-unit budget plus device bytes; over it the caller gets a `Rejection` (the engine answers `RESOURCE_EXHAUSTED`) with a retry hint from the completion-rate EWMA. A deferred release keeps units charged until an uninterruptible GPU unit returns. |
 | `residency` | `Absent -> Loading -> Ready -> Draining -> Unloaded`, leases as a refcount, a bounded drain. |

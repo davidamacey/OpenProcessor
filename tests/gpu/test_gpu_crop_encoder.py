@@ -22,6 +22,7 @@ from PIL import Image
 
 from scripts.bench.gpu_decode_lib import pe_square_geometry
 from scripts.bench.pe_preprocess import letterbox_crop_rgb
+from src.config.engine_client import engine_headers
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.image_geometry import crop_rect
 
@@ -44,7 +45,7 @@ def _client(env: str) -> Any:
         pytest.fail(f'GPU tier needs {env}')
     c = InferenceServerClient(url=url)
     try:
-        c.is_server_ready()
+        c.is_server_ready(headers=engine_headers())
     except Exception as exc:
         pytest.fail(f'GPU tier needs a server at {url}: {exc}')
     return c
@@ -53,14 +54,16 @@ def _client(env: str) -> Any:
 @pytest.fixture(scope='module')
 def engine() -> Any:
     c = _client('OP_TEST_FRAME_ENGINE_GRPC')
-    assert c.is_model_ready(wire.MODEL_NAME)
+    assert c.is_model_ready(wire.MODEL_NAME, headers=engine_headers())
     return c
 
 
 @pytest.fixture(scope='module')
 def frame_engine() -> Any:
     c = _client('OP_TEST_MODEL_GRPC')
-    assert c.is_model_ready(MODEL), f'{MODEL} is not loaded in the model server'
+    assert c.is_model_ready(MODEL, headers=engine_headers()), (
+        f'{MODEL} is not loaded in the model server'
+    )
     return c
 
 
@@ -87,7 +90,7 @@ def _engine_vectors(
     b = InferInput(wire.BOXES, list(boxes.shape), 'FP64')
     b.set_data_from_numpy(boxes)
     inputs.append(b)
-    r = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120)
+    r = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120, headers=engine_headers())
     assert bytes(r.as_numpy(engine_out.STATUS)[0]).decode() == 'ok'
     assert wire.decode_branch_status(r.as_numpy(engine_out.BRANCH_STATUS)[0])['embed_crops'] == (
         'ok',
@@ -102,7 +105,9 @@ def _host_vectors(frame_engine: Any, squares: list[np.ndarray]) -> np.ndarray:
     x = np.ascontiguousarray(np.stack(squares).transpose(0, 3, 1, 2))
     inp = InferInput('images', list(x.shape), 'UINT8')
     inp.set_data_from_numpy(x)
-    out = frame_engine.infer(MODEL, [inp], client_timeout=120).as_numpy('image_embeddings')
+    out = frame_engine.infer(MODEL, [inp], client_timeout=120, headers=engine_headers()).as_numpy(
+        'image_embeddings'
+    )
     v = np.asarray(out, np.float32)
     return v / np.linalg.norm(v, axis=1, keepdims=True)
 

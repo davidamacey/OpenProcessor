@@ -69,6 +69,15 @@ async function chip(page: Record<string, unknown>): Promise<string> {
 }
 
 describe('SlotGallery counts as served', () => {
+  it('says no count before the first page is read', () => {
+    const gallery = createSlotGalleryController(widgetTagSlot);
+    target = document.createElement('div');
+    document.body.appendChild(target);
+    instance = mount(SlotGallery, { target, props: { gallery } } as never);
+    flushSync();
+    expect(target.querySelector('[data-testid="slot-gallery-count"]')).toBeNull();
+  });
+
   it('an exact page reads loaded / total', async () => {
     expect(await chip({})).toBe('1 / 1 listed');
   });

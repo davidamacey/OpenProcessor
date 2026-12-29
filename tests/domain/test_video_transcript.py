@@ -23,6 +23,7 @@ def facts(**kw: Any) -> rules.TranscriptFacts:
         'ledger_state': None,
         'ledger_reason': None,
         'speech_row': False,
+        'analysis_missing': False,
     }
     return rules.TranscriptFacts(**{**base, **kw})
 
@@ -78,6 +79,8 @@ DERIVATION = [
     ({'ledger_state': 'pending', 'ledger_reason': 'submitted', 'speech_row': True}, 'transcribing'),
     ({'ledger_state': 'pending', 'ledger_reason': 'uploading', 'speech_row': True}, 'transcribing'),
     ({'ledger_state': 'pending', 'ledger_reason': 'not_connected'}, 'waiting'),
+    ({'ledger_state': 'pending', 'ledger_reason': 'ot_busy'}, 'waiting'),
+    ({'ledger_state': 'pending', 'ledger_reason': 'ot_busy', 'speech_row': True}, 'waiting'),
     ({}, 'waiting'),
     ({'ledger_state': 'skipped', 'ledger_reason': 'locked'}, 'waiting'),
 ]

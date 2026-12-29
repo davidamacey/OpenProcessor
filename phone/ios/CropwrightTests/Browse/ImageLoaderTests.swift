@@ -68,20 +68,23 @@ import UIKit
     #expect(pictures.requests == ["t:a"])
   }
 
-  @Test func aTileThatLeftThePrefetchWindowBeforeItsTurnIsNotFetched() async {
+  @Test func aTileThatLeftThePrefetchWindowBeforeItsTurnIsNotFetched() async throws {
     let ids = (0..<20).map { "p\($0)" }
-    let rig = rig(holding: ids.map { samplePhoto($0) })
+    let rig = rig(holding: (ids + ["after"]).map { samplePhoto($0) })
     let loader = rig.loader
     let pictures = rig.pictures
     pictures.hold()
     await loader.prefetch(ids)
-    // Six fetches run at once; the rest wait their turn.
+    // Six fetches run at once, whichever tasks the runtime started first; the rest wait their turn.
     #expect(await eventually { pictures.requests.count == 6 })
-    await loader.prefetch(["p19"])
+    let first = Set(pictures.requests)
+    let kept = try #require(ids.last { !first.contains("t:\($0)") })
+    await loader.prefetch([kept])
     pictures.release()
-    #expect(await eventually { pictures.requests.contains("t:p19") })
-    #expect(await eventually { pictures.requests.count == 7 })
-    #expect(!pictures.requests.contains("t:p10"))
+    #expect(await eventually { pictures.requests.contains("t:\(kept)") })
+    // A tile asked for now goes behind all that still waited, so each of those had its turn.
+    _ = await loader.image("after", kind: .thumbnail)
+    #expect(Set(pictures.requests) == first.union(["t:\(kept)", "t:after"]))
   }
 
   @Test func theThumbhashBecomesAnImage() {

@@ -321,7 +321,7 @@ def test_an_upload_waits_out_loading_models_and_records_how_long(
     assert phase['status'] == 'pass', proc.stdout + proc.stderr
     assert len(server.sent) == 3
     assert server.sent[1] - server.sent[0] >= 1, 'the served Retry-After was not waited'
-    waited = [e for e in phase['evidence'] if 'more for the models, then HTTP 200' in e]
+    waited = [e for e in phase['evidence'] if 'more as the server asked, then HTTP 200' in e]
     assert len(waited) == 1, phase['evidence']
 
 
@@ -331,7 +331,7 @@ def test_models_that_never_load_still_fail_the_phase(fake, tmp_path, images, own
     _f, _proc, phase = _walk(fake, tmp_path, images, env, server)
     assert phase['status'] == 'fail'
     assert 'HTTP 503' in phase['message']
-    assert any('still loading after' in e for e in phase['evidence'])
+    assert any('still asked to wait after' in e for e in phase['evidence'])
     assert 2 <= len(server.sent) <= 4
 
 

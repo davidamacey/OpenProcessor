@@ -26,6 +26,7 @@ AUTH="Authorization: Bearer $OP_API_KEY"
   |---|---|---|
   | `detect` | image | Machine items from the ingest detectors; new proposals merge with existing items |
   | `pose` | image | The people of the pose model with their key points, of the photos stored while the stage `pose` was off (the model must be installed) |
+  | `obb` | image | The items of the rotated-box model with their outlines, of the photos stored without them: the stage `obb` was off, or it did not exist yet (the model must be installed) |
   | `open_vocab` | image | Items from the active open-vocabulary prompt set ([Open vocabulary](./open-vocabulary.mdx)) |
   | `region` | item | Machine region boxes |
   | `vlm` | item | The VLM's class answer: the VLM worker selects the item again |
@@ -43,6 +44,9 @@ AUTH="Authorization: Bearer $OP_API_KEY"
   was skipped because the stage was off (`stage_off`); a photo whose row stopped waiting is counted `already_done`. Each person becomes an item in the class
   `person` (by name), with its key points and its crop vector. A re-run replaces only the pose model's own detections:
   the detector's items and every label or box a person set stay as they are. Libraries and workspaces both run it.
+- **`obb`.** As `pose`, for the rotated-box model, and it also reads the photos stored before the stage existed
+  (`targets.filter.analysis_absent`). Each box becomes an item with its rotated outline, under the detect filter and
+  class rule of the [ingest policy](./ingest-policy.mdx).
 - **`faces`, `ocr` and `signals`.** They read only the photos whose analysis is still `pending` or was skipped because
   the project's processing choice had the stage off (ledger reason `stage_off`), so a photo that already has
   its faces or text is left alone (counted `already_done`). They run in a library, and `faces` only while face
@@ -84,7 +88,7 @@ At least one field must be set.
 | `all_images` | Every stored image, including those with no item yet (image scopes only) |
 | `open_vocab_status` | Images whose open-vocabulary state is `pending`, `done`, `skipped_gate` or `failed`, or `not_run`: the images the pass has not run on (no ledger row, or one written while the stage was off). `not_run` stands alone. Same restrictions as `all_images` |
 | `analysis_pending` | Images whose `faces` or `ocr` analysis is `pending` (same restrictions as `all_images`; `targets.limit` takes the first photos of a backlog) |
-| `analysis_skipped` | Images whose `faces`, `ocr`, `signals` or `pose` ledger row is `skipped` for the reason `stage_off`: the stage was off in the processing choice when they were stored. A row skipped for any other reason is never selected. The `faces` backfill is refused while face recognition is off |
+| `analysis_skipped` | Images whose `faces`, `ocr`, `signals`, `pose` or `obb` ledger row is `skipped` for the reason `stage_off`: the stage was off in the processing choice when they were stored. A row skipped for any other reason is never selected. The `faces` backfill is refused while face recognition is off |
 
 The `region` scope needs `region_status`, `missing_status` or a profile selector. A profile
 selector alone selects `detection_failed`, `verify_rejected`, `no_region_box` and

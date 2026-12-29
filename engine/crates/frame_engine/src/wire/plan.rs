@@ -21,12 +21,14 @@ mod classify;
 mod detectors;
 mod expressions;
 mod line_reader;
+mod plates;
 mod suppression;
 
 pub use self::classify::CropClassifySpec;
-pub use self::detectors::{DetectorSpec, ExtraDetectorSpec, PoseSpec, RegionDetectorSpec};
+pub use self::detectors::{DetectorSpec, ExtraDetectorSpec, ObbSpec, PoseSpec, RegionDetectorSpec};
 pub use self::expressions::{ExpressionSpec, GivenFace, MAX_GIVEN_FACES};
 pub use self::line_reader::LineReaderSpec;
+pub use self::plates::{PlateRules, PlateSearch, PlateTextRules, PlatesSpec};
 pub use self::suppression::SuppressionSpec;
 
 /// The fault names of the contract (`plan.faults`).
@@ -47,12 +49,12 @@ pub mod fault {
     pub const UNKNOWN_BRANCH: &str = "unknown_branch";
     /// `branches` names a branch twice.
     pub const DUPLICATE_BRANCH: &str = "duplicate_branch";
-    /// A branch needs another that the plan does not run (`embed_crops`, `classify_crops` and `crops: inline` need `detect`, `pose` or `boxes`; `face_embed` needs `faces`).
+    /// A branch needs another that the plan does not run (`embed_crops`, `classify_crops` and `crops: inline` need `detect`, `pose`, `obb` or `boxes`; `face_embed` needs `faces`).
     pub const MISSING_DEPENDENCY: &str = "missing_dependency";
     /// `if_detected` names a branch that is not conditional or not in the plan.
     pub const CONDITION_ON_UNCONDITIONAL: &str = "condition_on_unconditional";
-    /// The request carries `boxes` and the plan also runs `detect` (or `pose`, which finds the
-    /// boxes of its own: the detail names it).
+    /// The request carries `boxes` and the plan also runs `detect` (or `pose` or `obb`, which find
+    /// boxes of their own: the detail names the first of them).
     pub const BOXES_WITH_DETECT: &str = "boxes_with_detect";
     /// The request carries `boxes` and the plan has no crop work to use them.
     pub const UNUSED_BOXES: &str = "unused_boxes";
@@ -256,9 +258,19 @@ pub struct EnginePlan {
     /// Pose model settings; present when `pose` runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pose: Option<PoseSpec>,
+    /// Oriented-box model settings; present when `obb` runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub obb: Option<ObbSpec>,
     /// Classifier settings; present when `classify_crops` runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub crop_classify: Option<CropClassifySpec>,
+    /// The number plates; no plan text asks for them ([`PlatesSpec`]).
+    #[serde(skip)]
+    pub plates: Option<PlatesSpec>,
+    /// The whole picture as a square of pixels ([`crate::branches::square`]), of a photo whose sides
+    /// are at most this; no plan text asks for it.
+    #[serde(skip)]
+    pub square: Option<u32>,
 }
 
 impl EnginePlan {
@@ -706,8 +718,10 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     if has_boxes && runs("detect") {
         return Err(PlanError::new(fault::BOXES_WITH_DETECT, ""));
     }
-    if has_boxes && runs("pose") {
-        return Err(PlanError::new(fault::BOXES_WITH_DETECT, "pose"));
+    // the branches that find boxes of their own, in the order of the crop list
+    let own = ["pose", "obb"].into_iter().find(|b| runs(b));
+    if let (true, Some(branch)) = (has_boxes, own) {
+        return Err(PlanError::new(fault::BOXES_WITH_DETECT, branch));
     }
     if runs("region") && !has_boxes {
         return Err(PlanError::new(fault::REGION_DETECTOR_NEEDS_BOXES, ""));
@@ -716,8 +730,9 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     if has_boxes && !(crops_read || runs("region") || inline) {
         return Err(PlanError::new(fault::UNUSED_BOXES, ""));
     }
-    // The crop list: the detector's boxes, the pose model's boxes after them, or the given boxes.
-    let rects = runs("detect") || runs("pose") || has_boxes;
+    // The crop list: the detector's boxes, then the pose model's and the oriented boxes, or the
+    // given boxes.
+    let rects = runs("detect") || own.is_some() || has_boxes;
     if (crops_read || inline) && !rects {
         return Err(PlanError::new(fault::MISSING_DEPENDENCY, "detect"));
     }
@@ -752,6 +767,7 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
         "region_detector",
     )?;
     check_settings(plan, "pose", plan.pose.is_some(), "pose")?;
+    check_settings(plan, "obb", plan.obb.is_some(), "obb")?;
     check_settings(
         plan,
         "classify_crops",
@@ -773,7 +789,7 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     Ok(())
 }
 
-const TOP_FIELDS: [&str; 16] = [
+const TOP_FIELDS: [&str; 17] = [
     "version",
     "branches",
     "detector",
@@ -789,6 +805,7 @@ const TOP_FIELDS: [&str; 16] = [
     "more_detectors",
     "region_detector",
     "pose",
+    "obb",
     "crop_classify",
 ];
 
@@ -866,9 +883,12 @@ pub fn parse_plan(text: &[u8], has_boxes: bool, derived_work: bool) -> Parsed<En
             .map(detectors::region_detector)
             .transpose()?,
         pose: get(body, "pose").map(detectors::pose).transpose()?,
+        obb: get(body, "obb").map(detectors::obb).transpose()?,
         crop_classify: get(body, "crop_classify")
             .map(classify::crop_classify)
             .transpose()?,
+        plates: None,
+        square: None,
     };
     check_dependencies(&plan, has_boxes)?;
     Ok(plan)

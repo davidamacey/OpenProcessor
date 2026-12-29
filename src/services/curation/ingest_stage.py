@@ -174,15 +174,20 @@ async def stage_engine(
         ingest_run_id=job.ingest_run_id,
         client_metadata=job.client_metadata,
     )
+    # one rule for every model's boxes: the detectors', the people's and the rotated boxes
     detected = await service.filter_detections(
-        produced.items, ctx.width, ctx.height, produced.detector_errors, resolve=False
+        [*produced.items, *produced.box_model_items],
+        ctx.width,
+        ctx.height,
+        produced.detector_errors,
+        resolve=False,
     )
     prepared = await prepare_image(
         service,
         ctx,
-        [*detected.items, *produced.pose_items],
+        detected.items,
         detector_errors=detected.detector_errors,
-        pose=produced.pose,
+        box_models=produced.box_models,
         classify=produced.classify,
     )
     return _prepared_or_result(prepared, ctx, detected.n_filtered)

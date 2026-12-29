@@ -13,7 +13,8 @@ library claims the due rows, a batch at a time (at most ``MAX_INGEST_CONCURRENCY
 
 No database session is open while the front or the engine is called. The row's fate is written by one separate
 transaction after the batch (:func:`close_batch`), never inside a commit group of the ingest, so the ingest keeps its
-own failure table and retry by photo. A crash between the two leaves the rows ``processing``; the next delivery gives
+own failure table and retry by photo. An engine that refuses the server's sign-in gives the batch back the same way
+and fails the job ``engine_credentials_refused``; the tick starts the next drain. A crash between the two leaves the rows ``processing``; the next delivery gives
 them back (one crash counted, the third fails the row ``processing_failed``) and runs them again, each alone, so one
 photo that kills its batch does not take its neighbours with it, and the ingest finds the photo stored and answers
 ``duplicate``: exactly once in effect. A transient failure (the engine is down, the database is busy) holds the row
@@ -44,6 +45,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain import phone_processing, phone_words
 from src.domain.client_names import CLIENT_NAME_KEY
 from src.domain.gps_track import TRACKS_READER_VERSION
+from src.domain.job_failure import EngineCredentialsRefusedError
 from src.domain.video_codec import facts_of_streams
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.internal_ingest import UploadedPhoto, UploadedRequest
@@ -339,7 +341,13 @@ async def run_job(ctx: JobContext) -> Any:
             await ctx.progress(done, total, PROGRESS_STAGE)
             if service is None:
                 service = await (await ctx.client(INGEST_CLIENT)).service()
-            outcomes = await process_rows(project, rows, service, ctx, done=done, total=total)
+            try:
+                outcomes = await process_rows(project, rows, service, ctx, done=done, total=total)
+            except EngineCredentialsRefusedError:
+                # Given back before the job fails: a row left ``processing`` counts as a crash.
+                held = [upload_outcome.sign_in_refused(r) for r in rows]
+                await close_batch(project, ctx.job_id, held)
+                raise
             if ctx.lost():
                 return {'processed': done, 'stopped': True}
             await close_batch(project, ctx.job_id, outcomes)

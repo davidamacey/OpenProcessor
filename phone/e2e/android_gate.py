@@ -523,8 +523,10 @@ def main():
     parser = argparse.ArgumentParser()
     for name in ('serial', 'account', 'seed', 'builds', 'out'):
         parser.add_argument(f'--{name}', required=True)
+    parser.add_argument('--reverse', type=int, action='append', default=[])
     given = parser.parse_args()
-    phone = Phone(given.serial, Path(given.out) / 'shots')
+    phone = Phone(given.serial, Path(given.out) / 'shots', given.reverse)
+    phone.connect()
     return AndroidGate(phone, Server(given.account), given.seed, given.builds, given.out).run()
 
 

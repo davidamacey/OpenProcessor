@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _tiers import deselect_unless_asked
 
+from src.config.engine_client import engine_headers
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -55,17 +57,21 @@ def engine_models(request: pytest.FixtureRequest, gpu_inputs: None) -> Iterator[
     before = _ready(client)
     try:
         for name in dict.fromkeys(n for n in getattr(request.module, 'ENGINE_MODELS', ()) if n):
-            if not client.is_model_ready(name):
-                client.load_model(name, client_timeout=LOAD_TIMEOUT_S)
-            assert client.is_model_ready(name), f'{name} is not ready on {url}'
+            if not client.is_model_ready(name, headers=engine_headers()):
+                client.load_model(name, client_timeout=LOAD_TIMEOUT_S, headers=engine_headers())
+            assert client.is_model_ready(name, headers=engine_headers()), (
+                f'{name} is not ready on {url}'
+            )
         yield
     finally:
         for name in sorted(_ready(client) - before):
-            client.unload_model(name)
+            client.unload_model(name, headers=engine_headers())
 
 
 def _ready(client: Any) -> frozenset[str]:
     """The models READY on the engine (the KServe repository index)."""
     return frozenset(
-        m.name for m in client.get_model_repository_index().models if m.state == 'READY'
+        m.name
+        for m in client.get_model_repository_index(headers=engine_headers()).models
+        if m.state == 'READY'
     )

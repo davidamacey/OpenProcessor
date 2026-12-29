@@ -371,6 +371,7 @@ def test_model_column_types_and_nullability_equal_the_migrations(table: str) -> 
             *plan.ADDED_COLUMNS_0092.get(table, ()),
             *plan.ADDED_COLUMNS_0108.get(table, ()),
             *plan.ADDED_COLUMNS_0111.get(table, ()),
+            *plan.ADDED_COLUMNS_0114.get(table, ()),
             *plan.NULLABLE_SINCE_0031.get(table, ()),
         ):
             continue  # a later revision's, tested against its own render

@@ -80,6 +80,7 @@
     "open_vocab_revision",
     "mask_polygon",
     "keypoints",
+    "obb_corners",
     "probe_pred_class",
     "probe_pred_class_id",
     "probe_pred_entropy",
@@ -1311,6 +1312,24 @@
         ],
         "default": null,
         "title": "Needs New Class Note"
+      },
+      "obb_corners": {
+        "anyOf": [
+          {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Obb Corners"
       },
       "on_negative_frame": {
         "default": false,

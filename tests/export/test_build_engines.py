@@ -403,7 +403,8 @@ def test_a_named_calibration_set_is_digested_and_a_changed_set_makes_the_engine_
     ctx: be.Context, tmp_path: Path
 ) -> None:
     backend = FakeBackend()
-    first = ek.read_engine_json(be.build_one(need(), ctx, backend).folder)
+    first_folder = be.build_one(need(), ctx, backend).folder
+    first = ek.read_engine_json(first_folder)
     photos = tmp_path / 'photos'
     photos.mkdir()
     shutil.copy(next(iter(PHOTOS.glob('*.jpg'))), photos / 'a.jpg')
@@ -414,7 +415,9 @@ def test_a_named_calibration_set_is_digested_and_a_changed_set_makes_the_engine_
     lines, whole = be.run([need()], named, backend)
     assert whole
     assert lines[0]['status'] == 'built'
-    second = max((ek.read_engine_json(p) for p in engines(ctx)), key=lambda e: e.built_at)
+    # the new folder by name: `built_at` has whole seconds, so two quick builds can carry the same one
+    (new,) = set(engines(ctx)) - {first_folder}
+    second = ek.read_engine_json(new)
     assert first.build.calibration_sha256 != second.build.calibration_sha256
     assert second.build.calibration_sha256 == calibration.calibration_sha256(
         calibration.calibration_files(photos)

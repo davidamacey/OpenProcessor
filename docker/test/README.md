@@ -219,13 +219,28 @@ whole-frame PE embedding and detections, each with an explicit tolerance named a
 unless `-m gpu` is given, and an unreachable model endpoint or engine fails them (they never skip). It is tier `py-gpu` of `scripts/test/tiers.toml` (round track `stack-gpu`, stack `op-r3-gpu`, GPU 1); no CI job runs it, because CI has no card.
 
 Needs a frame engine (GPU 0 or 2, never a project name that is live) with `pe_image_encoder`, `pe_crop_encoder` and
-`yolov11_small_trt_end2end` loadable, whose tensor front also serves the reference models (`OP_TEST_MODEL_GRPC`). The engine's gRPC port is internal in compose, so publish it for
-the run (or start the engine image by hand with `--init` and a port) and pass its address:
+`yolov11_small_trt_end2end` loadable, whose tensor front also serves the reference models (`OP_TEST_MODEL_GRPC`).
+`compose.real-engine.yml` publishes the engine's gRPC and metrics ports on loopback, each on a free port
+(`docker compose ... port frame-engine 8001`); the engine asks every caller to sign in, so also set
+`OP_FRAME_ENGINE_CLIENT_SECRET_FILE` to `<VERIFY_DATA_DIR>/secrets/engine/clients/openprocessor`:
 
 ```bash
 OP_TEST_MODEL_GRPC=127.0.0.1:<engine port> OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<engine port> \
     .venv/bin/python -m pytest tests/gpu -q --no-cov -m gpu
 ```
+
+The same tier runs `tests/live/test_vision_route_parity.py` and `tests/live/test_vision_large_page.py` (marker
+`live_engine`) on the stack it already has: the shared service (`op.vision`) against `ModelInfer` and the product's
+routes on the same photos, and a large page read once per line. They build no image and start no other stack.
+
+With `py-gpu` the stack also runs the real segmenter (`compose.real-segmenter.yml`), and
+`tests/live/test_vision_masks.py` holds the masks SAM 3 answers to `SegmentPrompt`, for a click and for a word, to
+the true masks of ten COCO val2017 objects (`tests/live/vision_mask_objects.json`, made by
+`scripts/validation/mask_objects.py`; no photo is in the repository). Inputs: `OP_TEST_SAM3_DIR` (the SAM 3 files)
+and `OP_PARITY_COCO` (the val2017 photos). The segmenter has a card of its own, `OP_ROUND_SEGMENTER_CARD` (2 by
+default, or 0); on the device card the stack waits for the device tests. Each call's time and overlap and the
+segmenter's card memory are properties of the tests in `py-gpu.xml`. To run it, the round brings the stack up:
+`scripts/test/round.sh --only py-gpu`.
 
 The `video` profile (`video-engine-0`) mounts the source weights from
 `${OP_MODEL_CACHE_DIR:-<checkout>/cache}/pytorch_models/video`, the same variable and folder layout as
@@ -244,6 +259,7 @@ of the checkout that holds the kit, with the repo venv's binaries called directl
 | `compose.yml` (+ `compose.built.yml` for release images) | the harness: API, front, workers, Postgres, Valkey, and the stub engine. `harness-owner-email` gives the install owner `OP_TEST_OWNER_EMAIL` (default `owner@harness.test`; pass the same address as `--owner-email`) once the migrations ran |
 | `compose.py-api.yml` | publishes the Python API (`api`, port 8000) on loopback at `VERIFY_PY_API_PORT` beside the front, so the differential runner (`tests/differential/`, tier `py-differential`) compares the two: the Python API is the reference, the front the candidate, reads only (one database behind both). The round puts it on `op-r3-live` at the stack's base + 3 |
 | `compose.media-gpu.yml` | a card for `media-transcode-worker` (`OP_TEST_GPU_ID`, default 0, with the `video` driver capability for NVDEC and NVENC), as the product gives it `MEDIA_GPU_ID`; the video burn-in tests (`tests/live/test_video_burn_*.py`, marker `live_burn`, tier `py-live-burn`) run ffmpeg there. The round puts it on the real-engine stack of GPU 1, before `compose.real-engine.yml` |
+| `compose.real-segmenter.yml` | the real segmenter (SAM 3, the built image, the files of `OP_TEST_SAM3_DIR` read-only) on `SEGMENTER_GPU_ID`, a card the engine does not use, and the engine told to answer `SegmentPrompt` from it; no published port, and `fake-segmenter` stays for the curation rows. Goes before `compose.real-engine.yml`; the round adds it when `py-gpu` is selected |
 | `compose.real-engine.yml` | the real frame engine (`--pipeline gpu`, the models of `OP_TEST_MODELS` read-only) on `OP_TEST_GPU_ID` (default 0), in place of the stub, on the executor an install runs (`auto`: TensorRT where the card's engine is current, else rust; the stub's `rust` is not inherited); needs the NVIDIA runtime and the built images, and goes last. It preloads `OP_MODEL_PRELOAD` when set (else its own list); `eval "$(scripts/test/lib/card_residency.sh <gpu>)"` sets it to what an install of that card picks (the round does, so GPU 1, 12 GB, runs the `small` footprint), and each `tests/gpu` module loads the other models it calls (`ENGINE_MODELS`) and, at its end, unloads every model that became READY while it ran (its own loads and the API's on-demand ones), so the next module and the next tier get the footprint's card. |
 | `compose.scale.yml` | two API processes (`sessions` needs them: a revoke on process 1 is refused on process 2) |
 | `compose.mailpit.yml` | Mailpit, the mail server of the sharing email row (the kit sets the account through `PATCH /curation/admin/settings`, Settings, Server settings, Email; the overlay sets no variable) |

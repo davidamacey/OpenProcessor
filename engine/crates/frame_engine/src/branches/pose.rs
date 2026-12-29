@@ -14,8 +14,7 @@
 
 use gpu_frame::OutputTensor;
 
-pub use super::detect::OUTPUT;
-use super::detect::{self, Canvas, Detections};
+use super::detect::{self, Canvas, Detections, OUTPUT, unit};
 use super::fp32_output;
 use crate::geometry::{GeometryError, Letterbox, undo_letterbox};
 use crate::pipeline::Tensor;
@@ -98,11 +97,6 @@ pub fn settle(outputs: &[OutputTensor], lb: &Letterbox, w: u32, h: u32) -> Resul
         keypoints,
         per_box,
     })
-}
-
-/// `v` over `size`, clamped to 0 to 1.
-fn unit(v: f64, size: u32) -> f32 {
-    (v / f64::from(size.max(1))).clamp(0.0, 1.0) as f32
 }
 
 /// The tensors of the settle for a frame of `w x h`: `pose_boxes` `[n, 4]`, `pose_keypoints`

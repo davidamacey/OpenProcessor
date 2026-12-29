@@ -14,6 +14,10 @@ use crate::geometry::stored_box_rects;
 /// clamped rectangle or `None`.
 pub type BlurRects = (Vec<[i64; 4]>, Vec<Option<[i64; 4]>>);
 
+/// The boxes of the branches that find their own on the whole photo, in the order of the crop list:
+/// `pose`, then `obb`.
+pub type OwnBoxes<'a> = [Option<&'a Detections>; 2];
+
 /// The rectangles round 2 cuts from, and where they came from.
 pub struct Cut {
     /// Frame rectangles `x1, y1, x2, y2` (the last two exclusive), in order.
@@ -21,6 +25,8 @@ pub struct Cut {
     /// The detector's class of each rectangle, in the class ids of the detector that gave it;
     /// `None` for stored boxes.
     pub classes: Option<Vec<i32>>,
+    /// The detector's score of each rectangle; empty for stored boxes.
+    pub scores: Vec<f32>,
     /// The float frame box of each rectangle, before rounding (what the crop is named by); empty
     /// for stored boxes.
     pub frame_boxes: Vec<[f64; 4]>,
@@ -35,22 +41,24 @@ pub struct Cut {
 
 impl Cut {
     /// The rectangles of every detector that answered, the main detector's first, then each later
-    /// one's in plan order (the order of `det_boxes`), then the pose model's when the plan runs
-    /// `pose` (a source of its own, after the later detectors: it has no `embed_classes`, so every
-    /// box it keeps gets a crop vector), with their classes, sources and blur rectangles. A plan
-    /// with no detector (`found` is `None`) cuts from the pose model's boxes alone.
-    pub fn detected(
-        found: Option<&Detected>,
-        pose: Option<&Detections>,
-        (w, h): (u32, u32),
-    ) -> Self {
+    /// one's in plan order (the order of `det_boxes`), then the pose model's and the oriented-box
+    /// model's when the plan runs them (a source each, after the later detectors: they have no
+    /// `embed_classes`, so every box they keep gets a crop vector), with their classes, sources
+    /// and blur rectangles. A plan with no detector (`found` is `None`) cuts from their boxes
+    /// alone.
+    pub fn detected(found: Option<&Detected>, own: OwnBoxes<'_>, (w, h): (u32, u32)) -> Self {
         let mut parts = found.map_or_else(Vec::new, Detected::parts);
-        let pose_source = found.map_or(0, |f| f.later.len()) + 1;
-        parts.extend(pose.map(|d| (pose_source, d)));
+        let first_own = found.map_or(0, |f| f.later.len()) + 1;
+        parts.extend(
+            own.into_iter()
+                .enumerate()
+                .filter_map(|(i, d)| d.map(|d| (first_own + i, d))),
+        );
         let detections: Vec<&Detections> = parts.iter().map(|(_, d)| *d).collect();
         Self {
             rects: detections.iter().flat_map(|d| d.rects.clone()).collect(),
             classes: Some(detections.iter().flat_map(|d| d.classes.clone()).collect()),
+            scores: detections.iter().flat_map(|d| d.scores.clone()).collect(),
             frame_boxes: detections.iter().flat_map(|d| d.frame_boxes()).collect(),
             sources: parts
                 .iter()
@@ -86,6 +94,7 @@ impl Cut {
         Ok(Self {
             rects,
             classes: None,
+            scores: Vec::new(),
             frame_boxes: Vec::new(),
             sources: Vec::new(),
             main: 0,

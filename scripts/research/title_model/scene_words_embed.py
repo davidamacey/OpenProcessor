@@ -28,6 +28,7 @@ import numpy as np
 
 from scripts.lib import api_auth
 from scripts.research.title_model import memories as mem, score
+from src.config.engine_client import engine_headers
 from src.config.settings import ServedModels
 
 
@@ -138,6 +139,7 @@ class PeClient:
             ServedModels.PE_IMAGE_MODEL,
             [inp],
             outputs=[self.mod.InferRequestedOutput('image_embeddings')],
+            headers=engine_headers(),
         )
         return np.asarray(res.as_numpy('image_embeddings')[0], dtype=np.float32)
 
@@ -149,12 +151,17 @@ class PeClient:
             ServedModels.PE_TEXT_MODEL,
             [inp],
             outputs=[self.mod.InferRequestedOutput('text_embeddings')],
+            headers=engine_headers(),
         )
         return np.asarray(res.as_numpy('text_embeddings')[0], dtype=np.float32)
 
     def versions(self) -> dict[str, str]:
         return {
-            name: ','.join(self.client.get_model_metadata(name).get('versions', ['unknown']))
+            name: ','.join(
+                self.client.get_model_metadata(name, headers=engine_headers()).get(
+                    'versions', ['unknown']
+                )
+            )
             for name in ENCODERS['pe_core_l14_336']
         }
 

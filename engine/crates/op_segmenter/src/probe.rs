@@ -33,10 +33,25 @@ struct Body {
     loaded: bool,
     status: String,
     reason: Option<String>,
+    #[serde(default)]
+    on_demand: bool,
+}
+
+impl Body {
+    /// Loaded, or a model loaded on demand that will be there when it is needed.
+    fn healthy(&self) -> bool {
+        self.loaded
+            || (self.on_demand
+                && matches!(
+                    self.status.as_str(),
+                    "idle" | "loading" | "waiting_for_memory"
+                ))
+    }
 }
 
 /// Ask the service on this machine for `GET /health`; succeeds only when it answers 200 with
-/// `loaded: true`. A service that is up but has no model (loading, or refused) is not healthy.
+/// `loaded: true`, or with an on-demand model that is idle, loading or waiting for memory. A service
+/// that is up but has no model (loading at its start, or refused) is not healthy.
 ///
 /// # Errors
 ///
@@ -68,9 +83,32 @@ pub fn run(env: &Env, timeout: Duration) -> Result<(), ProbeError> {
     }
     let parsed: Body = serde_json::from_str(body)
         .map_err(|e| ProbeError::NotReady(format!("an unreadable health body: {e}")))?;
-    if parsed.loaded {
+    if parsed.healthy() {
         Ok(())
     } else {
         Err(ProbeError::NotReady(parsed.reason.unwrap_or(parsed.status)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn healthy(body: &str) -> bool {
+        serde_json::from_str::<Body>(body).is_ok_and(|body| body.healthy())
+    }
+
+    #[test]
+    fn a_model_loaded_on_demand_is_healthy_while_it_is_not_loaded() {
+        for status in ["idle", "loading", "waiting_for_memory"] {
+            let body = format!(r#"{{"status":"{status}","loaded":false,"on_demand":true}}"#);
+            assert!(healthy(&body), "{status}");
+        }
+        assert!(healthy(r#"{"status":"healthy","loaded":true}"#));
+        // a model loaded at its start that is not there yet, and one that never will be
+        assert!(!healthy(r#"{"status":"loading","loaded":false}"#));
+        assert!(!healthy(
+            r#"{"status":"not_ready","loaded":false,"on_demand":true}"#
+        ));
     }
 }

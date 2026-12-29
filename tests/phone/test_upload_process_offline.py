@@ -17,10 +17,13 @@ from typing import Any
 import pytest
 
 from phone._upload_world import CLIP_TRACKS
+from src.clients.engine_control import EngineControlError
 from src.clients.photo_path_errors import PhotoPathError, PhotoPathUnavailableError
+from src.config.engine_client import REFUSED_MESSAGE
 from src.core.exceptions import EngineUnavailableError
 from src.db.repos import phone_uploads as repo
 from src.domain import phone_processing, phone_words
+from src.domain.job_failure import JobFailedError
 from src.services.curation.ingest_models import (
     TRANSIENT_ERROR_KINDS,
     BatchIngestResult,
@@ -338,6 +341,24 @@ async def test_the_engine_not_ready_after_the_model_wait_holds_every_row_of_the_
     ((_, keys, pause, code, message),) = calls(world, 'defer')
     assert (keys, pause, code) == ([1, 2], 30.0, 'engine_unavailable')
     assert 'photo engine is not running' in message
+
+
+@pytest.mark.asyncio
+async def test_a_refused_sign_in_holds_the_rows_without_an_attempt_and_fails_the_job(
+    world: World,
+) -> None:
+    """A wrong engine secret: the files are not at fault, and the rows are given back before the job ends, so
+    that the next delivery does not count them as a crash."""
+    world.batches = [[row(1), row(2)], [row(3)]]
+    world.engine_error = EngineControlError(
+        'engine ready pe: refused', status='StatusCode.UNAUTHENTICATED'
+    )
+    with pytest.raises(JobFailedError) as failed:
+        await upload_process.run_job(fake_job_context(Ctx(world)))
+    assert failed.value.code == 'engine_credentials_refused'
+    assert calls(world, 'defer') == [(JOB, [1, 2], 30.0, 'engine_unavailable', REFUSED_MESSAGE)]
+    assert calls(world, 'fail') == [(JOB, [])]
+    assert [[r.upload_key for r in batch] for batch in world.batches] == [[3]]  # no more claimed
 
 
 @pytest.mark.asyncio

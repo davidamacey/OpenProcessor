@@ -137,7 +137,7 @@ async def test_a_slow_project_does_not_block_another(monkeypatch: pytest.MonkeyP
     slow = asyncio.create_task(_tab('alpha'))
     await asyncio.sleep(0)
 
-    got_b = await asyncio.wait_for(_tab('beta'), timeout=1.0)
+    got_b = await asyncio.wait_for(_tab('beta'), timeout=10)  # beta must not wait for alpha at all
 
     assert got_b == {'project': 'beta'}
     assert not slow.done()

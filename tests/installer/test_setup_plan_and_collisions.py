@@ -161,6 +161,31 @@ def test_an_external_network_of_a_local_overlay_is_allowed(shimmed: Shimmed) -> 
     assert dry(shimmed).returncode == 0
 
 
+def test_the_engine_network_of_the_stack_is_allowed_beside_op_net(shimmed: Shimmed) -> None:
+    shimmed.flag(
+        'config.json',
+        _config_with_networks(
+            '    "engine_net": {\n      "name": "opinst-test_engine_net"\n    },\n'
+            + OWN_NETWORK
+            + '\n'
+        ),
+    )
+    result = dry(shimmed)
+    assert result.returncode == 0, result.stderr
+
+
+def test_an_engine_network_under_another_project_name_exits_3(shimmed: Shimmed) -> None:
+    shimmed.flag(
+        'config.json',
+        _config_with_networks(
+            '    "engine_net": {\n      "name": "openprocessor_engine_net"\n    },\n'
+            + OWN_NETWORK
+            + '\n'
+        ),
+    )
+    assert dry(shimmed).returncode == 3
+
+
 def test_a_second_network_the_stack_would_create_exits_3(shimmed: Shimmed) -> None:
     shimmed.flag(
         'config.json',

@@ -32,7 +32,7 @@ _LEGACY_MODELS_SH_LOADED=1
 # Set by legacy_models_preload_trim: the names it took out of the start list, comma separated.
 LEGACY_PRELOAD_DROPPED=""
 
-# Set to 1 by legacy_models_convert when it put a model back into OP_MODEL_PRELOAD: the caller restarts the engine.
+# Set to 1 by legacy_models_convert when it put a model back into OP_MODEL_PRELOAD: the caller brings the stack up again.
 # shellcheck disable=SC2034  # read by setup-openprocessor.sh
 LEGACY_MODELS_RESTORED=0
 

@@ -20,9 +20,11 @@ from src.core.exceptions import EngineUnavailableError
 from src.db.repos import rerun_reads
 from src.domain.content_ref import PhotoFile
 from src.domain.staged_analysis import LEDGER_KIND, STAGE_OFF_REASON
-from src.services.curation import engine_detect, reprocess_pose, reprocess_targets
+from src.services.curation import engine_detect, reprocess_box_models, reprocess_targets
 from src.services.curation.ingest import CurationIngestService
-from src.services.curation.ingest_pose_items import PoseOrigin
+from src.services.curation.ingest_box_models import BoxModelOrigin
+from src.services.curation.ingest_items import IngestItemsMixin
+from src.services.curation.ingest_policy import IngestPolicy
 from src.services.curation.ingest_rerun import Replaces
 from src.services.curation.reprocess_models import (
     ReprocessFilter,
@@ -35,8 +37,9 @@ from tests._fake_args import fake_as
 
 
 PROJECT = uuid.uuid4()
-ORIGIN = PoseOrigin('pose_model', {'model': 'pose_model'})
+ORIGIN = BoxModelOrigin('pose', 'pose_model', {'model': 'pose_model'})
 PERSON = ((0.25, 0.25, 0.75, 0.75), 0.8, 0, (0.4, 0.4, 0.9, 0.6, 0.6, 0.8))
+OTHER = ((0.1, 0.1, 0.2, 0.3), 0.6, 0, (0.15, 0.15, 0.9, 0.12, 0.2, 0.8))
 
 
 def _photos(*keys: int) -> list[Any]:
@@ -173,14 +176,16 @@ async def test_a_chunk_reads_only_the_photos_whose_row_still_waits(
 
     read: list[int] = []
 
-    async def pose_image(_service: Any, photo: Any) -> int:
+    async def pose_image(_service: Any, photo: Any, _scope: str) -> int:
         read.append(photo.photo_key)
         return 2
 
-    monkeypatch.setattr(reprocess_pose, 'waiting_photos', waiting)
-    monkeypatch.setattr(reprocess_pose, 'pose_image', pose_image)
+    monkeypatch.setattr(reprocess_box_models, 'waiting_photos', waiting)
+    monkeypatch.setattr(reprocess_box_models, 'box_model_image', pose_image)
     res = ReprocessScopeResult(scope='pose')
-    await reprocess_pose.pose_chunk(fake_as(CurationIngestService, object()), _photos(1, 2, 3), res)
+    await reprocess_box_models.box_model_chunk(
+        fake_as(CurationIngestService, object()), 'pose', _photos(1, 2, 3), res
+    )
     assert read == [1, 3]
     assert (res.queued, res.failed) == (2, 0)
     assert res.detail['already_done'] == 1
@@ -194,15 +199,17 @@ async def test_a_photo_the_engine_cannot_read_counts_failed_and_the_next_one_run
     async def waiting(_scope: str, photos: Any) -> list:
         return list(photos)
 
-    async def pose_image(_service: Any, photo: Any) -> int:
+    async def pose_image(_service: Any, photo: Any, _scope: str) -> int:
         if photo.photo_key == 1:
             raise ValueError('not readable')
         return 1
 
-    monkeypatch.setattr(reprocess_pose, 'waiting_photos', waiting)
-    monkeypatch.setattr(reprocess_pose, 'pose_image', pose_image)
+    monkeypatch.setattr(reprocess_box_models, 'waiting_photos', waiting)
+    monkeypatch.setattr(reprocess_box_models, 'box_model_image', pose_image)
     res = ReprocessScopeResult(scope='pose')
-    await reprocess_pose.pose_chunk(fake_as(CurationIngestService, object()), _photos(1, 2), res)
+    await reprocess_box_models.box_model_chunk(
+        fake_as(CurationIngestService, object()), 'pose', _photos(1, 2), res
+    )
     assert (res.queued, res.failed) == (1, 1)
 
 
@@ -213,14 +220,16 @@ async def test_an_engine_that_is_down_stops_the_pass_and_counts_no_photo_failed(
     async def waiting(_scope: str, photos: Any) -> list:
         return list(photos)
 
-    async def pose_image(_service: Any, _photo: Any) -> int:
+    async def pose_image(_service: Any, _photo: Any, _scope: str) -> int:
         raise EngineUnavailableError('down')
 
-    monkeypatch.setattr(reprocess_pose, 'waiting_photos', waiting)
-    monkeypatch.setattr(reprocess_pose, 'pose_image', pose_image)
+    monkeypatch.setattr(reprocess_box_models, 'waiting_photos', waiting)
+    monkeypatch.setattr(reprocess_box_models, 'box_model_image', pose_image)
     res = ReprocessScopeResult(scope='pose')
     with pytest.raises(EngineUnavailableError):
-        await reprocess_pose.pose_chunk(fake_as(CurationIngestService, object()), _photos(1), res)
+        await reprocess_box_models.box_model_chunk(
+            fake_as(CurationIngestService, object()), 'pose', _photos(1), res
+        )
     assert res.failed == 0
 
 
@@ -250,15 +259,17 @@ async def test_one_photo_is_written_through_the_ingest_path_replacing_only_the_p
             result=SimpleNamespace(status='success', error=None), created_ids=['a', 'b']
         )
 
-    monkeypatch.setattr(reprocess_pose.photo_path_keys, 'kept_location', lambda key: key)
-    monkeypatch.setattr(reprocess_pose, 'photo_file_for_key', file_for)
-    monkeypatch.setattr(reprocess_pose, 'pose_file', pose_file)
-    monkeypatch.setattr(reprocess_pose, 'reprocess_context', context)
-    monkeypatch.setattr(reprocess_pose, 'index_items', index)
-    made = await reprocess_pose.pose_image(fake_as(CurationIngestService, object()), _photos(1)[0])
+    monkeypatch.setattr(reprocess_box_models.photo_path_keys, 'kept_location', lambda key: key)
+    monkeypatch.setattr(reprocess_box_models, 'photo_file_for_key', file_for)
+    monkeypatch.setattr(reprocess_box_models, 'pose_file', pose_file)
+    monkeypatch.setattr(reprocess_box_models, 'reprocess_context', context)
+    monkeypatch.setattr(reprocess_box_models, 'index_items', index)
+    made = await reprocess_box_models.box_model_image(
+        fake_as(CurationIngestService, object()), _photos(1)[0], 'pose'
+    )
     assert made == 2
-    assert calls['replaces'] == Replaces(pose_model='pose_model')
-    assert calls['pose'] is ORIGIN
+    assert calls['replaces'] == Replaces(box_models=('pose_model',))
+    assert calls['box_models'] == (ORIGIN,)
     assert calls['items'] == [item]
     assert ctx.gpu_frame == 'frame', 'the products come from the pose call, not a second decode'
     assert calls['image_id'] == 'i1'
@@ -278,9 +289,15 @@ def _service(*, embeds: bool) -> Any:
         runs=lambda b: b == 'embed_crops' and embeds,
         crop_embed=wire.CropEmbedSpec('pe_crop', 224, 32),
     )
-    return SimpleNamespace(
-        recipe=recipe, later_detectors=(), resolve_classes=resolved, frame_engine=object()
+    service = SimpleNamespace(
+        recipe=recipe,
+        later_detectors=(),
+        resolve_classes=resolved,
+        frame_engine=object(),
+        policy=IngestPolicy(),
     )
+    service.filter_detections = IngestItemsMixin.filter_detections.__get__(service)
+    return service
 
 
 @pytest.fixture
@@ -300,7 +317,7 @@ def one_call(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     async def call(_pool: Any, file: Any, plan: Any, boxes: Any = None, **kw: Any) -> Any:
         seen.update(calls=seen['calls'] + 1, plan=plan, derived=kw['derived'], boxes=boxes)
-        return engine_answer(plan, 640, 480, poses=[PERSON, PERSON], derived=kw['derived'])
+        return engine_answer(plan, 640, 480, poses=[PERSON, OTHER], derived=kw['derived'])
 
     monkeypatch.setattr(engine_detect, 'require_ready_engine', ready)
     monkeypatch.setattr(engine_detect, 'pose_spec', pose_spec)

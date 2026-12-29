@@ -104,17 +104,20 @@ def engine_plan(scope: AnalysisScope) -> wire.EnginePlan:
     if scope == 'classify':
         msg = 'the classify scope plans each photo by its stored boxes'
         raise ValueError(msg)
+    if scope == 'obb':
+        msg = 'the obb scope runs the rotated-box model, not a store-filling plan'
+        raise ValueError(msg)
     return wire.EnginePlan(branches=('ocr',), ocr=ocr_spec())
 
 
 async def require_library_for(scopes: Sequence[str]) -> None:
     """Refuse the analysis scopes where they cannot run: they read the photos of a library, and ``faces`` and
-    ``expressions`` only while face recognition is on for it (``pose`` and ``classify`` run in either kind).
+    ``expressions`` only while face recognition is on for it (``pose``, ``obb`` and ``classify`` run in either kind).
 
     Raises:
         ReprocessTargetsError: a workspace project, or ``faces`` or ``expressions`` with face recognition off.
     """
-    wanted = [s for s in scopes if is_analysis_scope(s) and s not in ('pose', 'classify')]
+    wanted = [s for s in scopes if is_analysis_scope(s) and s not in ('pose', 'obb', 'classify')]
     if not wanted:
         return
     if not is_library():
@@ -134,6 +137,7 @@ _SCOPE_STAGES: Final[Mapping[str, frozenset[str]]] = {
     'expressions': frozenset({'expressions'}),
     'ocr': frozenset({'ocr'}),
     'pose': frozenset({'pose'}),
+    'obb': frozenset({'obb'}),
     'classify': frozenset({'classify'}),
 }
 

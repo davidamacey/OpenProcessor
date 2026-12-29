@@ -70,6 +70,16 @@ Open `http://localhost:4604/targets` to check them. A target that stays
 down usually means its service is not running (for example, `dcgm` on a
 host without the NVIDIA container toolkit).
 
+### Calls by client
+
+The frame engine's metrics show who calls it. The `client` label is a name from the clients file, or `unknown`
+for a caller that did not sign in, never anything a caller sent.
+
+| Metric | Type | Labels | Meaning |
+| --- | --- | --- | --- |
+| `op_frame_engine_client_calls_total` | counter | `client`, `method`, `outcome` (`accepted`, `busy`: the client is at its own limit of calls in flight, `refused`) | Calls at the engine's door. A rising `refused` for one client means a wrong or old secret, a queue class it may not ask for, or a call it may not make. |
+| `op_frame_engine_client_in_flight` | gauge | `client` | Calls of each client running or waiting now. |
+
 ### Alert rules
 
 `monitoring/alerts/engine-alerts.yml` defines the rules Prometheus

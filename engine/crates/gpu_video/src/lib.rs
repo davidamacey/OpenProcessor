@@ -4,6 +4,8 @@
 //! - [`demux`]: MP4 and MOV files (fragmented ones too) read with `mp4-atom`, key-frame seeks, the
 //!   samples turned into the bitstream forms the decoder's parser takes ([`annexb`]);
 //! - [`matroska`]: `WebM` and Matroska files read with `matroska-demuxer`, to the same packets;
+//! - [`facts`]: what a container says of a whole clip: how its pictures are turned, when each frame is
+//!   shown, where the file breaks off;
 //! - [`ffi`]: `libnvcuvid` (the driver's, from the NVIDIA Video Codec SDK API) opened at run time;
 //! - [`session`]: the parser and decoder of one video, handing each frame to a [`session::FrameSink`]
 //!   as mapped device NV12.
@@ -14,10 +16,12 @@
 pub mod annexb;
 pub mod demux;
 mod error;
+pub mod facts;
 pub mod ffi;
 mod fragments;
 pub mod held;
 pub mod matroska;
+mod reading;
 pub mod session;
 
 pub use error::{Refusal, VideoError, panic_message};

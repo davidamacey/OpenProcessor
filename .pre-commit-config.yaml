@@ -29,6 +29,7 @@ repos:
     rev: v6.0.0
     hooks:
       # the corpus of engine/crates/frame_engine/tests/golden/formats holds exact bytes (tests hash them);
+      # engine/crates/frame_engine/assets/clip is tokenizer.json as Hugging Face publishes it, with no final newline
       # engine/crates/libraw_sys/LibRaw is LibRaw 0.22.3's release source, byte-identical to the tarball
       # (its SHA-256 is pinned in engine/crates/libraw_sys/VERSION), with CRLF files and no final newline
       # in some: a fixer would change third-party bytes the pin vouches for
@@ -39,7 +40,7 @@ repos:
       - id: end-of-file-fixer
         language: python
         priority: 2
-        exclude: ^(.*\.md|.*\.txt|src/static/docs/|engine/crates/frame_engine/tests/golden/formats/|engine/crates/libraw_sys/LibRaw/)
+        exclude: ^(.*\.md|.*\.txt|src/static/docs/|engine/crates/frame_engine/assets/clip/|engine/crates/frame_engine/tests/golden/formats/|engine/crates/libraw_sys/LibRaw/)
       - id: check-yaml
         language: python
         priority: 100
@@ -128,6 +129,21 @@ repos:
         priority: 5
         types_or: [c++, c, proto]
         files: ^engine/video_engine/.*\.(cpp|hpp|h|proto)$
+
+  # The shared engine's contract (engine/crates/op_vision_proto): buf lints and formats it, pinned by the commit
+  # of its tag. `buf-breaking` is added by the change that freezes the package as op.vision.v1
+  # (tests/test_vision_contract_guard.py holds the two together). https://buf.build/docs/
+  - repo: https://github.com/bufbuild/buf
+    rev: 494aebd61a97f37ecc89458445b1a659d9d23633  # v1.76.0
+    hooks:
+      - id: buf-format
+        priority: 5
+        files: ^engine/crates/op_vision_proto/
+        args: [engine/crates/op_vision_proto]
+      - id: buf-lint
+        priority: 100
+        files: ^engine/crates/op_vision_proto/
+        args: [engine/crates/op_vision_proto]
 
   # YAML style and structure (compose files, workflows, monitoring, configs), with the rules of
   # .yamllint.yaml. check-yaml above only proves the file parses. https://yamllint.readthedocs.io/
@@ -300,7 +316,7 @@ repos:
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/check_ruff_ratchet.py'
         language: system
         pass_filenames: false
-        files: ^(src|scripts|docker|export|models)/.*\.py$|^scripts/codegen/baselines/(complexity|broad_except)\.txt$
+        files: ^(src|scripts|docker|export|models|clients)/.*\.py$|^scripts/codegen/baselines/(complexity|broad_except)\.txt$
 
       - id: check-noqa-ratchet
         priority: 100
@@ -463,7 +479,7 @@ repos:
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/dev/run_mypy.py'
         language: system
         pass_filenames: false
-        files: ^(src|scripts|docker|export|tests)/.*\.py$|^(pyproject\.toml|requirements/requirements-test\.txt)$
+        files: ^(src|scripts|docker|export|tests|clients)/.*\.py$|^(pyproject\.toml|requirements/requirements-test\.txt)$
 
       - id: check-mypy-tests
         priority: 100
@@ -830,6 +846,18 @@ repos:
         language: system
         pass_filenames: false
         files: ^(engine/crates/frame_engine/tests/golden/colours\.json|scripts/codegen/frame_engine_colour_goldens\.py|scripts/codegen/frame_engine_signals_goldens\.py|src/domain/colours\.py)$
+
+      # The vision service of the engine is held to the product's own functions: the spaces and
+      # default models, the token numbers of the text towers and the mapping of engine tensors to
+      # answers. The generators import the product, so they run under the venv; the token one reads
+      # the pinned tokenizer files from the Hugging Face cache.
+      - id: vision-goldens-drift
+        priority: 100
+        name: vision service goldens are in sync with the product's functions
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; for g in vision_spaces vision_token_goldens vision_mapping_goldens mask_run_goldens; do "$py" "scripts/codegen/$g.py" --check || exit 1; done'
+        language: system
+        pass_filenames: false
+        files: ^(contracts/json/vision_spaces\.json|tests/fixtures/(vision/.*|pe_text_ids)\.json|scripts/codegen/(vision_\w+|mask_run_goldens|_vision_files|_contract_runtime)\.py|scripts/codegen/vision_token_corpus\.json|src/(config/(settings|faces|crop_encoder|library_plates|plate_text)|domain/(frame_engine_\w+|suppression|quality_signals|embedding_spaces|text_consensus)|clients/(pe_encoder|pe_text_backends)|services/(detection/(region_text\w*|cascade_detect/region_detector)|core_encoder|clip_text_encoder|engine_inference|engine_faces|engine_classify|near_duplicates/candidates|embedding_spaces/catalog|curation/ingest_(pose|classify)_items)|utils/(cache|affine|class_names)|routers/ocr)\.py|examples/embedding/catalog\.tsv|requirements/requirements\.txt|Dockerfile)$
 
       # The Rust capture mapping (engine/crates/op_media) is held to the Python parse_capture and
       # apply_location_policy by cases; the generator imports the domain package (pydantic), so it

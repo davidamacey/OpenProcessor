@@ -18,6 +18,7 @@
 RELEASE_SPEED_TIERS=(speed-image speed-video leak-check leak-check-small)
 SPEED_ARMS=(auto rust)
 SPEED_PRESETS=(full photo_library)
+SPEED_VIDEO_STREAMS=(1 6 16)
 SPEED_PHOTOS=500
 SPEED_VIDEO_OVERLAY=docker/test/compose.video-service.yml
 # The models the leak check unloads and loads again in every cycle: those a `full` ingest and a text search call.
@@ -140,12 +141,14 @@ _speed_stage() {
 
 tier_speed_image() {
     local arm preset n
+    local -a cells=()
     step_sh photos 900 "$(_speed_photos)"
     for arm in "${SPEED_ARMS[@]}"; do
         step_sh "engine-$arm-sync" 1800 "$(_speed_engine "$arm" 1)"
         step_sh "stage-$arm-attribution" 7200 "$(_speed_stage "$arm" attribution)"
         step_sh "engine-$arm" 1800 "$(_speed_engine "$arm" 0)"
         for preset in "${SPEED_PRESETS[@]}"; do
+            cells+=(--cell "$arm:$preset")
             for n in 1 2; do
                 step_sh "cmp-$arm-$preset-$n" 3600 "$(_release_engine_vars op-r3-inst "$INST_GPU"); exec $(printf '%q' "$PY") -m scripts.bench.immich_compare.op_cmp run --preset $preset --label speed-$arm-$preset --run-tag r3-$arm-${preset//_/-}-$n-$SPEED_STAMP $(_speed_cmp_args)"
             done
@@ -154,15 +157,30 @@ tier_speed_image() {
         stepn "stage-$arm-table" 600 "$PY" scripts/bench/stage_cost.py table --out-dir "$SPEED_REPORTS/stage-$arm"
     done
     step_sh engine-restore 1800 "$(_speed_restore 'image cells')"
+    stepn speed-bar 300 "$PY" scripts/bench/speed_bar_judge.py image --rows "$SPEED_REPORTS/op_cmp/runs/rows.jsonl" \
+        --stamp "$SPEED_STAMP" "${cells[@]}"
     junit_steps
 }
 
+# _speed_video_bar OUT: script text that judges the passes of OUT, for the card and the executor the engine runs on.
+_speed_video_bar() {
+    local n streams=''
+    for n in "${SPEED_VIDEO_STREAMS[@]}"; do streams+=" --streams $n"; done
+    printf '%s; card=$(nvidia-smi -i "$gpu" --query-gpu=name --format=csv,noheader); executor=$(docker inspect --format %q "$engine" | sed -n "s/^OP_FRAME_ENGINE_EXECUTOR=//p"); exec %q scripts/bench/speed_bar_judge.py video --out-dir %q --card "$card" --executor "$executor"%s' \
+        "$(_release_engine_vars op-r3-inst "$INST_GPU")" '{{range .Config.Env}}{{println .}}{{end}}' "$PY" "$1" "$streams"
+}
+
 tier_speed_video() {
-    local clips port=$((INST_BASE + 19))
+    local clips port=$((INST_BASE + 19)) out="$SPEED_REPORTS/video-$SPEED_STAMP" slots
     clips=$(input_value OP_R3_SPEED_CLIPS)
     step_sh video-service 1800 "set -eu; export OP_SPEED_VIDEO_DIR=$(printf '%q' "$clips") OP_SPEED_VIDEO_PORT=$port; $(_release_compose op-r3-inst "$(INST_DIR fresh)") -f $SPEED_VIDEO_OVERLAY up -d --no-deps --force-recreate --wait --wait-timeout 960 frame-engine"
-    stepn video 7200 "$PY" -m scripts.research.bench3.video_hold --url "127.0.0.1:$port" --clips "$clips/clips.json" \
-        --slots 1,6,16 --passes 3 --gpu "$INST_GPU" --compose-project op-r3-inst --out "$SPEED_REPORTS/video"
+    slots=$(
+        IFS=,
+        printf '%s' "${SPEED_VIDEO_STREAMS[*]}"
+    )
+    stepn video 7200 env "$(engine_sign_in "$(INST_DIR fresh)")" "$PY" -m scripts.research.bench3.video_hold --url "127.0.0.1:$port" --clips "$clips/clips.json" \
+        --slots "$slots" --passes 3 --gpu "$INST_GPU" --compose-project op-r3-inst --out "$out"
+    step_sh speed-bar 300 "$(_speed_video_bar "$out")"
     step_sh video-restore 1800 "$(_speed_restore 'video passes')"
     junit_steps
 }

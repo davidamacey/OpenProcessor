@@ -11,11 +11,13 @@ from __future__ import annotations
 from typing import Any
 
 from src.services.detection.segmenter_health import SEGMENTER_DOWN, SEGMENTER_NOT_SET_UP
+from src.services.detection.segmenter_state import takes_work
 from src.services.labeling.vlm_endpoints import STATUS_LABELS as VLM_STATUS_LABELS
 
 
 SERVICE_STATUS_LABELS: dict[str, str] = {
     'ready': 'Ready',
+    'busy': 'Waiting for memory',
     'not_ready': 'Not ready',
     'unavailable': 'Not reachable',
     'not_configured': 'Not set up',
@@ -56,7 +58,7 @@ def _next_step(entry: dict[str, Any]) -> tuple[str | None, str | None]:
     if kind == 'external':
         if status == 'not_configured':
             return SEGMENTER_NOT_SET_UP, None
-        if status != 'ready':
+        if not takes_work(status):
             return SEGMENTER_DOWN, None
     if kind == 'vlm' and status in {'unreachable', 'probe_failed', 'unavailable'}:
         return VLM_DOWN, SETTINGS_MODELS_PATH

@@ -156,6 +156,8 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
     # engine plan wire and the cases that pin it, not the retired item-level scalar.
     'src/domain/frame_engine_wire.py': {'region_detector': 6},
     'scripts/codegen/frame_engine_plan_cases.py': {'region_detector': 7},
+    # The same object, read out of a built plan for the engine's own plate settings.
+    'scripts/codegen/vision_spaces.py': {'region_detector': 1},
 }
 # Files whose prompt prose may repeat the VLM reply keys without a count.
 UNCOUNTED_ALLOWLIST: dict[str, frozenset[str]] = {

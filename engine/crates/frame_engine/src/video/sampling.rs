@@ -514,6 +514,30 @@ pub enum Event {
     WindowEnd(WindowEnd),
 }
 
+/// The still of `frame` with its boxes.
+fn still_of(frame: &FrameObs, jpeg: Vec<u8>, kept: &[(&ObjectObs, String, u32)]) -> Still {
+    let mut s = Still {
+        t_s: frame.t_s,
+        jpeg,
+        width: frame.size.width,
+        height: frame.size.height,
+        ..Still::default()
+    };
+    for (o, class_name, track_no) in kept {
+        let b = TrackedBox {
+            track_no: *track_no,
+            class_name: class_name.clone(),
+            r#box: Some(normalise_box(o.left, o.top, o.width, o.height, frame.size)),
+            score: o.confidence.clamp(0.0, 1.0),
+        };
+        match o.source {
+            Source::Faces => s.faces.push(b),
+            Source::Objects => s.objects.push(b),
+        }
+    }
+    s
+}
+
 #[derive(Debug, Default)]
 struct Window {
     no: u32,
@@ -538,6 +562,8 @@ pub struct WindowBuilder {
     detector_frames: u64,
     last_t_s: f64,
     closed: bool,
+    /// See [`WindowBuilder::report_at_once`].
+    at_once: bool,
 }
 
 impl WindowBuilder {
@@ -586,7 +612,14 @@ impl WindowBuilder {
             detector_frames: 0,
             last_t_s: 0.0,
             closed: false,
+            at_once: false,
         })
+    }
+
+    /// A window ends as soon as a track of it does, so nobody waits a minute to hear of it, and a frame
+    /// whose still could not be made comes as a still with no picture.
+    pub fn report_at_once(&mut self) {
+        self.at_once = true;
     }
 
     /// Says which classes' tracks have an appearance vector and where it comes from; the
@@ -713,6 +746,10 @@ impl WindowBuilder {
             window.tracks.extend(self.tracks.reap(self.detector_frames));
         }
         self.finish_still(frame, still, jpeg, &kept, &mut events);
+        let ended = |window: &Window| !window.tracks.is_empty();
+        if self.at_once && self.window.as_ref().is_some_and(ended) {
+            events.push(self.close_window(false));
+        }
         events
     }
 
@@ -730,27 +767,12 @@ impl WindowBuilder {
                 if let Some(w) = self.window.as_mut() {
                     w.counters.stills_skipped += 1;
                 }
+                if self.at_once {
+                    events.push(Event::Still(still_of(frame, Vec::new(), kept)));
+                }
             }
             StillOutcome::Encoded => {
-                let mut s = Still {
-                    t_s: frame.t_s,
-                    jpeg,
-                    width: frame.size.width,
-                    height: frame.size.height,
-                    ..Still::default()
-                };
-                for (o, class_name, track_no) in kept {
-                    let b = TrackedBox {
-                        track_no: *track_no,
-                        class_name: class_name.clone(),
-                        r#box: Some(normalise_box(o.left, o.top, o.width, o.height, frame.size)),
-                        score: o.confidence.clamp(0.0, 1.0),
-                    };
-                    match o.source {
-                        Source::Faces => s.faces.push(b),
-                        Source::Objects => s.objects.push(b),
-                    }
-                }
+                let s = still_of(frame, jpeg, kept);
                 let stills = self.window.as_mut().map_or(0, |w| {
                     w.counters.stills += 1;
                     w.counters.stills

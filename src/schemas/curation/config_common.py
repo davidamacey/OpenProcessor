@@ -200,6 +200,7 @@ ErrorCode = Literal[
     'test_busy',
     'image_engine_busy',
     'image_engine_unavailable',
+    'engine_credentials_refused',
     # a model a call needs does not fit on the card
     'model_memory_full',
     'test_timeout',

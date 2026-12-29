@@ -272,6 +272,26 @@ class TestClassifyBranch:
         assert (err.reason, err.branch) == ('missing_dependency', 'detect')
 
 
+class TestObbBranch:
+    """The rotated-box model: a box source beside the detector and the pose model."""
+
+    def test_it_follows_the_pose_branch_and_both_ingest_routes_allow_it(self) -> None:
+        assert BRANCHES.index('obb') == BRANCHES.index('pose') + 1
+        assert 'obb' in ALLOWED['library_ingest']
+        assert 'obb' in ALLOWED['curation_ingest']
+
+    @pytest.mark.parametrize('route', ['analyze', 'analyze_batch'])
+    def test_the_analyze_routes_refuse_it_naming_the_branch(self, route: RouteKey) -> None:
+        err = _reason(route, 'detect', 'obb')
+        assert (err.reason, err.branch) == ('branch_not_supported', 'obb')
+
+    @pytest.mark.parametrize('route', ['library_ingest', 'curation_ingest'])
+    def test_the_stages_over_the_boxes_take_it_as_their_box_source(self, route: RouteKey) -> None:
+        assert _plan(route, 'obb').runs('obb')
+        assert _plan(route, 'obb', 'embed_crops').runs('embed_crops')
+        assert _plan(route, 'obb', 'classify_crops').runs('classify_crops')
+
+
 class TestExpressionsBranch:
     """The blink and smile scores (plan 17 section 3.7, item 1): a library ingest branch of the faces switch."""
 

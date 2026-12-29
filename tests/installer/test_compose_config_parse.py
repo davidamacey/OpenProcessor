@@ -81,7 +81,10 @@ def test_network_names_match_the_real_config(tmp_path: Path) -> None:
     assert parse('compose_config_network_names', text) == [
         n['name'] for n in cfg['networks'].values()
     ]
-    assert parse('compose_config_network_names', text) == ['opinst-test_op_net']
+    assert parse('compose_config_network_names', text) == [
+        'opinst-test_engine_net',
+        'opinst-test_op_net',
+    ]
 
 
 def test_an_external_network_is_not_one_this_stack_creates() -> None:

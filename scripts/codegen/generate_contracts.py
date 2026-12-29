@@ -17,6 +17,7 @@ Runs, in order:
 * ``maintenance_contract.py``       -> ``contracts/json/maintenance_file.json``
 * ``precision_accuracy_contract.py`` -> ``contracts/json/precision_accuracy.json``
 * ``video_engine_stubs.py``         -> ``src/clients/_video_engine_pb/`` (the video engine's gRPC stubs)
+* ``vision_spaces.py``              -> ``contracts/json/vision_spaces.json``
 
 Usage:
 
@@ -67,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     precision_rc = _load('precision_accuracy_contract').main(flag)
     yolo_rc = _load('yolo_architectures_contract').main(flag)
     stubs_rc = _load('video_engine_stubs').main(flag)
+    vision_rc = _load('vision_spaces').main(flag)
     failed = (
         region_rc
         or api_rc
@@ -77,6 +79,7 @@ def main(argv: list[str] | None = None) -> int:
         or precision_rc
         or yolo_rc
         or stubs_rc
+        or vision_rc
     )
     return 1 if failed else 0
 

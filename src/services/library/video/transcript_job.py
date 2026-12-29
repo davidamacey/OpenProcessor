@@ -1,12 +1,12 @@
 """The body of job kind ``library_video_transcript``: send the sound of one video to the person's OpenTranscribe
 server, and store the transcript that comes back (chapter 14).
 
-A state machine over the database, safe to repeat: the ``video_transcript`` ledger row says which step the video
-is at (``uploading``: the file id is known and bytes may or may not have landed; ``submitted``: the sound is with
-OpenTranscribe), so a restart goes on from there and never sends the sound twice. The job never waits for
-OpenTranscribe: it sends and ends, and the two-minute sweep (``services/library/video/transcript_link.py``)
-starts it again when the file is finished. Only the sound leaves this server (``-vn``: no picture), copied when it
-is AAC and encoded to AAC otherwise.
+A state machine over the database, safe to repeat: the ``video_transcript`` ledger row says which step the video is at
+(``uploading``: the file id is known and bytes may or may not have landed; ``submitted``: the sound is with
+OpenTranscribe), so a restart goes on from there: it asks OpenTranscribe whether the bytes landed before it sends any.
+The job never waits for OpenTranscribe: it sends and ends, and the two-minute sweep
+(``services/library/video/transcript_link.py``) starts it again when the file is finished. Only the sound leaves this
+server (``-vn``: no picture), copied when it is AAC and encoded to AAC otherwise.
 
 The transcript is stored as the ``speech`` caption track of the video (``video_captions``, ``video_caption_text``);
 the track has no cue, so is not offered, until the transcript has come back.
@@ -26,6 +26,8 @@ from src.clients.opentranscribe import (
     CONTENT_TYPE,
     Captions,
     TranscribeAnswerError,
+    TranscribeBusyError,
+    TranscribeError,
     TranscribeNotConfiguredError,
     TranscribeRefusedError,
     TranscribeTooLargeError,
@@ -41,6 +43,7 @@ from src.domain.job_failure import JobFailedError
 from src.domain.video_transcript import (
     FILE_COMPLETED,
     FILE_FAILED,
+    REASON_BUSY,
     REASON_DELETED,
     REASON_FAILED,
     REASON_LOCKED,
@@ -144,6 +147,12 @@ class Link(Protocol):
     async def usable(self) -> bool:
         """Whether OpenTranscribe is configured and the sweep last found it connected."""
 
+    async def busy(self) -> bool:
+        """Whether OpenTranscribe said a moment ago that it has no free place."""
+
+    async def hold(self, seconds: int) -> None:
+        """Record that it has none for ``seconds``."""
+
     async def refuse(self, code: str) -> None:
         """Record that OpenTranscribe refused this server (a refused sign-in or processing gate)."""
 
@@ -205,35 +214,90 @@ async def _extract_failure(
     return _skipped('the sound of the video cannot be read')
 
 
+async def _prepare(
+    ports: Ports, video: repo.VideoRow, client: OpenTranscribeClient, size: int, file_hash: str
+) -> str | None:
+    """Prepare the file and write its id; the id when its bytes are still to be sent, ``None`` when OpenTranscribe
+    has them. A crash between the two leaves an empty file there, which the next prepare calls a duplicate."""
+    stem = video.path.rsplit('/', 1)[-1].rsplit('.', 1)[0] or 'video'
+    prepared = await client.prepare(
+        filename=f'{stem}.m4a',
+        file_size=size,
+        content_type=CONTENT_TYPE,
+        file_hash=file_hash,
+        tag_names=[TAG],
+    )
+    held = await client.info(prepared.file_id) if prepared.is_duplicate else None
+    to_send = held.awaits_upload if held is not None else not prepared.is_duplicate
+    await ports.db.begin_send(
+        video, prepared.file_id, REASON_UPLOADING if to_send else REASON_SUBMITTED
+    )
+    return prepared.file_id if to_send else None
+
+
+async def _withdraw(client: OpenTranscribeClient, file_id: str) -> dict[str, Any]:
+    """Erase a file that no row names: its video was erased here while the sound was being sent.
+
+    Raises:
+        JobFailedError: OpenTranscribe did not take the deletion; the message names the file, because nothing
+            else does.
+    """
+    try:
+        await client.delete(file_id)
+        await client.purge(file_id)
+    except TranscribeError as refused:
+        raise JobFailedError(
+            'transcript_recording_left',
+            f'The video was erased while its sound was being sent, and OpenTranscribe did not delete the file '
+            f'{file_id}: delete it there by hand.',
+        ) from refused
+    return {'gone': 'the video was erased while its sound was being sent'}
+
+
+async def _wait_for_a_place(ports: Ports, video: repo.VideoRow) -> dict[str, Any]:
+    """Leave the video to the sweep. The row says so, or a video older than the newest ones the sweep looks through
+    for unsent videos would never be found again."""
+    await ports.db.set_ledger(video.photo_key, 'pending', REASON_BUSY)
+    return {'busy': 'OpenTranscribe has no free place'}
+
+
 async def _send(ports: Ports, video: repo.VideoRow, file_id: str | None) -> dict[str, Any]:
-    """Extract the sound, prepare the file (unless ``file_id`` is known) and upload it."""
+    """Extract the sound and upload it: to ``file_id`` when an interrupted send left one that still waits for its
+    bytes, else to a file prepared now."""
     client: OpenTranscribeClient = await ports.client()
     file_hash = file_hash_of(ports.project_id, video.image_id)
+    if file_id is not None:
+        held = await client.info(file_id)
+        if held is None:
+            file_id = None  # OpenTranscribe removes the record of an upload that failed
+        elif not held.awaits_upload:
+            await ports.db.set_ledger(video.photo_key, 'pending', REASON_SUBMITTED)
+            return {'sent': 'the file was already in OpenTranscribe'}
+    if file_id is None and await ports.link.busy():
+        return await _wait_for_a_place(ports, video)
     try:
         async with ports.media.audio(video) as audio:
             if file_id is None:
                 size = (await asyncio.to_thread(audio.stat)).st_size
-                stem = video.path.rsplit('/', 1)[-1].rsplit('.', 1)[0] or 'video'
-                prepared = await client.prepare(
-                    filename=f'{stem}.m4a',
-                    file_size=size,
-                    content_type=CONTENT_TYPE,
-                    file_hash=file_hash,
-                    tag_names=[TAG],
-                )
-                file_id = prepared.file_id
-                await ports.db.begin_send(
-                    video, file_id, REASON_SUBMITTED if prepared.is_duplicate else REASON_UPLOADING
-                )
-                if prepared.is_duplicate:
+                try:
+                    file_id = await _prepare(ports, video, client, size, file_hash)
+                except TranscribeBusyError as busy:
+                    await ports.link.hold(busy.retry_after_s)
+                    return await _wait_for_a_place(ports, video)
+                if file_id is None:
                     return {'sent': 'the file was already in OpenTranscribe'}
-            await client.upload(file_id, audio, file_hash)
+            uploaded = await client.upload(file_id, audio, file_hash)
     except JobFailedError as failure:
         return await _extract_failure(video, ports, failure)
     except ffmpeg.InputRefusedError:
         await ports.db.set_ledger(video.photo_key, 'skipped', REASON_NO_AUDIO)
         return _skipped('the sound of the video cannot be read')
-    await ports.db.set_ledger(video.photo_key, 'pending', REASON_SUBMITTED)
+    if uploaded.file_id == file_id:
+        await ports.db.set_ledger(video.photo_key, 'pending', REASON_SUBMITTED)
+    elif await ports.db.video(video.image_id) is None:
+        return await _withdraw(client, uploaded.file_id)
+    else:
+        await ports.db.begin_send(video, uploaded.file_id, REASON_SUBMITTED)
     return {'sent': 'the sound was uploaded'}
 
 
@@ -279,7 +343,8 @@ async def _step(
     failed = ledger is not None and ledger.state == 'failed'
     if failed and not refresh:
         return _skipped('the transcript failed; refresh it to send the sound again')
-    if speech is None or failed:
+    held = ledger is not None and ledger.reason == REASON_BUSY
+    if speech is None or failed or held:
         return await _send(ports, video, None)
     if ledger is not None and ledger.reason == REASON_UPLOADING:
         return await _send(ports, video, speech.external_ref)
@@ -464,6 +529,12 @@ class _Media:
 class _Link:
     async def usable(self) -> bool:
         return await transcript_link.link_usable()
+
+    async def busy(self) -> bool:
+        return await transcript_link.server_busy()
+
+    async def hold(self, seconds: int) -> None:
+        await transcript_link.hold_sends(seconds)
 
     async def refuse(self, code: str) -> None:
         await transcript_link.record_refusal(code)

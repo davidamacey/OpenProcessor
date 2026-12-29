@@ -45,7 +45,7 @@ no built-in cancellation. Only `op_local_file` is a dependency of the core.
 
 | App | Command | Where |
 |---|---|---|
-| iOS | `phone/ios/scripts/test.sh` (lint, unit tests, stub-mode UI tests) | a Mac with Xcode 26, XcodeGen, SwiftLint |
+| iOS | `phone/ios/scripts/test.sh` (lint, unit tests, stub-mode UI tests) | a Mac with Xcode 27, XcodeGen, SwiftLint |
 | Android | `phone/android/scripts/test.sh [--device]` | any host with JDK 21, the Android SDK and NDK 28; `--device` needs an emulator with KVM |
 
 `scripts/dev/mac_build.sh <name> [command]` runs a script on the Mac build host over ssh and cleans up after itself;
