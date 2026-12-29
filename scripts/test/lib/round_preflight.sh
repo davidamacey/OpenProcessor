@@ -40,7 +40,7 @@ pf_tier_selected_any() {
 pf_load() {
     [[ ${LOADED_HOST:-0} != 1 && ${PHASE:-} != 4 ]] || return 0
     local load cores
-    cores=$(nproc --all)
+    cores=$(getconf _NPROCESSORS_ONLN) # not `nproc --all`: that counts cores a virtual machine has not got online
     if ! read -r load _ < "${PREFLIGHT_LOADAVG_FILE:-/proc/loadavg}"; then
         pf_fail "the load of this host cannot be read"
         return 0
