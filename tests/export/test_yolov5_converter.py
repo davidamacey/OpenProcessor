@@ -88,6 +88,48 @@ def test_the_numpy_forward_reproduces_the_source_and_finds_boxes(
     assert (served['output'][0, :, 4] > 0).sum() >= 3
 
 
+def test_the_comparison_is_in_float64_and_leaves_the_model_in_float32(
+    checkpoint: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = yolo.load_pt(checkpoint, URL)
+    yolo.convert(src, tmp_path, 'tiny_v5', 1)
+    seen: set[np.dtype] = set()
+    real = src.torch_reference
+    assert real is not None
+
+    def recorded(x: np.ndarray) -> dict[str, np.ndarray]:
+        got = real(x)
+        seen.update([x.dtype, *(v.dtype for v in got.values())])  # the served rows too
+        return got
+
+    checked = dataclasses.replace(src, torch_reference=recorded)
+    assert yolo.verify(tmp_path, checked, 'tiny_v5', 1, _images()).verification.passed
+    assert seen == {np.dtype(np.float64)}
+    assert {p.dtype for p in (*src.model.parameters(), *src.model.buffers())} - {torch.int64} == {
+        torch.float32
+    }
+
+
+def test_the_forward_keeps_the_type_of_its_arrays(checkpoint: Path, tmp_path: Path) -> None:
+    src = yolo.load_pt(checkpoint, URL)
+    yolo.convert(src, tmp_path, 'tiny_v5', 1)
+    for dtype in (np.float32, np.float64):
+        tensors = {k: v.astype(dtype) for k, v in yolo._file_tensors(tmp_path).items()}
+        record = yolo_numpy.YoloNumpy(src.spec, tensors).run(_images()['img1'].astype(dtype))
+        assert {k: v.dtype for k, v in record.items() if v.dtype != dtype} == {}
+
+
+def test_a_fault_of_one_thousandth_in_a_weight_is_refused(checkpoint: Path, tmp_path: Path) -> None:
+    src = yolo.load_pt(checkpoint, URL)
+    name = 'model.0.conv.weight'
+    planted = dataclasses.replace(
+        src, tensors={**src.tensors, name: src.tensors[name] * np.float32(1.001)}
+    )
+    yolo.convert(planted, tmp_path, 'tiny_v5', 1)
+    with pytest.raises(common.VerificationError, match='above rtol'):
+        yolo.verify(tmp_path, planted, 'tiny_v5', 1, _images())
+
+
 def test_the_anchors_are_stored_in_input_pixels(checkpoint: Path) -> None:
     src = yolo.load_pt(checkpoint, URL)
     anchors = src.tensors['model.24.anchors']

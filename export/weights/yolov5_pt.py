@@ -322,7 +322,7 @@ def served_rows(pred: torch.Tensor) -> np.ndarray:
     floor of ``NMS_CONF``) with class-agnostic ``torchvision.ops.nms`` at ``NMS_IOU``."""
     import torchvision
 
-    out = np.zeros((pred.shape[0], MAX_DET, 6), dtype=np.float32)
+    out = pred.new_zeros((pred.shape[0], MAX_DET, 6)).numpy()
     for b, image in enumerate(pred):
         x = image[image[:, 4] > NMS_CONF]
         if not len(x):
@@ -340,7 +340,7 @@ def served_rows(pred: torch.Tensor) -> np.ndarray:
 
 
 def reference(model: Any, x: np.ndarray) -> dict[str, np.ndarray]:
-    """The source model's cut points for ``x`` (float32 ``[1, 3, H, W]`` in 0..1): ``model.<i>`` per layer, the
+    """The source model's cut points for ``x`` (``[1, 3, H, W]`` in 0..1, of the model's float type): ``model.<i>`` per layer, the
     decoded boxes ``head.boxes`` (``[B, A, 4]`` xyxy pixels), the scores ``head.scores`` (``[B, A, nc]``,
     objectness times class) and ``output``."""
     record: dict[str, np.ndarray] = {}
