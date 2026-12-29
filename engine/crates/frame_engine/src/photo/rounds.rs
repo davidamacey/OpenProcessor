@@ -13,7 +13,7 @@ use gpu_frame::{CancelToken, JobHandle};
 use super::calls::{Answer, CallId, PhotoCalls};
 use super::clock::{
     BLUR, CLASSIFY_CROPS, CROP_COPY, CROP_JPEG, DETECT, EMBED_CROPS, EMBED_FRAME, EMBED_PE_CROPS,
-    EMBED_PE_FRAME, LETTERBOX, POSE, StageClock,
+    EMBED_PE_FRAME, LETTERBOX, OBB, POSE, StageClock,
 };
 use super::cut::Cut;
 use super::derived_flow::DerivedWork;
@@ -22,7 +22,7 @@ use super::late::LateCall;
 use super::phases::call_of;
 use super::{Answers, Runs, Stop, engine, job_failed, settle_job_time};
 use crate::branches::crops::CropJpeg;
-use crate::branches::{InputSpec, classify, detect, embed, faces, pose};
+use crate::branches::{InputSpec, classify, detect, embed, faces, obb, pose};
 use crate::fault::GpuFault;
 use crate::pipeline::{RequestState, Tensor};
 use crate::wire::EnginePlan;
@@ -46,6 +46,8 @@ pub(super) struct Round1<'p, I> {
     pub canvas: Option<detect::Canvas>,
     /// The pose model's canvas, when the plan runs `pose`.
     pub pose: Option<detect::Canvas>,
+    /// The oriented-box model's canvas, when the plan runs `obb`.
+    pub obb: Option<detect::Canvas>,
     /// The later detectors' canvases in plan order; one whose letterbox cannot be made is the text
     /// of its failure and sends no call.
     pub more: Vec<Result<detect::Canvas, String>>,
@@ -119,13 +121,20 @@ pub(super) struct Work<'a, D: Device> {
     pub derived: Option<DerivedWork>,
 }
 
-/// The round-1 call of one detector: its letterbox written from the frame, one resample.
-fn detect_entry<'p>(owner: &'static str, model: &'p str, c: &detect::Canvas) -> LateCall<'p> {
+/// The round-1 call of a model that reads the whole photo through its own letterbox (a detector,
+/// `pose`, `obb`): the canvas written from the frame by one resample. `answer` is the stage of the
+/// wait for the call, `write` the stage of the write.
+fn letterbox_entry<'p>(
+    owner: &'static str,
+    model: &'p str,
+    c: &detect::Canvas,
+    (answer, write): (&'static str, &'static str),
+) -> LateCall<'p> {
     LateCall {
-        call: (owner, DETECT, model, c.input.clone(), &[detect::OUTPUT]),
+        call: (owner, answer, model, c.input.clone(), &[detect::OUTPUT]),
         fill: Some(c.fill),
         resamples: vec![c.resample],
-        stage: LETTERBOX,
+        stage: write,
     }
 }
 
@@ -143,6 +152,7 @@ impl<D: Device> Work<'_, D> {
             calls: Vec::new(),
             canvas: None,
             pose: None,
+            obb: None,
             more: Vec::new(),
             faces: Vec::new(),
             late: Vec::new(),
@@ -150,7 +160,8 @@ impl<D: Device> Work<'_, D> {
         let mut entries = Vec::new();
         if let (true, Some(spec)) = (runs.detect, &plan.detector) {
             let c = detect::canvas(spec.input_size, spec.letterbox_fill, w, h).map_err(engine)?;
-            entries.push(detect_entry("detect", spec.model.as_str(), &c));
+            let stages = (DETECT, LETTERBOX);
+            entries.push(letterbox_entry("detect", spec.model.as_str(), &c, stages));
             round.canvas = Some(c);
             for (i, spec) in plan.more_detectors.iter().enumerate() {
                 let owner = detect::later_owner(i).ok_or_else(|| {
@@ -158,7 +169,7 @@ impl<D: Device> Work<'_, D> {
                 })?;
                 match detect::canvas(spec.input_size, spec.letterbox_fill, w, h) {
                     Ok(c) => {
-                        entries.push(detect_entry(owner, spec.model.as_str(), &c));
+                        entries.push(letterbox_entry(owner, spec.model.as_str(), &c, stages));
                         round.more.push(Ok(c));
                     }
                     Err(e) => round.more.push(Err(format!("letterbox: {e}"))),
@@ -167,19 +178,18 @@ impl<D: Device> Work<'_, D> {
         }
         if let (true, Some(spec)) = (runs.pose, &plan.pose) {
             let c = pose::canvas(spec.input_size, spec.letterbox_fill, w, h).map_err(engine)?;
-            entries.push(LateCall {
-                call: (
-                    "pose",
-                    POSE,
-                    spec.model.as_str(),
-                    c.input.clone(),
-                    &[pose::OUTPUT],
-                ),
-                fill: Some(c.fill),
-                resamples: vec![c.resample],
-                stage: POSE,
-            });
+            entries.push(letterbox_entry(
+                "pose",
+                spec.model.as_str(),
+                &c,
+                (POSE, POSE),
+            ));
             round.pose = Some(c);
+        }
+        if let (true, Some(spec)) = (runs.obb, &plan.obb) {
+            let c = obb::canvas(spec.input_size, spec.letterbox_fill, w, h).map_err(engine)?;
+            entries.push(letterbox_entry("obb", spec.model.as_str(), &c, (OBB, OBB)));
+            round.obb = Some(c);
         }
         if let (true, Some(spec)) = (runs.embed_frame, &plan.embed) {
             let (input, r) = embed::frame_square(spec, w, h).map_err(engine)?;
@@ -345,6 +355,38 @@ impl<D: Device> Work<'_, D> {
                 tracing::warn!("pose: {why}");
                 self.answers
                     .stop(&mut self.calls, "pose", BranchState::Error(MODEL_ERROR));
+                Ok(None)
+            }
+        }
+    }
+
+    /// Settle: the oriented-box model's answer as the four `obb_*` tensors and its boxes for the
+    /// crop list. A call the model server rejects, or an answer that is not an oriented-box
+    /// model's, ends the branch `model_error`; the photo goes on.
+    pub async fn settle_obb(
+        &mut self,
+        round1: &Round1<'_, D::Input>,
+        sent: &[(&'static str, CallId)],
+    ) -> Result<Option<obb::Oriented>, Stop> {
+        let (Some(id), Some(c)) = (call_of(sent, "obb"), round1.obb.as_ref()) else {
+            return Ok(None);
+        };
+        let (w, h) = self.size;
+        let settled = match self.calls.result(self.clock, id).await? {
+            Answer::Outputs(out) => self
+                .clock
+                .time(OBB, || obb::settle(&out, &c.letterbox, w, h)),
+            Answer::Rejected(why) => Err(format!("model call failed: {why}")),
+        };
+        match settled {
+            Ok(found) => {
+                self.answers.out.extend(obb::outputs(&found, w, h));
+                Ok(Some(found))
+            }
+            Err(why) => {
+                tracing::warn!("obb: {why}");
+                self.answers
+                    .stop(&mut self.calls, "obb", BranchState::Error(MODEL_ERROR));
                 Ok(None)
             }
         }

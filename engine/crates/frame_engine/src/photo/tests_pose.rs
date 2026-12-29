@@ -2,6 +2,7 @@
 //! the wire's order normalised to the frame the model saw, the crop list that follows the
 //! detector's boxes with its own, and a failed or foreign answer that ends only the branch.
 
+use super::box_reads::{close, cut_rects, floats};
 use super::*;
 use crate::branches::detect;
 use crate::geometry::letterbox_geometry;
@@ -60,23 +61,6 @@ fn script_pose(b: &Bed, out: (Vec<i64>, Vec<f32>)) {
     b.fake.set(|s| {
         s.outputs_by_model.insert("pose".into(), out);
     });
-}
-
-fn floats(a: &PhotoAnswer, name: &str) -> (Vec<i64>, Vec<f32>) {
-    match output(a, name).unwrap_or_else(|| panic!("no output {name}")) {
-        Tensor::Fp32 { shape, data } => (shape.clone(), data.clone()),
-        other => panic!("{name} is not FP32: {other:?}"),
-    }
-}
-
-fn close(got: &[f32], want: &[f64], what: &str) {
-    assert_eq!(got.len(), want.len(), "{what}: {got:?}");
-    for (g, w) in got.iter().zip(want) {
-        assert!(
-            (f64::from(*g) - w).abs() < 1e-5,
-            "{what}: {got:?} against {want:?}"
-        );
-    }
 }
 
 #[tokio::test]
@@ -206,15 +190,7 @@ async fn the_crop_list_is_the_detectors_boxes_and_then_the_pose_boxes_in_the_ans
         [6, 3],
         "the frame and each row of the crop list"
     );
-    let cuts: Vec<[i64; 4]> = b
-        .fake
-        .events()
-        .into_iter()
-        .filter_map(|e| match e {
-            Event::Crop(r) => Some(r),
-            _ => None,
-        })
-        .collect();
+    let cuts = cut_rects(&b);
     assert_eq!(cuts.len(), 5);
     assert_eq!(&cuts[3..], [[200, 150, 500, 450], [600, 100, 800, 700]]);
     let lb = letterbox_geometry(1000, 750, 640).expect("geometry");
@@ -296,17 +272,6 @@ async fn no_person_is_an_ok_branch_with_empty_tensors() {
         [0, 6]
     );
     assert_released(&b).await;
-}
-
-fn cut_rects(b: &Bed) -> Vec<[i64; 4]> {
-    b.fake
-        .events()
-        .into_iter()
-        .filter_map(|e| match e {
-            Event::Crop(r) => Some(r),
-            _ => None,
-        })
-        .collect()
 }
 
 #[tokio::test]

@@ -1,5 +1,5 @@
-//! What the stub answers for the branches over boxes: several detectors, `pose`, `region` and
-//! `classify_crops` (see the module documentation of [`super`]).
+//! What the stub answers for the branches over boxes: several detectors, `pose`, `obb`, `region`
+//! and `classify_crops` (see the module documentation of [`super`]).
 
 use super::{PipelineError, Tensor};
 use crate::branches::detect::{self, Detections};
@@ -134,6 +134,29 @@ pub(super) fn pose_tensor(name: &str) -> Option<Tensor> {
             data: Vec::new(),
         },
         "pose_classes" => Tensor::Int32 {
+            shape: vec![0],
+            data: Vec::new(),
+        },
+        _ => return None,
+    })
+}
+
+/// The answers of the branch `obb`: the stub finds no box, so every tensor has no row.
+pub(super) fn obb_tensor(name: &str) -> Option<Tensor> {
+    Some(match name {
+        "obb_corners" => Tensor::Fp32 {
+            shape: vec![0, 8],
+            data: Vec::new(),
+        },
+        "obb_boxes" => Tensor::Fp32 {
+            shape: vec![0, 4],
+            data: Vec::new(),
+        },
+        "obb_scores" => Tensor::Fp32 {
+            shape: vec![0],
+            data: Vec::new(),
+        },
+        "obb_classes" => Tensor::Int32 {
             shape: vec![0],
             data: Vec::new(),
         },

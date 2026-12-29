@@ -8,6 +8,8 @@
 //! serves over the route are the host's.
 #![cfg(feature = "gpu-tests")]
 
+mod classifier_rig;
+mod oriented_rig;
 mod yolo_card;
 
 use std::path::Path;
@@ -30,7 +32,9 @@ use yolors::exec::HostSession;
 use yolors::manifest::Manifest;
 use yolors::reference::{Tensor, Weights, forward};
 
-use self::yolo_card::{Card, classifier_repository};
+use self::classifier_rig::classifier_repository;
+use self::oriented_rig::oriented_repository;
+use self::yolo_card::Card;
 
 const NAME: &str = "classifier_under_test";
 /// The images of one call.
@@ -214,40 +218,14 @@ async fn a_classifier_loaded_by_name_answers_its_class_probabilities_over_the_te
 }
 
 const OBB_NAME: &str = "oriented_under_test";
-/// The input side the oriented model is served at here. The network is fully convolutional, so the
-/// weights serve any multiple of 32; the host references at the 1024 it is converted at would take
-/// far longer.
+/// The input side the oriented model is served at here: the host references at the 1024 it is
+/// converted at would take far longer.
 const OBB_SIDE: usize = 320;
 /// The best boxes of each image that are compared.
 const OBB_COMPARED: usize = 20;
 
 /// A row of an oriented answer: `cx, cy, w, h, score, class, angle`.
 type Turned = [f32; 7];
-
-/// A repository holding the oriented-box model of `source` as [`OBB_NAME`] at [`OBB_SIDE`] square,
-/// with the serving config an upload of it has.
-fn oriented_repository(source: &Path) -> tempfile::TempDir {
-    let root = tempfile::tempdir().expect("a repository");
-    let version = root.path().join(OBB_NAME).join("1");
-    std::fs::create_dir_all(&version).expect("a version");
-    let text = std::fs::read_to_string(source.join("model.json")).expect("model.json");
-    let mut json: serde_json::Value = serde_json::from_str(&text).expect("model.json is JSON");
-    json["input_shape"] = serde_json::json!([3, OBB_SIDE, OBB_SIDE]);
-    json["spec"]["input"]["size"] = serde_json::json!([OBB_SIDE, OBB_SIDE]);
-    std::fs::write(version.join("model.json"), json.to_string()).expect("the manifest");
-    let manifest = Manifest::read(&version).expect("model.json");
-    let weights = &manifest.file.name;
-    std::fs::copy(source.join(weights), version.join(weights)).expect("the weights");
-    let config = format!(
-        "name: \"{OBB_NAME}\"\nplatform: \"op_native\"\nmax_batch_size: 4\n\
-         input [ {{ name: \"images\" data_type: TYPE_UINT8 dims: [ 3, {OBB_SIDE}, {OBB_SIDE} ] }} ]\n\
-         output [ {{ name: \"output0\" data_type: TYPE_FP32 dims: [ 300, 7 ] }} ]\n\
-         dynamic_batching {{ preferred_batch_size: [ 2 ] max_queue_delay_microseconds: 100 }}\n\
-         instance_group [ {{ count: 1 kind: KIND_GPU }} ]\n"
-    );
-    std::fs::write(root.path().join(OBB_NAME).join("config.pbtxt"), config).expect("the config");
-    root
-}
 
 /// Two images of bright blocks on a dark ground, of another size in each, so that each image has
 /// boxes of its own.
@@ -392,7 +370,7 @@ async fn an_oriented_box_model_loaded_by_name_answers_the_hosts_boxes_over_the_t
         "OP_OBB_TEST_MODEL_DIR",
         "the folder of one converted YOLO26 oriented-box model (model.json and its weights)",
     );
-    let repository = oriented_repository(&source);
+    let repository = oriented_repository(OBB_NAME, OBB_SIDE, &source);
     let version = repository.path().join(OBB_NAME).join("1");
     let manifest = Manifest::read(&version).expect("model.json");
     let spec = Spec::from_manifest(&manifest).expect("a built-in template");

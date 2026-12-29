@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use op_engine_client::{
     Branch, CropClassifySpec, CropRecipe, CropVectors, CropsMode, DecodeRoute, DetectorSpec,
     EncoderModels, EngineClient, EngineError, EnginePlan, ExtraDetectorSpec, FaceSpec, IngestPlan,
-    MODEL, OcrSpec, PhotoStatus, PoseSpec, ProbeOutcome, QualitySums, RegionDetectorSpec,
+    MODEL, ObbSpec, OcrSpec, PhotoStatus, PoseSpec, ProbeOutcome, QualitySums, RegionDetectorSpec,
     RenditionSpec,
 };
 use tonic::Code;
@@ -467,6 +467,28 @@ async fn the_branch_pose_answers_typed_tensors_the_stub_finds_nobody_in() {
     let poses = answer.poses.unwrap();
     assert!(poses.boxes.is_empty() && poses.scores.is_empty() && poses.classes.is_empty());
     assert_eq!((poses.keypoints.rows, poses.keypoints.dim), (0, 51));
+}
+
+#[tokio::test]
+async fn the_branch_obb_answers_typed_tensors_the_stub_finds_nothing_in() {
+    let stub = Stub::start(None, 8).await;
+    let (client, _) = client(&stub);
+    let plan = EnginePlan {
+        branches: BTreeSet::from([Branch::Detect, Branch::Obb]),
+        detector: Some(detector()),
+        obb: Some(ObbSpec {
+            model: "obb_model".into(),
+            input_size: 1024,
+            letterbox_fill: 114,
+            suppression: None,
+        }),
+        ..EnginePlan::default()
+    };
+    let answer = client.process(PHOTO, &plan, None).await.unwrap();
+    assert!(answer.ok());
+    let oriented = answer.oriented.unwrap();
+    assert!(oriented.corners.is_empty() && oriented.boxes.is_empty());
+    assert!(oriented.scores.is_empty() && oriented.classes.is_empty());
 }
 
 #[tokio::test]

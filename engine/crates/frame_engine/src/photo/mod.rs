@@ -13,15 +13,17 @@
 //! 2. Reserve the frame (`budget`): a worker slot and the frame's bytes, first come first served,
 //!    bounded by `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS` and by what the request's deadline leaves
 //!    beside the photo's own run (`RequestClock::admission_wait`), then an overload.
-//! 3. Round 1: the slices of the inputs that need only the frame (`letterbox`, the pose model's
-//!    letterbox, `embed_frame`, the face detector's passes, the text detector's input), except those of the branches the
-//!    plan makes late (`late`), then one job on a decode lane: nvJPEG and the orientation (or the
-//!    host decode and its upload), the size check, the colour step's gather, the fills and
-//!    resamples into those slices, one wait for the lane's stream. The reserve then falls to the
+//! 3. Round 1: the slices of the inputs that need only the frame (`letterbox`, the pose and
+//!    oriented-box models' letterboxes, `embed_frame`, the face detector's passes, the text
+//!    detector's input), except those of the branches the plan makes late (`late`), then one
+//!    job on a decode lane: nvJPEG and the orientation (or the host decode and its upload), the
+//!    size check, the colour step's gather, the fills and resamples into those slices, one wait
+//!    for the lane's stream. The reserve then falls to the
 //!    frame and the widest scratch the later steps need (a photo that holds the whole budget keeps
 //!    it). Every round-1 call goes out.
 //! 4. Settle: the detector's boxes as frame rectangles, then the pose model's rows (the four
-//!    `pose_*` tensors, its boxes joining the crop list after the detector's), or the request's
+//!    `pose_*` tensors, its boxes joining the crop list after the detector's) and the oriented-box
+//!    model's (the four `obb_*` tensors, its upright bounds joining after those), or the request's
 //!    stored boxes in their place (`cut`); the faces (anchor decode and NMS) and the text boxes (the DB post-process),
 //!    both on the finish pool, unless they are late.
 //! 5. The late round: each late branch's condition against the detector's classes; those that
@@ -208,6 +210,7 @@ fn unsupported(plan: &EnginePlan) -> BTreeMap<String, BranchState> {
 struct Runs {
     detect: bool,
     pose: bool,
+    obb: bool,
     region: bool,
     embed_frame: bool,
     embed_crops: bool,
@@ -223,13 +226,14 @@ struct Runs {
 
 /// The branches whose inputs the decode lane writes (`Work::stage_round1`), unless the plan makes
 /// them late.
-const ROUND_1: [&str; 5] = ["detect", "pose", "embed_frame", "faces", "ocr"];
+const ROUND_1: [&str; 6] = ["detect", "pose", "obb", "embed_frame", "faces", "ocr"];
 
 impl Runs {
     fn of(plan: &EnginePlan, derived: Option<&DerivedRequest>) -> Self {
         Self {
             detect: plan.runs("detect") && plan.detector.is_some(),
             pose: plan.runs("pose") && plan.pose.is_some(),
+            obb: plan.runs("obb") && plan.obb.is_some(),
             region: plan.runs("region") && plan.region_detector.is_some(),
             embed_frame: plan.runs("embed_frame") && plan.embed.is_some(),
             embed_crops: plan.runs("embed_crops") && plan.crop_embed.is_some(),
@@ -257,6 +261,9 @@ impl Runs {
         }
         if let (true, Some(p)) = (self.pose, &plan.pose) {
             out.push(("pose", p.input_size));
+        }
+        if let (true, Some(o)) = (self.obb, &plan.obb) {
+            out.push(("obb", o.input_size));
         }
         if let (true, Some(e)) = (self.embed_frame, &plan.embed) {
             out.push(("embed_frame", e.size));
@@ -361,6 +368,7 @@ impl Answers {
             let built = match name {
                 "detect" => runs.detect,
                 "pose" => runs.pose,
+                "obb" => runs.obb,
                 "embed_frame" => runs.embed_frame,
                 "embed_crops" => runs.embed_crops,
                 "classify_crops" => runs.classify_crops,

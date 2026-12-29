@@ -11,6 +11,7 @@ mod contract_answer;
 mod contract_client;
 #[cfg(feature = "stack-tests")]
 mod native_engine;
+mod obb;
 mod plans;
 mod retries;
 mod stub_engine;
