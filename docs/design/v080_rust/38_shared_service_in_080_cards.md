@@ -957,6 +957,10 @@ service is not the reason for it. This plan adds **no migration**: one Alembic h
 The tolerances are working decisions. If the route itself moves more than that between two runs, the measured spread replaces the number,
 and the row says so.
 
+Vector bars hold for equal requests: the same boxes, embedded in the same number. The TensorRT FP16 crop encoder picks other kernels for a
+batch of exactly 32 than for a smaller one (measured on a card, 64 photos: median 0.99996, least 0.9987 between the two; NVIDIA's own
+Python API shows the same from the engine file alone). A check across different numbers of boxes needs 0.998.
+
 - **Fairness row:** `bench-bulk` holds 32 calls in flight. `bench-person` sends one photo at a time, 200 times. The bar: p95 beside the
   bulk client is at most the idle p95 plus twice the p95 of one bulk photo. Plan 36's S9.2 cannot give this bar: it measures two engine
   processes, not two clients of one engine.

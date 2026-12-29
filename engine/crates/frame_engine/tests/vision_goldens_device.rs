@@ -384,8 +384,12 @@ fn check_crop_vectors(
     assert_eq!(got.vectors.len(), rows.len(), "{what}: crop vectors");
     let all = outputs.f32s("crop_embeddings");
     let embedded = outputs.bools("crop_embedded");
-    let width = all.len() / embedded.len().max(1);
-    let row_of = |row: usize| &all[row * width..][..width];
+    let width = all.len() / embedded.iter().filter(|&&picked| picked).count().max(1);
+    // the matrix has a row per box that got a vector, in box order
+    let row_of = |row: usize| {
+        let before = embedded[..row].iter().filter(|&&picked| picked).count();
+        &all[before * width..][..width]
+    };
     for (at, (vector, &(task, row))) in got.vectors.iter().zip(&rows).enumerate() {
         let label = format!("{what}: vector {at}, engine row {row}");
         let origin = vector.origin.expect("an origin");
@@ -576,6 +580,10 @@ async fn check_given_boxes(card: &Card, (name, image): (&str, &Bytes), detect: &
 
 /// A class filter in `Analyze` leaves the other detections without a crop vector, and the vectors
 /// that stay are still each their own box's.
+///
+/// The vectors are held against a plan that embeds the same classes. The FP16 encoder answers a full
+/// batch of 32 by other kernels than a smaller one (cosine down to 0.9986), so a plan that embeds
+/// every box puts a crop in another batch and asks another question.
 async fn check_class_filter(
     card: &Card,
     (name, image): (&str, &Bytes),
@@ -612,7 +620,12 @@ async fn check_class_filter(
     let people = check_pose(name, &answer.pose.expect("pose"), outputs);
     seen.filtered_out += outputs.rows("det_boxes") - detected.len();
     let vectors = answer.embed_boxes.expect("crop vectors");
-    check_crop_vectors(name, &vectors, outputs, (&detected, &people));
+    let mut plan = product_plan();
+    plan["branches"] = json!(["detect", "pose", "embed_crops"]);
+    plan["embed_classes"] = json!([class]);
+    let same = card.photo(image, &plan, None).await;
+    let what = format!("{name}: only {wanted}");
+    check_crop_vectors(&what, &vectors, &same, (&detected, &people));
 }
 
 /// `score_min` and `max_results` cut inside the engine, which no host test can show. The default
