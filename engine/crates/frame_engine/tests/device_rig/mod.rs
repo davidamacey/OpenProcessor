@@ -87,7 +87,12 @@ pub fn planes(
 }
 
 pub fn photos() -> Vec<turbojpeg::Image<Vec<u8>>> {
-    let dir = env_path("OP_TRT_TEST_PHOTOS");
+    photos_of("OP_TRT_TEST_PHOTOS")
+}
+
+/// The `.jpg` photos of the folder `variable` names, sorted by name, at most [`MAX_PHOTOS`].
+pub fn photos_of(variable: &str) -> Vec<turbojpeg::Image<Vec<u8>>> {
+    let dir = env_path(variable);
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .flatten()

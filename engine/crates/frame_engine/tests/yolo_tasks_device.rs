@@ -39,7 +39,7 @@ use yolors::manifest::Manifest;
 use yolors::reference::{Tensor, Weights, forward};
 
 use self::classifier_rig::classifier_repository;
-use self::device_rig::{native_on_tensorrt_at, photos, planes};
+use self::device_rig::{native_on_tensorrt_at, photos_of, planes};
 use self::oriented_rig::oriented_repository;
 use self::yolo_card::Card;
 
@@ -394,9 +394,9 @@ fn step_of(column: usize, side: usize) -> f32 {
 /// The photos compared on the two executors, [`BATCH`] a call.
 const PHOTOS: usize = 16;
 
-/// The first [`PHOTOS`] photos of `OP_TRT_TEST_PHOTOS`, resized to `hw`, in batches of [`BATCH`].
-fn photo_batches(hw: (usize, usize)) -> Vec<Vec<u8>> {
-    let photos = photos();
+/// The first [`PHOTOS`] photos of the folder `variable` names, resized to `hw`, in batches of [`BATCH`].
+fn photo_batches(variable: &str, hw: (usize, usize)) -> Vec<Vec<u8>> {
+    let photos = photos_of(variable);
     assert!(photos.len() >= PHOTOS, "{} photos", photos.len());
     photos[..PHOTOS]
         .chunks(BATCH)
@@ -437,7 +437,7 @@ async fn a_classifier_on_tensorrt_answers_the_rust_top_class_of_photos() {
     let name = manifest.name.as_str();
     let hw = manifest.input_hw().expect("an input size");
     let classes = manifest.class_names.len();
-    let batches = photo_batches(hw);
+    let batches = photo_batches("OP_TRT_TEST_PHOTOS", hw);
     let repository = classifier_repository(name, &source, &manifest, (hw, classes));
     with_engines(&source, &repository.path().join(name).join("1"));
     let root = repository.path();
@@ -452,5 +452,87 @@ async fn a_classifier_on_tensorrt_answers_the_rust_top_class_of_photos() {
         for (at, (t, r)) in trt.chunks(classes).zip(rust.chunks(classes)).enumerate() {
             assert_eq!(best(t), best(r), "{precision:?} photo {at}: top-1");
         }
+    }
+}
+
+/// The score from which a box is one a caller sees: the product's default confidence.
+const CONFIDENT: f32 = 0.25;
+/// How far a box's partner may be: its centre in input pixels, its angle in radians. Under the
+/// space between two neighbouring objects and over the rounding of the two executors.
+const NEAR: (f32, f32) = (8.0, 0.1);
+/// Two executors rank nearly equal scores differently, so an answer whose rows are all taken may
+/// lack a box this little above its last score.
+const AT_THE_CUT: f32 = 0.02;
+/// Fewer confident boxes than this that lie clearly off the image axes, and a run has not compared
+/// the angles.
+const OFF_AXIS: usize = 100;
+
+/// Holds every confident box of one image of `from` to a box of `to`: its class, its centre and
+/// its angle, each box of `to` the partner of one. A box no more than [`AT_THE_CUT`] above the last
+/// score of `to` may have none; an answer with rows to spare ends in zeros and excuses nothing.
+/// Returns the confident boxes and, of them, those off the axes.
+fn assert_partnered(from: &[Turned], to: &[Turned], what: &str) -> (usize, usize) {
+    let cut = to.iter().map(|b| b[4]).fold(f32::INFINITY, f32::min);
+    let mut free = vec![true; to.len()];
+    let (mut seen, mut off_axis) = (0, 0);
+    for a in from.iter().filter(|b| b[4] >= CONFIDENT) {
+        seen += 1;
+        off_axis += usize::from(a[6].abs() > NEAR.1);
+        let far = |b: &Turned| (b[0] - a[0]).hypot(b[1] - a[1]);
+        let partner = (0..to.len())
+            .filter(|&i| free[i] && to[i][5].to_bits() == a[5].to_bits())
+            .min_by(|&i, &j| far(&to[i]).total_cmp(&far(&to[j])))
+            .filter(|&i| far(&to[i]) <= NEAR.0 && (to[i][6] - a[6]).abs() <= NEAR.1);
+        match partner {
+            Some(i) => free[i] = false,
+            None => assert!(a[4] <= cut + AT_THE_CUT, "{what}: no box like {a:?}"),
+        }
+    }
+    (seen, off_axis)
+}
+
+/// The network in TensorRT and in our own kernels round differently, so the two answers are held box
+/// for box, both ways, not value for value: a TensorRT answer with a wrong angle map, box map or
+/// photo leaves confident boxes without a partner.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+async fn an_oriented_box_model_on_tensorrt_answers_the_rust_boxes_of_aerial_photos() {
+    gpu_parity::inputs::require_gpu_switch();
+    let source = gpu_parity::inputs::required_path(
+        "OP_OBB_TEST_MODEL_DIR",
+        "the folder of one converted YOLO26 oriented-box model and its TensorRT engines",
+    );
+    let manifest = Manifest::read(&source).expect("model.json");
+    let name = manifest.name.as_str();
+    let (side, _) = manifest.input_hw().expect("an input size");
+    let hw = (side, side);
+    let batches = photo_batches("OP_OBB_TEST_PHOTOS", hw);
+    let repository = oriented_repository(name, side, &source);
+    with_engines(&source, &repository.path().join(name).join("1"));
+    let root = repository.path();
+
+    for precision in [Precision::Fp32, Precision::Fp16] {
+        let rust = yolo_card::card(root, precision);
+        let rust = served(rust, name, hw, &OBB_ROWS, &batches).await;
+        let trt = tensorrt_card(root, precision);
+        let trt = served(trt, name, hw, &OBB_ROWS, &batches).await;
+        let (mut seen, mut off_axis) = (0, 0);
+        for (batch, (t, r)) in trt.iter().zip(&rust).enumerate() {
+            for (image, (t, r)) in boxes_per_image(t)
+                .iter()
+                .zip(&boxes_per_image(r))
+                .enumerate()
+            {
+                let at = format!("{precision:?}, photo {}", batch * BATCH + image);
+                let found = assert_partnered(r, t, &format!("{at}, tensorrt"));
+                assert_partnered(t, r, &format!("{at}, rust"));
+                seen += found.0;
+                off_axis += found.1;
+            }
+        }
+        assert!(
+            off_axis >= OFF_AXIS,
+            "{precision:?}: {off_axis} of {seen} confident boxes lie off the axes"
+        );
     }
 }
