@@ -66,7 +66,7 @@ this runbook already ran the line on 26 Dec and what it showed.
 | P1 | `df -h <build disk>` | under 85 % used and 250 GB free; else cleanup first (section 2.3) | yes: 85 % used, about 273 GB free. **Cleanup comes first** |
 | P2 | `find -L $M/artifacts_local/test_inputs/parity_models $M/artifacts_local/test_inputs/parity_sources -maxdepth 1 -type l` | prints nothing | yes: **seven dangling links** (six sources, the pose model folder). Their old target folder is gone. S4.2 makes the wave's own input folders with links that resolve; the release's inputs are not touched |
 | P3 | the same `find -L` on `$SB/parity_models $SB/parity_sources`, after S4.2 | prints nothing | no (the folders do not exist yet) |
-| P4 | `for v in OP_PARITY_SOURCES OP_PARITY_MODELS OP_TRT_TEST_MODELS OP_TRT_TEST_CACHE OP_TRT_TEST_PHOTOS OP_CLS_TEST_MODEL_DIR OP_OBB_TEST_MODEL_DIR; do (set -a; . $ENVF; [[ -d ${!v} && ${!v} == /* ]] \|\| echo "bad $v"); done` | prints nothing: each is **one** absolute folder that exists, never a list | no |
+| P4 | `for v in OP_PARITY_SOURCES OP_PARITY_MODELS OP_TRT_TEST_MODELS OP_TRT_TEST_CACHE OP_TRT_TEST_PHOTOS OP_CLS_TEST_MODEL_DIR OP_OBB_TEST_MODEL_DIR OP_OBB_TEST_PHOTOS; do (set -a; . $ENVF; [[ -d ${!v} && ${!v} == /* ]] \|\| echo "bad $v"); done` | prints nothing: each is **one** absolute folder that exists, never a list | no |
 | P5 | `.venv/bin/python scripts/bench/nsys_photo.py <the arguments of S7.1> --dry-run` | exit 0, and the printed engine command holds `--pipeline gpu` | yes, 28 Dec: exit 0, the command ends `--pipeline gpu` |
 | P6 | `git merge-tree --write-tree int/engine-speed lane/fam-route-obb`, and the same for `lane/fam-followup` | no conflict | yes: both committed parts merge clean |
 | P7 | in a scratch clone: revert `132fb5aba7`; then revert `b5a5bfab37` on top | both clean | yes: `b5a5bfab37` alone conflicts in the batcher and its test; `132fb5aba7` alone is clean. The pair in that order: not run |
@@ -561,7 +561,12 @@ done
   model gets a `config.pbtxt` (`output0` `[300, 7]`, input 1024) and a `labels.txt`. The API refuses the stage
   without them.
 - **Then, in `$ENVF`:** `OP_CLS_TEST_MODEL_DIR=$TASKS/yolo26_small_cls/1` and
-  `OP_OBB_TEST_MODEL_DIR=$TASKS/yolo26_small_obb/1`, as literal absolute paths.
+  `OP_OBB_TEST_MODEL_DIR=$TASKS/yolo26_small_obb/1`, as literal absolute paths, and `OP_OBB_TEST_PHOTOS` naming a
+  folder of at least 16 public aerial photos (DOTA val).
+- **Then, the engines of these two folders,** FP16 and FP32, built on `$TEST_CARD`: the request lines of
+  `engines needed --all` over them, into `export/trt/build_engines.py --needed -`. Not `build_test_engines.sh`,
+  which first puts every install model into the folder it is given. `yolo_tasks_device` compares both models on
+  TensorRT with our own kernels and fails without them.
 - **Then, for the parity rows:** link the `cls` and `obb` checkpoints into `$SB/parity_sources` and the folders
   `yolo26_small_cls` and `yolo26_small_obb` into `$SB/parity_models`. The `seg` entries are there already.
   Nothing is appended to a setting.
@@ -665,7 +670,7 @@ $LOCK shared 3600 $E scripts/test/gpu_device_tests.sh --gpu $TEST_CARD --env-fil
 | `fam-task-fp16` | `yolors` `device_tasks_fp16_gpu` (pose, oriented, classify at FP16; segment and pose of YOLO11 at FP32) | the box tolerance of the widened YOLO11 fixtures may be tight |
 | `fam-seg-fp16` | `gpu_nn` `convt2_fp16_gpu` (two groups; the four one-group launches give the same bytes); the segment case in `device_tasks_fp16_gpu` | if the two-group launch fails on the card, the fallback is four launches |
 | `fam-waits` | `wait_mode_device` `a_detector_call_on_the_rust_executor_waits_for_the_card_once`; `gpu_nn` `a_call_waits_for_the_card_once_whichever_read_ends_it` | |
-| `fam-classify`, `fam-obb` | `frame_engine` `yolo_tasks_device` (needs `OP_CLS_TEST_MODEL_DIR`, `OP_OBB_TEST_MODEL_DIR` of S4.3) | the FP16 angle bar of the oriented test is a proposal |
+| `fam-classify`, `fam-obb` | `frame_engine` `yolo_tasks_device` (needs `OP_CLS_TEST_MODEL_DIR`, `OP_OBB_TEST_MODEL_DIR`, `OP_OBB_TEST_PHOTOS` and the engines of S4.3) | the FP16 angle bar of the oriented test is a proposal |
 | classify route | `frame_engine` `classify_crops_device` | |
 | oriented-box route | `frame_engine` `obb_device` (FP32 only) | its canonical checks have loose tolerances (0.01 px, 0.01 rad) |
 | `fam-text-fp16` B | `trt_rows_fp16_device`, `rust_rows_fp16_device` | both text networks stay FP32 under `auto` at the merged table |

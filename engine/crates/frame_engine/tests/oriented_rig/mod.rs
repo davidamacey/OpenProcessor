@@ -14,9 +14,16 @@ pub fn oriented_repository(name: &str, side: usize, source: &Path) -> tempfile::
     std::fs::create_dir_all(&version).expect("a version");
     let text = std::fs::read_to_string(source.join("model.json")).expect("model.json");
     let mut json: serde_json::Value = serde_json::from_str(&text).expect("model.json is JSON");
-    json["input_shape"] = serde_json::json!([3, side, side]);
-    json["spec"]["input"]["size"] = serde_json::json!([side, side]);
-    std::fs::write(version.join("model.json"), json.to_string()).expect("the manifest");
+    let shape = serde_json::json!([3, side, side]);
+    // at its own side the file is kept byte for byte: an engine built beside it is current only for those bytes
+    let text = if json["input_shape"] == shape {
+        text
+    } else {
+        json["input_shape"] = shape;
+        json["spec"]["input"]["size"] = serde_json::json!([side, side]);
+        json.to_string()
+    };
+    std::fs::write(version.join("model.json"), text).expect("the manifest");
     let manifest = Manifest::read(&version).expect("model.json");
     let weights = &manifest.file.name;
     std::fs::copy(source.join(weights), version.join(weights)).expect("the weights");
