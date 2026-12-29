@@ -623,6 +623,9 @@ async fn check_class_filter(
     let mut plan = product_plan();
     plan["branches"] = json!(["detect", "pose", "embed_crops"]);
     plan["embed_classes"] = json!([class]);
+    // a plan holds no settings of a branch it does not run
+    let fields = plan.as_object_mut().expect("a plan");
+    fields.retain(|name, _| !["embed", "faces", "expressions", "ocr"].contains(&name.as_str()));
     let same = card.photo(image, &plan, None).await;
     let what = format!("{name}: only {wanted}");
     check_crop_vectors(&what, &vectors, &same, (&detected, &people));
