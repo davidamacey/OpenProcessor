@@ -59,6 +59,9 @@ fn late_bed<'a>(
         calls,
         answers: Answers {
             states: BTreeMap::new(),
+            reported: parse_plan(FACES_LATE.as_bytes(), false, false)
+                .expect("plan")
+                .reported(),
             stopped: Vec::new(),
             out: Vec::new(),
         },
@@ -231,5 +234,22 @@ async fn late_faces_do_not_run_when_their_class_is_missing() {
     assert_eq!(answer.branches["face_embed"], BranchState::NotRun);
     assert_eq!(models_called(&b), ["det"]);
     assert!(answer.outputs.iter().all(|(n, _)| !n.starts_with("face")));
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn a_late_branch_that_does_not_run_brings_in_no_branch_the_plan_lacks() {
+    const FACES_ALONE: &str = r#"{"version": 1, "branches": ["detect", "faces"], "crops": "none", "detector": {"model": "det", "input_size": 640, "letterbox_fill": 114}, "faces": {"detector": "scrfd", "input_size": 64, "recogniser": "arcface", "batch": 2, "score_min": 0.5, "nms": 0.4, "max_faces": 50}, "if_detected": {"faces": [16]}}"#;
+    let b = bed();
+    b.fake
+        .set(|s| s.detections = vec![[100.0, 100.0, 300.0, 300.0, 0.9, 2.0]]);
+    let answer = b.flow.process(photo(FACES_ALONE)).await.expect("answer");
+    assert_eq!(
+        answer.branches,
+        BTreeMap::from([
+            ("detect".to_owned(), BranchState::Ok),
+            ("faces".to_owned(), BranchState::NotRun),
+        ])
+    );
     assert_released(&b).await;
 }

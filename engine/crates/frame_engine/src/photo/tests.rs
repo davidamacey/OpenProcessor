@@ -637,6 +637,29 @@ async fn a_rejected_detector_call_fails_detect_and_embed_crops_only() {
 }
 
 #[tokio::test]
+async fn a_rejected_detector_call_answers_nothing_for_crop_vectors_the_plan_did_not_ask_for() {
+    let b = bed();
+    b.fake.set(|s| {
+        s.fail.insert(
+            "det".into(),
+            CallError::Model {
+                code: "Internal".into(),
+                message: "boom".into(),
+            },
+        );
+    });
+    let answer = b.flow.process(photo(FRAME)).await.expect("answer");
+    assert_eq!(
+        answer.branches,
+        BTreeMap::from([
+            ("detect".to_owned(), BranchState::Error(MODEL_ERROR)),
+            ("embed_frame".to_owned(), BranchState::Ok),
+        ])
+    );
+    assert_released(&b).await;
+}
+
+#[tokio::test]
 async fn each_encoder_fails_alone() {
     let b = bed();
     b.fake.set(|s| {

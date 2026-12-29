@@ -275,12 +275,15 @@ impl Runs {
 /// The photo's branch states and outputs as they settle.
 struct Answers {
     states: BTreeMap<String, BranchState>,
+    /// The names `branch_status` carries ([`EnginePlan::reported`]).
+    reported: Vec<String>,
     stopped: Vec<&'static str>,
     out: Vec<(&'static str, Tensor)>,
 }
 
 impl Answers {
     /// Branch `name` ends with `state`; what needs it ends `dependency_failed` (`_Rounds._stop`).
+    /// A dependent the plan does not run gets no entry.
     fn stop<D: Device>(
         &mut self,
         calls: &mut PhotoCalls<D>,
@@ -297,7 +300,9 @@ impl Answers {
             }
             self.stopped.push(branch);
             calls.cancel(branch);
-            self.states.insert(branch.to_owned(), st);
+            if self.reported.iter().any(|r| r == branch) {
+                self.states.insert(branch.to_owned(), st);
+            }
         }
     }
 
@@ -561,6 +566,7 @@ where
             calls,
             answers: Answers {
                 states: unsupported(plan),
+                reported: plan.reported(),
                 stopped: Vec::new(),
                 out: Vec::new(),
             },

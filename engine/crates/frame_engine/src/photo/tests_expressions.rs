@@ -199,9 +199,53 @@ async fn a_failed_face_detector_fails_expressions_as_a_dependency() {
         );
     });
     let answer = b.flow.process(photo(&plan(""))).await.expect("answer");
+    // the whole answer: `face_embed` needs `faces` too, and this plan does not run it
     assert_eq!(
-        answer.branches["expressions"],
-        BranchState::Error(crate::wire::branch_status::DEPENDENCY_FAILED)
+        answer.branches,
+        BTreeMap::from([
+            ("faces".to_owned(), BranchState::Error(MODEL_ERROR)),
+            (
+                "expressions".to_owned(),
+                BranchState::Error(crate::wire::branch_status::DEPENDENCY_FAILED)
+            ),
+        ])
+    );
+    assert_released(&b).await;
+}
+
+/// The plan an ingest of a workspace with the stage `face_traits` sends: faces and expressions beside the detector
+/// and the encoders, never `face_embed`.
+const WORKSPACE_FACE_TRAITS: &str = r#"{"version": 1, "branches": ["detect", "embed_frame", "embed_crops", "faces", "expressions"], "crops": "inline", "detector": {"model": "det", "input_size": 640, "letterbox_fill": 114}, "embed": {"model": "pe", "size": 336}, "crop_embed": {"model": "pe_crop", "size": 224, "batch": 32}, "faces": {"detector": "scrfd", "input_size": 64, "recogniser": "arcface", "batch": 2, "score_min": 0.5, "nms": 0.4, "max_faces": 50}, "expressions": {"landmarker": "facemesh_v2", "blendshapes": "blendshape_v2"}}"#;
+
+#[tokio::test]
+async fn a_failed_face_model_of_a_workspace_plan_answers_for_the_plans_branches_only() {
+    let b = bed();
+    b.fake.set(|s| {
+        s.fail.insert(
+            "scrfd".into(),
+            CallError::Model {
+                code: "Internal".into(),
+                message: "boom".into(),
+            },
+        );
+    });
+    let answer = b
+        .flow
+        .process(photo(WORKSPACE_FACE_TRAITS))
+        .await
+        .expect("answer");
+    assert_eq!(
+        answer.branches,
+        BTreeMap::from([
+            ("detect".to_owned(), BranchState::Ok),
+            ("embed_frame".to_owned(), BranchState::Ok),
+            ("embed_crops".to_owned(), BranchState::Ok),
+            ("faces".to_owned(), BranchState::Error(MODEL_ERROR)),
+            (
+                "expressions".to_owned(),
+                BranchState::Error(crate::wire::branch_status::DEPENDENCY_FAILED)
+            ),
+        ])
     );
     assert_released(&b).await;
 }
