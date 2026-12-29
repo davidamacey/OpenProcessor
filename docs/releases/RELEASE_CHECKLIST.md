@@ -12,7 +12,7 @@ line per key. The keys come from `scripts/lib/image_keys.sh`, the one table the 
 script and the installer share. After `make release` there are 23 lines:
 
 - Ten images built from this repository and pushed by step 6
-  (`davidamacey/...:0.8.0`, plus `latest`): `api` (`openprocessor`), `server`
+  (`davidamacey/...:0.8.0`; `latest` follows at the end): `api` (`openprocessor`), `server`
   (`openprocessor-server`, the Rust front), `export` (`openprocessor-export`), `ml`
   (`openprocessor-ml`), `segmenter` (`openprocessor-segmenter`), `frame_engine` (`openprocessor-frame-engine`), `trainer`
   (`openprocessor-trainer`), `library_render` (`openprocessor-library-render`), `cropwright`
@@ -56,11 +56,12 @@ To bump a base (a Dependabot docker PR does the same edit):
 
 ## Release decisions: all DECIDED
 
-- **`:latest` tag.** v0.8.0 is the numbered release and `latest` is published together with it for all
-  ten images. `make release` pushes `:0.8.0` and `:latest` for each image, and refuses a non-X.Y.Z
-  version, so `latest` can only ever point at a stable release. A backport or an old line is pushed by
-  hand with `docker push` of the version tag only. The installer pins digests from `images.lock` and
-  never uses `latest`.
+- **`:latest` tag.** v0.8.0 is the numbered release and `latest` moves to it for all ten images, last.
+  `make release` pushes `:0.8.0` only; `make release-promote`, after the
+  [post-release verification](#post-release-verification) passes, points `latest` at the digests of
+  `images.lock` in the registry. The release script refuses a non-X.Y.Z version, so `latest` can only ever
+  point at a stable release. A backport or an old line is pushed and not promoted. The installer pins digests
+  from `images.lock` and never uses `latest`.
 - **0.7.0 is upgraded in place** with `./openprocessor upgrade`. The breaking changes are in the
   [release notes](v0.8.0.md), and every change an existing install meets is in the
   [upgrade ledger](upgrade_0.7.0_to_0.8.0.md). The `upgrade` acceptance run below is the gate.
@@ -299,7 +300,7 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
    OS upgrade layers the dry run scanned; `make release` takes today's date). A dirty tree is refused, and
    so is an existing `v0.8.0` tag that is not at HEAD.
    It pushes `davidamacey/{openprocessor,openprocessor-server,openprocessor-export,openprocessor-ml,openprocessor-segmenter,openprocessor-frame-engine,openprocessor-trainer,openprocessor-library-render,openprocessor-postgres,cropwright}:0.8.0`
-   (plus `latest`), pulls and resolves the third-party digests, and writes `images.lock` (23 lines) and
+   (not `latest`), pulls and resolves the third-party digests, and writes `images.lock` (23 lines) and
    `images.lock.sha256`. Check `rg 'dev[0-9a-f]$' images.lock` finds nothing, that `rg -c . images.lock`
    is 23 with a `cropwright=` line, a `tusd=` line and no `opensearch` line, and that
    `rg -c ':0\.8\.0@' images.lock` is 10.
@@ -325,6 +326,10 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
     the CI run, never a piped exit code.
 11. Publish (immediately, not a draft):
     `gh release create v0.8.0 --title "OpenProcessor v0.8.0" --notes-file docs/releases/v0.8.0.md dist/release-v0.8.0/openprocessor-deploy-v0.8.0.tar.gz dist/release-v0.8.0/SHA256SUMS dist/release-v0.8.0/setup-openprocessor.sh dist/release-v0.8.0/release-manifest.txt`
+    Then run the [post-release verification](#post-release-verification). When it passes, move `latest`:
+    `make release-promote` (`scripts/release/build_and_publish.sh --promote`; it builds and pushes no layers,
+    and refuses if a `:0.8.0` tag in the registry no longer has the digest of its `images.lock` line), then
+    `scripts/release/post_release_verify.sh --version v0.8.0 --promoted`.
 12. After the release, the same day: merge `main` into every active integration branch, so no branch builds on a
     tree that lacks the release. For each `int/*` branch: `git merge --no-ff origin/main` (resolve hunk by hunk,
     never `--ours`/`--theirs` for a whole file). A migration of the branch that reused a released revision
@@ -367,7 +372,8 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
 
 `scripts/release/post_release_verify.sh --version v0.8.0` runs the checks below that need no install: the release
 and its four assets, the installer checksum and dry run, the `api` and `cropwright` digests against `images.lock`,
-and every published image at `0.8.0` and `latest` (the image list comes from `scripts/lib/image_keys.sh`). It
+and every published image at `0.8.0` (the image list comes from `scripts/lib/image_keys.sh`); with `--promoted`,
+after `make release-promote`, also that each `:latest` has the digest of its `images.lock` line. It
 prints PASS or FAIL per check and touches no running stack. The real install, the 0.7.0 upgrade and the 0.6.0
 refusal stay manual.
 
@@ -379,7 +385,7 @@ refusal stay manual.
   `--version v0.8.0`, the health check passes, and Cropwright answers on its port.
 - `docker pull davidamacey/openprocessor:0.8.0` digest equals the `api` line in `images.lock`, and
   `docker pull davidamacey/cropwright:0.8.0` equals the `cropwright` line.
-- Docker Hub shows the ten repositories at `0.8.0` and `latest`.
+- Docker Hub shows the ten repositories at `0.8.0`, and after the promotion at `latest`.
 - On a 0.7.0 install, `./openprocessor upgrade` moves it to 0.8.0, the health check passes and the library is
   still there.
 - On a 0.6.0 install, `./setup-openprocessor.sh --version v0.8.0` is refused with "this version cannot

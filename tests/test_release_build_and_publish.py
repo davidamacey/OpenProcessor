@@ -112,6 +112,15 @@ echo "$@" >> "{calls_log}"
 case "$1" in
     build) exit 0 ;;
     push) exit 0 ;;
+    buildx)
+        # `imagetools inspect REF`: the digest a push of REF left, another one for a tag moved since
+        if [[ $3 == inspect ]]; then
+            ref="$4"
+            [[ -z "${{FAKE_REGISTRY_MOVED:-}}" || "$ref" != *"$FAKE_REGISTRY_MOVED"* ]] || ref+=-moved
+            echo "sha256:$(printf '%s' "$ref" | sha256sum | cut -d' ' -f1)"
+        fi
+        exit 0
+        ;;
     run)
         exit 0
         ;;
@@ -120,8 +129,9 @@ case "$1" in
         case "$2" in
             inspect)
                 [[ "$*" != *RootFS.Layers* ]] || {{ echo '["{diff_id('only-layer')}"]'; exit 0; }}
-                # last arg is the tag; fabricate a stable digest from it
-                tag="${{@: -1}}"
+                # fabricate a stable digest from the ref, which comes before or after the --format
+                tag="$3"
+                [[ "$tag" != -* ]] || tag="${{@: -1}}"
                 digest=$(printf '%s' "$tag" | sha256sum | cut -d' ' -f1)
                 echo "someregistry/repo@sha256:${{digest}}"
                 exit 0
@@ -465,12 +475,79 @@ def test_the_cropwright_image_is_run_through_nginx_before_anything_is_pushed(
     assert all(' davidamacey/cropwright:1.2.3 -c ' in c for c in tests), tests
 
 
-def test_stable_release_pushes_latest(sandbox: Path, fake_bin: Path) -> None:
+def test_push_pushes_the_version_tags_only(sandbox: Path, fake_bin: Path) -> None:
+    """:latest moves last, by --promote, once the published version is verified."""
     result = _run(sandbox, fake_bin, ['--push', '--only', 'api'])
     assert result.returncode == 0, result.stderr
-    assert any(
-        c.startswith('push') and c.endswith('openprocessor:latest') for c in _docker_calls(fake_bin)
+    calls = _docker_calls(fake_bin)
+    assert [c for c in calls if c.startswith('push ')] == ['push davidamacey/openprocessor:1.2.3']
+    assert not [c for c in calls if ':latest' in c]
+
+
+def _released(sandbox: Path, fake_bin: Path) -> dict[str, str]:
+    """images.lock as a push of api and server leaves it; the docker log starts again from here."""
+    result = _run(sandbox, fake_bin, ['--push', '--only', 'api,server'])
+    assert result.returncode == 0, result.stderr
+    (fake_bin.parent / 'docker_calls.log').unlink()
+    lines = (sandbox / 'images.lock').read_text().splitlines()
+    return dict(line.split('=', 1) for line in lines)
+
+
+def _latest_moves(fake_bin: Path) -> list[str]:
+    log = fake_bin.parent / 'docker_calls.log'
+    calls = log.read_text().splitlines() if log.exists() else []
+    return [c for c in calls if c.startswith('buildx imagetools create ')]
+
+
+def test_promote_points_latest_at_the_released_digests(sandbox: Path, fake_bin: Path) -> None:
+    lock = _released(sandbox, fake_bin)
+    result = _run(sandbox, fake_bin, ['--promote', '--only', 'api,server'])
+    assert result.returncode == 0, result.stderr
+    for key, repo in (
+        ('api', 'davidamacey/openprocessor'),
+        ('server', 'davidamacey/openprocessor-server'),
+    ):
+        digest = lock[key].split('@')[1]
+        assert (
+            f'buildx imagetools create --prefer-index=false -t {repo}:latest {repo}@{digest}'
+            in _latest_moves(fake_bin)
+        )
+    calls = _docker_calls(fake_bin)
+    assert not [c for c in calls if c.startswith(('build ', 'pull ', 'push ', 'tag '))]
+
+
+def test_promote_refuses_a_version_tag_that_is_not_the_released_digest(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    _released(sandbox, fake_bin)
+    result = _run(
+        sandbox,
+        fake_bin,
+        ['--promote', '--only', 'api,server'],
+        env_extra={'FAKE_REGISTRY_MOVED': 'openprocessor-server:'},
     )
+    assert result.returncode == 1, result.stderr
+    assert 'server: ' in result.stderr
+    assert 'is not the released' in result.stderr
+    assert _latest_moves(fake_bin) == []  # the first image was right: still nothing moves
+
+
+@pytest.mark.parametrize(
+    ('lock', 'message'),
+    [
+        (None, 'api: no line in'),
+        ('api=davidamacey/openprocessor:1.2.2@sha256:' + 'a' * 64 + '\n', 'is not version 1.2.3'),
+    ],
+)
+def test_promote_refuses_without_a_lock_line_of_this_version(
+    sandbox: Path, fake_bin: Path, lock: str | None, message: str
+) -> None:
+    if lock is not None:
+        (sandbox / 'images.lock').write_text(lock)
+    result = _run(sandbox, fake_bin, ['--promote', '--only', 'api'])
+    assert result.returncode == 1, result.stderr
+    assert message in result.stderr
+    assert _latest_moves(fake_bin) == []
 
 
 def test_prerelease_version_is_refused_so_latest_is_stable_only(

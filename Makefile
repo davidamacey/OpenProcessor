@@ -409,6 +409,10 @@ acceptance: ## Scripted end-to-end acceptance run against an isolated stack (ACC
 release: ## Build + Trivy-scan + push every published image; writes images.lock
 	scripts/release/build_and_publish.sh --push
 
+.PHONY: release-promote
+release-promote: ## Point :latest at the released images of images.lock (after post_release_verify.sh passes)
+	scripts/release/build_and_publish.sh --promote
+
 # ==================================================================================
 # Benchmarking
 # ==================================================================================

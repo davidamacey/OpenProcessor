@@ -5,8 +5,9 @@
 # §11.1 item 2): no CI image builds. This script, run by hand on this host
 # (or via `make release`), builds every published image with the Docker
 # build cache, gates on a Trivy CRITICAL,HIGH scan, and -- only with --push --
-# pushes digest-pinned tags and writes images.lock (plus images.lock.sha256)
-# for the installer to verify against. images.lock pins every image an
+# pushes the version tags and writes images.lock (plus images.lock.sha256)
+# for the installer to verify against. :latest moves last, by --promote, once the
+# published version is verified. images.lock pins every image an
 # install can pull: the ones built here and the third-party ones (vLLM,
 # MLflow, monitoring), whose upstream tags are resolved to
 # digests at release time. Key names come from scripts/lib/image_keys.sh,
@@ -22,6 +23,7 @@
 #   scripts/release/build_and_publish.sh --dry-run
 #   scripts/release/build_and_publish.sh --push
 #   scripts/release/build_and_publish.sh --push --only api,frame_engine
+#   scripts/release/build_and_publish.sh --promote            (point :latest at the digests of images.lock)
 #   scripts/release/build_and_publish.sh --third-party-only   (add the third-party keys images.lock lacks)
 #   scripts/release/build_and_publish.sh --dry-run --allow-dirty   (local dev/test only)
 #   scripts/release/build_and_publish.sh --scan-only   (scan images already built, build nothing)
@@ -100,7 +102,7 @@ THIRD_PARTY_KEYS="$(image_keys third | tr '\n' ' ')"
 
 # ── args ──────────────────────────────────────────────────────────────────
 
-MODE="" # "dry-run", "push", "third-party", "scan" or "sizes"
+MODE="" # "dry-run", "push", "promote", "third-party", "scan" or "sizes"
 ONLY=""
 VERSION_OVERRIDE=""
 ALLOW_DIRTY=false
@@ -115,13 +117,15 @@ OS_REFRESH="" # value of the OS_PACKAGES_REFRESH build arg; default: today (UTC)
 
 usage() {
     cat >&2 << 'EOF'
-Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only|--sizes-only) [--only svc1,svc2] [--version vX.Y.Z]
+Usage: build_and_publish.sh (--dry-run|--push|--promote|--third-party-only|--scan-only|--sizes-only) [--only svc1,svc2] [--version vX.Y.Z]
                              [--namespace NAME] [--allow-dirty] [--local-tag-suffix SUF] [--rev REV]
                              [--scan-severity LIST] [--no-scan] [--no-sizes] [--report-dir DIR] [--scan-results FILE]
                              [--os-refresh VALUE]
 
   --dry-run           build + scan every selected image, never push
-  --push              build + scan + push, resolve third-party digests, write images.lock
+  --push              build + scan + push the version tags, resolve third-party digests, write images.lock
+  --promote           point :latest at the images images.lock pins, in the registry (builds, pulls and pushes
+                      no layers); refused unless each version tag there still has the digest of its lock line
   --third-party-only  add the third-party keys images.lock lacks (pull, resolve the digest) and rewrite
                       images.lock.sha256; every existing line stays as released; builds, scans and pushes
                       nothing. Use it when a key was added to scripts/lib/image_keys.sh after the release push
@@ -161,6 +165,9 @@ while (($# > 0)); do
             ;;
         --push)
             MODE="push"; shift
+            ;;
+        --promote)
+            MODE="promote"; shift
             ;;
         --third-party-only)
             MODE="third-party"; shift
@@ -221,7 +228,7 @@ while (($# > 0)); do
 done
 
 [[ -n "$MODE" ]] || {
-    err "one of --dry-run, --push, --third-party-only, --scan-only or --sizes-only is required"; exit "$EXIT_MISUSE"
+    err "one of --dry-run, --push, --promote, --third-party-only, --scan-only or --sizes-only is required"; exit "$EXIT_MISUSE"
 }
 [[ "$MODE" == third-party && -n "$ONLY" ]] && {
     err "--third-party-only takes no --only: it touches no image of ours"; exit "$EXIT_MISUSE"
@@ -316,7 +323,7 @@ command -v "$DOCKER_BIN" > /dev/null 2>&1 || {
 }
 
 # A scan and a size check read the built images only: no build context.
-if [[ "$MODE" != scan && "$MODE" != sizes ]]; then
+if [[ "$MODE" != scan && "$MODE" != sizes && "$MODE" != promote ]]; then
     EXPORT_DIR="$(mktemp -d)"
     trap 'rm -rf "$EXPORT_DIR"' EXIT
     git -C "$REPO_ROOT" archive --format=tar "$BUILD_COMMIT" | tar -x -C "$EXPORT_DIR" \
@@ -330,7 +337,7 @@ if [[ "$MODE" != scan && "$MODE" != sizes ]]; then
 fi
 
 HAVE_TRIVY=true
-if [[ "$MODE" != sizes ]] && ! command -v "$TRIVY_BIN" > /dev/null 2>&1; then
+if [[ "$MODE" != sizes && "$MODE" != promote ]] && ! command -v "$TRIVY_BIN" > /dev/null 2>&1; then
     if [[ "$MODE" == "push" || "$MODE" == scan ]]; then
         err "$TRIVY_BIN not found: no push and no --scan-only without the scan gate (install trivy)"
         exit "$EXIT_PRECONDITION"
@@ -395,7 +402,6 @@ build_image() {
     local repo="${OP_IMAGE_NAMESPACE}/${image_name}"
     local version_tag
     version_tag="$(version_tag "$svc")"
-    local latest_tag="${repo}:latest${LOCAL_TAG_SUFFIX}"
 
     # The frontend Dockerfile names its build args VERSION and REVISION (OCI labels); the
     # other Dockerfiles take OP_BUILD_SHA.
@@ -424,7 +430,6 @@ build_image() {
         "${target_args[@]}" \
         "${ctx_args[@]}" \
         --tag "$version_tag" \
-        --tag "$latest_tag" \
         "${build_args[@]}" \
         --label "org.opencontainers.image.revision=${REVISION}" \
         --label "org.opencontainers.image.version=${VERSION}" \
@@ -590,14 +595,9 @@ scan_images() {
 
 push_image() {
     local svc="$1" tag="$2"
-    IFS='|' read -r _ _ image_name _ <<< "${IMAGE_SPECS[$svc]}"
-    local repo="${OP_IMAGE_NAMESPACE}/${image_name}"
-    local latest_tag="${repo}:latest"
 
     log "pushing $tag"
     "$DOCKER_BIN" push "$tag" >&2
-    log "pushing $latest_tag (manual-pull convenience; installer never uses it)"
-    "$DOCKER_BIN" push "$latest_tag" >&2
 
     local digest
     digest="$("$DOCKER_BIN" image inspect "$tag" --format '{{index .RepoDigests 0}}' 2> /dev/null)"
@@ -683,6 +683,51 @@ repin_third_party() {
     ok "completed the third-party lines of $LOCK_FILE"
     write_lock_sums
 }
+
+# ── promote ──────────────────────────────────────────────────────────────────
+
+# promote_latest -- point each image's :latest at the digest images.lock pins, with a registry-side
+# copy of the manifest (https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/;
+# --prefer-index=false keeps it the same manifest, not an index around it). Nothing moves unless the
+# version tag of every selected image still is that digest.
+promote_latest() {
+    local svc line ref repo digest found bad=false
+    local -a moves=()
+    for svc in "${SERVICES[@]}"; do
+        line="$(grep -s "^${svc}=" "$LOCK_FILE" || true)"
+        ref="${line#*=}"
+        ref="${ref%@*}"
+        digest="${line##*@}"
+        if [[ "$line" != *@sha256:* ]]; then
+            err "$svc: no line in $LOCK_FILE"
+            bad=true
+        elif [[ "$ref" != *":$VERSION" ]]; then
+            err "$svc: $ref in $LOCK_FILE is not version $VERSION"
+            bad=true
+        else
+            found="$("$DOCKER_BIN" buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}' || true)"
+            if [[ "$found" != "$digest" ]]; then
+                err "$svc: $ref is '${found:-unreadable}' in the registry, which is not the released $digest"
+                bad=true
+            else
+                moves+=("${ref%:*}@${digest}")
+            fi
+        fi
+    done
+    [[ "$bad" == false ]] || return 1
+    for ref in "${moves[@]}"; do
+        repo="${ref%@*}"
+        "$DOCKER_BIN" buildx imagetools create --prefer-index=false -t "${repo}:latest" "$ref" >&2 || return 1
+        ok "${repo}:latest is ${ref##*@}"
+    done
+}
+
+if [[ "$MODE" == promote ]]; then
+    promote_latest || {
+        err "promotion stopped"; exit "$EXIT_GATE"
+    }
+    exit 0
+fi
 
 if [[ "$MODE" == third-party ]]; then
     command -v "$DOCKER_BIN" > /dev/null 2>&1 || {
@@ -774,4 +819,4 @@ $FAILED && {
 write_images_lock DIGESTS
 write_lock_sums
 
-ok "release complete: ${#SERVICES[@]} image(s) pushed as v${VERSION} (+ latest); images.lock pins them and $(wc -w <<< "$THIRD_PARTY_KEYS") third-party images"
+ok "release complete: ${#SERVICES[@]} image(s) pushed as v${VERSION}; images.lock pins them and $(wc -w <<< "$THIRD_PARTY_KEYS") third-party images"

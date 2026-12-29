@@ -170,8 +170,18 @@ def pv_repo(tmp_path: Path) -> Path:
         RELEASE / 'build_and_publish.sh', repo / 'scripts' / 'release' / 'build_and_publish.sh'
     )
     shutil.copy(KEYS, repo / 'scripts' / 'lib' / 'image_keys.sh')
+    rows = subprocess.run(
+        [
+            'bash',
+            '-c',
+            f'source {KEYS}; for k in $(image_keys build); do echo "$k $(image_key_field "$k" image)"; done',
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
     (repo / 'images.lock').write_text(
-        f'api=ns/openprocessor:1.2.3@{LOCK_DIGEST}\ncropwright=ns/cropwright:1.2.3@{LOCK_DIGEST}\n'
+        ''.join(f'{key}=ns/{image}:1.2.3@{LOCK_DIGEST}\n' for key, image in map(str.split, rows))
     )
     return repo
 
@@ -197,6 +207,9 @@ def pv_env(tmp_path: Path) -> dict[str, str]:
     _shim(
         bin_dir / 'docker',
         f'echo "$*" >> {calls}\n'
+        'if [[ "$*" == "buildx imagetools inspect"*--format* ]]; then\n'
+        '  [[ -n "${STUB_OLD_LATEST:-}" && "$4" == *"/${STUB_OLD_LATEST}:latest" ]] && echo sha256:old && exit 0\n'
+        '  echo "$STUB_DIGEST"; exit 0\nfi\n'
         'if [[ "$1 $2" == "image inspect" ]]; then\n'
         '  d="$STUB_DIGEST"; [[ -n "${STUB_BAD_IMAGE:-}" && "$3" == *"/${STUB_BAD_IMAGE}:"* ]] && d="$STUB_BAD_DIGEST"\n'
         '  echo "ns/x@${d}"\nfi\n'
@@ -235,15 +248,32 @@ def test_verify_passes_and_checks_every_published_image(
     assert len(images) == 10
     calls = (tmp_path / 'docker.log').read_text()
     for image in images:
-        for tag in ('1.2.3', 'latest'):
-            assert f'buildx imagetools inspect davidamacey/{image}:{tag}' in calls
-            assert f'PASS hub {image}:{tag}' in r.stdout
+        assert f'buildx imagetools inspect davidamacey/{image}:1.2.3' in calls
+        assert f'PASS hub {image}:1.2.3' in r.stdout
+    # before the promotion :latest is still the last release: not looked at
+    assert ':latest' not in calls
+
+
+def test_verify_after_the_promotion_holds_latest_to_the_lock(
+    pv_repo: Path, pv_env: dict[str, str]
+) -> None:
+    r = _verify(pv_repo, pv_env, '--promoted')
+    assert r.returncode == 0, r.stdout + r.stderr
+    for image in _built_images():
+        assert f'PASS hub {image}:latest is the released image' in r.stdout
+
+    pv_env['STUB_OLD_LATEST'] = 'openprocessor-ml'
+    r = _verify(pv_repo, pv_env, '--promoted')
+    assert r.returncode == 1
+    lines = r.stdout.splitlines()
+    assert 'FAIL hub openprocessor-ml:latest is the released image' in lines
+    assert 'PASS hub openprocessor:latest is the released image' in lines
 
 
 def test_verify_honours_namespace(pv_repo: Path, pv_env: dict[str, str], tmp_path: Path) -> None:
     r = _verify(pv_repo, pv_env, '--namespace', 'otherns')
     assert r.returncode == 0, r.stdout + r.stderr
-    assert 'otherns/openprocessor:latest' in (tmp_path / 'docker.log').read_text()
+    assert 'otherns/openprocessor:1.2.3' in (tmp_path / 'docker.log').read_text()
 
 
 def test_verify_fails_on_a_digest_mismatch(pv_repo: Path, pv_env: dict[str, str]) -> None:
@@ -260,10 +290,10 @@ def test_verify_fails_on_a_digest_mismatch(pv_repo: Path, pv_env: dict[str, str]
 
 
 def test_verify_fails_on_a_missing_image(pv_repo: Path, pv_env: dict[str, str]) -> None:
-    pv_env['STUB_MISSING'] = 'openprocessor-ml:latest'
+    pv_env['STUB_MISSING'] = 'openprocessor-ml:1.2.3'
     r = _verify(pv_repo, pv_env)
     assert r.returncode == 1
-    assert 'FAIL hub openprocessor-ml:latest' in r.stdout
+    assert 'FAIL hub openprocessor-ml:1.2.3' in r.stdout
 
 
 def test_verify_fails_on_a_draft_release(

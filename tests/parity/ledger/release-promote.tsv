@@ -1,0 +1,2 @@
+# 0.8.0 release: --push pushes the version tags only, and --promote moves :latest afterwards.
+tests/test_release_build_and_publish.py::test_stable_release_pushes_latest	python: tests/test_release_build_and_publish.py::test_promote_points_latest_at_the_released_digests
