@@ -11,19 +11,6 @@ history of this codebase and was never published. This release is `[0.8.0]`.
 
 ## [Unreleased]
 
-### Added
-
-- **Rotated boxes at ingest (stage `obb`, off by default).** A rotated-box model's objects become items with their upright bounds and their four corners, drawn on the photo; their class is the model's label, by name, under the detect filter and class rule of the ingest policy. A reprocess scope `obb` covers the photos stored before. The model is not part of a model group yet.
-
-### Changed
-
-- The people of the pose model follow the ingest policy's detect filter, as the detectors' boxes do: a person that `classes`, `exclude_classes`, `min_confidence`, `min_box_area_frac` or `max_per_image` leaves out is no longer stored. At ingest `max_per_image` counts the boxes of all models together.
-
-### Fixed
-
-- A file edited in place no longer keeps the earlier people beside the new ones.
-- A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
-
 ## [0.8.0] - 2026-12-17
 
 This release moves the GPU work from NVIDIA Triton to a native Rust engine, which runs each network on a TensorRT engine built on the install's card or, where none is current, on its own GPU kernels. Entries marked **Breaking** change what a script, a setting or a command must use; the upgrade notes at the end of this section list who is affected, and `docs/releases/upgrade_0.7.0_to_0.8.0.md` lists every change and what the upgrade does with it.
@@ -170,6 +157,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - Prompts (SAM 3) are a stage of the processing choice for photos and for the kept stills of a video. The stage `open_vocab` replaces the set option `run_on_ingest` (retired by migration `0078`: a project whose set ran on ingest gets the stage on). On a video the job `library_video_open_vocab` runs the active set on each kept still (up to 900 a video) and stores each hit as a box of the target's class; discovery targets (no class) run on photos only and the job counts the ones it skips.
 - Accuracy of the served precision: `GET /models/status` serves, for each model, the measured accuracy of the precision and executor it was placed on, the Models page shows an amber warning when it keeps less than 99% of the FP32 score and says when it was not measured on this card, and the engine exports the number as a gauge. The evidence is `contracts/json/precision_accuracy.json`, rendered from `scripts/bench/ocr_precision_accuracy.py` runs on public text sets.
 
+- **Rotated boxes at ingest (stage `obb`, off by default).** A rotated-box model's objects become items with their upright bounds and their four corners, drawn on the photo; their class is the model's label, by name, under the detect filter and class rule of the ingest policy. A reprocess scope `obb` covers the photos stored before. The model is not part of a model group yet.
+
 ### Changed
 
 - **Labels that had moved to a class reusing an old name return to the renamed class.** The upgrade finds classes
@@ -177,6 +166,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   it finds more. A class you added under the old name to get labels back stays,
   and keeps what was labeled in it; the older labels leave it. See the upgrade notes
   (`docs/releases/upgrade_0.7.0_to_0.8.0.md`).
+
+- The people of the pose model follow the ingest policy's detect filter, as the detectors' boxes do: a person that `classes`, `exclude_classes`, `min_confidence`, `min_box_area_frac` or `max_per_image` leaves out is no longer stored. At ingest `max_per_image` counts the boxes of all models together.
 
 ### Removed
 
@@ -341,6 +332,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - The guards that scan the tree start their worker processes from a fork server, so one beside a thread that holds a lock no longer hangs.
 - The crate rule guard prints what cargo said when `cargo metadata` fails, not a traceback.
 - The three-stack benchmark bed stops when it cannot read stack C's model conversions; it converted nothing and went on.
+
+- A file edited in place no longer keeps the earlier people beside the new ones.
+- A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
 
 ### Security
 
