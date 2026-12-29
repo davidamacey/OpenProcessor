@@ -25,6 +25,7 @@ use crate::kernels::vit16;
 use crate::net::fp16::{AttnForm, Cast, Format, Fp16Program, attention_form};
 use crate::net::host::Arena;
 use crate::net::segpose::ConvT2;
+use crate::net::tune::{BatchBucket, ConvKey};
 use crate::net::vit::Sdpa;
 use crate::net::{Attn, Conv, ConvKind, Pool, ProgramInput, Step, View, WeightId};
 use crate::shape::{Activation, ConvShape, ConvT2Products, MapShape};
@@ -38,6 +39,13 @@ pub trait TileChoice {
     /// launches its three steps, to time the two forms in one build; the bytes are the same.
     fn joined_gate(&self) -> bool {
         true
+    }
+
+    /// The row of a measured table [`Self::conv`] takes its tile from for this step, `None` where
+    /// a rule decides it. A session counts the rows its load takes
+    /// ([`super::LoadReport::tile_rows`]).
+    fn row(&self, _conv: &Conv, _batch: usize) -> Option<(ConvKey, BatchBucket)> {
+        None
     }
 }
 

@@ -11,7 +11,7 @@ pub(super) use best_read::BestBuffers;
 pub use best_read::BestRead;
 pub use device_input::{DeviceSource, expect_total};
 pub use handoff::{Completion, Consumed, ReadyEvent};
-pub(super) use readback::{KeptLayout, ReadLayout};
+pub(super) use readback::{KeptLayout, ReadLayout, wait_for_card};
 pub use readback::{Read, Readback};
 pub use rows_read::{CompactRead, ImageRows, KeptRows, RowsRead, RowsReadSpec};
 

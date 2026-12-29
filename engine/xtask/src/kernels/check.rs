@@ -13,7 +13,7 @@ use super::frame::{self, Compiler};
 use super::gate::{self, Dep, Package};
 use super::manifest::{AreaEntry, Manifest, State};
 use super::projects::{KernelProject, PROJECTS};
-use super::{KernelsError, embeds, ptx_lint, scope, tolerances};
+use super::{KernelsError, embeds, exact, ptx_lint, scope, tolerances};
 
 /// What `check` does about the frame engine's cubins.
 #[derive(Clone, Copy)]
@@ -43,6 +43,9 @@ pub(crate) fn check(
     problems.extend(tolerances::problems(root, &manifest.areas));
     let (mut stack, unreadable) = ptx_lint::StackList::read(root);
     problems.extend(unreadable);
+    let (exact, unreadable) = exact::ExactList::read(root);
+    problems.extend(unreadable);
+    problems.extend(exact.declaration_problems(root, &manifest.areas));
     let packages = workspace_packages(root)?;
     for project in projects {
         let areas: Vec<&AreaEntry> = manifest.areas_of(project.build.name).collect();
@@ -54,8 +57,9 @@ pub(crate) fn check(
             .map(|area| area.name.as_str())
             .collect();
         if !built.is_empty() {
+            let lints = (&mut stack, &exact);
             problems.extend(built_problems(
-                project, root, &areas, &built, rebuild, &mut stack,
+                project, root, &areas, &built, rebuild, lints,
             ));
         }
         let host = root.join(project.build.host_kernels);
@@ -172,7 +176,7 @@ fn built_problems(
     areas: &[&AreaEntry],
     built: &[&str],
     rebuild: bool,
-    stack: &mut ptx_lint::StackList,
+    (stack, exact): (&mut ptx_lint::StackList, &exact::ExactList),
 ) -> Vec<String> {
     let built_areas: Vec<Area> = project
         .build
@@ -206,6 +210,7 @@ fn built_problems(
                     ));
                     problems.extend(ptx_lint::problems(&file, &ptx));
                     problems.extend(ptx_lint::stack_problems(&file, &ptx, stack));
+                    problems.extend(exact.problems(&file, &ptx));
                 }
                 Err(error) => problems.push(format!("{file}: {error}")),
             }
@@ -262,6 +267,7 @@ mod tests {
     use std::path::Path;
 
     use super::{FrameCheck, built_problems, check};
+    use crate::kernels::exact::ExactList;
     use crate::kernels::manifest::{AreaEntry, State};
     use crate::kernels::projects::{KernelProject, NN, TWO_AREAS};
     use crate::kernels::ptx_lint::StackList;
@@ -287,6 +293,7 @@ mod tests {
             entry_points: vec!["tone".to_owned()],
         };
         let (mut stack, _) = StackList::read(dir.path());
+        let (exact, _) = ExactList::read(dir.path());
         // The fixture has no kernel crate, so cudakit-build's own check reports too.
         let found = built_problems(
             &TWO_AREAS,
@@ -294,7 +301,7 @@ mod tests {
             &[&tone],
             &["tone"],
             false,
-            &mut stack,
+            (&mut stack, &exact),
         );
         assert!(
             found

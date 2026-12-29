@@ -26,11 +26,47 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use cudakit::cudarc::driver::{
-    CudaSlice, CudaStream, CudaView, DevicePtr, PinnedHostSlice, result,
+    CudaEvent, CudaSlice, CudaStream, CudaView, DevicePtr, DriverError, PinnedHostSlice, result,
 };
 use gpu_runtime::{Direction, TransferSink};
 
 use super::CudaRunError;
+
+/// What a model call waits on for its answer: its session's stream, or an event recorded on it.
+pub(in crate::net::cuda) trait CardWait {
+    /// Blocks the host until the work queued before it is complete.
+    ///
+    /// # Errors
+    ///
+    /// The driver's.
+    fn synchronize(&self) -> Result<(), DriverError>;
+}
+
+impl CardWait for CudaStream {
+    fn synchronize(&self) -> Result<(), DriverError> {
+        Self::synchronize(self)
+    }
+}
+
+impl CardWait for CudaEvent {
+    fn synchronize(&self) -> Result<(), DriverError> {
+        Self::synchronize(self)
+    }
+}
+
+/// Reports the wait to `sink` ([`TransferSink::stream_wait`]), then makes it on `card`. A wait of a
+/// model call goes through here, so that it is counted.
+///
+/// # Errors
+///
+/// The wait's.
+pub(in crate::net::cuda) fn wait_for_card(
+    sink: &dyn TransferSink,
+    card: &impl CardWait,
+) -> Result<(), DriverError> {
+    sink.stream_wait();
+    card.synchronize()
+}
 
 /// Blocks no session holds, by the card ordinal they were allocated for.
 static FREE_BLOCKS: Mutex<Vec<(usize, PinnedHostSlice<u8>)>> = Mutex::new(Vec::new());
@@ -147,8 +183,7 @@ impl Readback {
         region: &CudaView<'_, u8>,
     ) -> Result<Read, CudaRunError> {
         let layout = self.queue_download(stream, flags, region)?;
-        self.sink.stream_wait();
-        stream.synchronize()?;
+        wait_for_card(self.sink.as_ref(), stream)?;
         self.take_read(layout)
     }
 
@@ -382,5 +417,62 @@ impl Readback {
             counts,
             lists,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Mutex, PoisonError};
+
+    use cudakit::cudarc::driver::DriverError;
+    use cudakit::cudarc::driver::sys::CUresult;
+    use gpu_runtime::{Direction, TransferSink};
+
+    use super::{CardWait, wait_for_card};
+
+    /// What the sink and the card were asked, in order.
+    #[derive(Default)]
+    struct Log(Mutex<Vec<&'static str>>);
+
+    impl Log {
+        fn push(&self, what: &'static str) {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(what);
+        }
+
+        fn taken(&self) -> Vec<&'static str> {
+            std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
+        }
+    }
+
+    impl TransferSink for Log {
+        fn pinned_copy(&self, _direction: Direction, _bytes: u64) {}
+
+        fn stream_wait(&self) {
+            self.push("counted");
+        }
+    }
+
+    /// A card whose wait ends as told.
+    struct Card<'a>(&'a Log, Result<(), DriverError>);
+
+    impl CardWait for Card<'_> {
+        fn synchronize(&self) -> Result<(), DriverError> {
+            self.0.push("waited");
+            self.1
+        }
+    }
+
+    #[test]
+    fn a_wait_for_the_card_is_counted_once_before_it_is_made() {
+        let log = Log::default();
+        assert_eq!(wait_for_card(&log, &Card(&log, Ok(()))), Ok(()));
+        assert_eq!(log.taken(), ["counted", "waited"]);
+        // A wait that fails was still a wait, and its error reaches the caller.
+        let lost = Err(DriverError(CUresult::CUDA_ERROR_INVALID_VALUE));
+        assert_eq!(wait_for_card(&log, &Card(&log, lost)), lost);
+        assert_eq!(log.taken(), ["counted", "waited"]);
     }
 }

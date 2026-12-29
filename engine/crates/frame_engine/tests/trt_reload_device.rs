@@ -10,17 +10,23 @@
 //!   cargo test --release -p frame_engine --features gpu-tests --test trt_reload_device -- \
 //!   --ignored --nocapture
 //! ```
+//!
+//! The file also holds the second case of plan 34 card J3: a `gpu_frame` pinned block dropped while
+//! another thread captures. It is here, and not beside the first case (`gpu_nn`'s
+//! `trunk_captures.rs`), because `gpu_nn` may not depend on `gpu_frame`. It needs a card only:
+//! run it by the name filter `a_pinned_buf`.
 #![cfg(feature = "gpu-tests")]
 
 mod device_rig;
 
 use std::error::Error;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use device_rig::{env_path, native_on_tensorrt};
 use frame_engine::engine::native::{NativeConfig, default_ocr_shapes};
 use frame_engine::repository::ModelRepository;
+use gpu_frame::{Context, PinnedBuf};
 use gpu_nn::kernels::{Options, open_runtime};
 use gpu_runtime::gated;
 
@@ -28,6 +34,10 @@ const MODEL: &str = "yolov11_small_trt_end2end";
 const RELOADS: usize = 5;
 /// Captures that must have run beside the reloads for the test to count.
 const MIN_CAPTURES: usize = 100;
+/// How long the pinned blocks are dropped beside the captures.
+const FREES_FOR: Duration = Duration::from_millis(1500);
+/// Captures that must have run beside those drops for the case to count.
+const MIN_CAPTURES_BESIDE_FREES: usize = 20;
 
 /// Captures a graph of many memsets, again and again, until `stop`; returns how many it made.
 fn capturing(stop: &AtomicBool) -> Result<usize, Box<dyn Error + Send + Sync>> {
@@ -88,4 +98,33 @@ fn a_tensorrt_model_reloads_beside_stream_captures_and_neither_fails() {
     reloads.expect("every reload works beside the captures");
     let captures = captures.expect("every capture holds beside the reloads");
     assert!(captures >= MIN_CAPTURES, "only {captures} captures ran");
+}
+
+/// Dropping a [`PinnedBuf`] is a raw `cuMemFreeHost` that does not take the capture gate. Whether
+/// the driver holds it against a capture on another thread is written in no document: this is the
+/// answer for this kind of block, and what a gated free of card J3 would have to keep green. The
+/// drop ignores the result of the free, so what is judged is the captures.
+#[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+fn a_pinned_buf_dropped_while_another_thread_captures_does_not_break_it() {
+    gpu_parity::inputs::require_gpu_switch();
+    let ctx = Context::new(0).expect("a context");
+    let stop = AtomicBool::new(false);
+    let (captures, frees) = std::thread::scope(|s| {
+        let captures = s.spawn(|| capturing(&stop));
+        let start = Instant::now();
+        let mut frees = Ok(());
+        // no panic in here: the capturing thread ends only once `stop` is set
+        while frees.is_ok() && start.elapsed() < FREES_FOR {
+            frees = PinnedBuf::new(&ctx, 1 << 20).map(drop);
+        }
+        stop.store(true, Ordering::Relaxed);
+        (captures.join().expect("the capturing thread"), frees)
+    });
+    frees.expect("every pinned block is made beside the captures");
+    let captures = captures.expect("every capture holds beside the drops");
+    assert!(
+        captures >= MIN_CAPTURES_BESIDE_FREES,
+        "only {captures} captures ran"
+    );
 }

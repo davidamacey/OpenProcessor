@@ -1,0 +1,20 @@
+# The kernels whose answer must be the host reference's, bit for bit, read by
+# `cargo xtask kernels check` (exact.rs). In the committed PTX of a listed entry, and of every
+# device function it names:
+#
+# - no `.approx` instruction, no `div.full` and no `.ftz` modifier;
+# - every f32 product is read only as a multiplicand of an `fma.rn.f32`. A product that reaches an
+#   `add.f32`, a `sub.f32` or the addend of an `fma` is a multiply and an add that the source did
+#   not write as one `mul_add`: the toolchain contracts such a pair on its own, and `ptxas` may
+#   fuse the ones left unrounded.
+#
+# - `name`: the PTX name of the `.entry`, as kernels/manifest.toml lists it.
+# - `reason`: why this kernel must be exact.
+# - `planned_in`: only for a kernel that is not built yet: the plan that names it, from engine/.
+#   The row fails when the plan does not name it, and fails once kernels/manifest.toml lists it, so
+#   delete the key in the commit that adds the kernel.
+
+[[entry]]
+name = "yolo_mask_grid_u8"
+reason = "Its mask bits are compared byte for byte with the host reference of the mask grid."
+planned_in = "../docs/design/v080_rust/34_engine_families_and_kernels_plan.md"
