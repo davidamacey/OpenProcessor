@@ -81,7 +81,11 @@ client has `mask_to_coco` and `mask_to_array`; pycocotools reads the runs with `
 **How exact an edge is.** `sam3` draws on a grid of 288 x 288 cells over the whole picture, and the mask is that
 grid scaled up smoothly. One cell is 6.7 x 3.8 pixels of a 1920x1080 picture, 13.3 x 7.5 of 3840x2160 and
 13.9 x 10.4 of 4000x3000. Expect an edge to be off by up to about a cell, and a smaller detail to be missing. For
-a small object, send a crop around it. Holes are not filled.
+a small object, send a crop around it.
+
+**Holes.** The mask of a click has its small holes filled, up to 256 cells of that grid (0.3 % of the picture). To keep
+a gap open, such as the one between an arm and a body, put an exclude point in it: that click takes longer, because
+the picture is read again. The masks of words are not filled.
 
 A picture with a side above 16384 pixels has no `want_masks` (`IMAGE_TOO_LARGE`); without it you get boxes and
 outlines. A prompt whose masks pass the size limits of the contract fails alone, `MESSAGE_TOO_LARGE`. Words that

@@ -815,7 +815,10 @@ message Prompt {
 // scaled up smoothly. The grid of sam3 has 288 x 288 cells, so one cell is width_px / 288 by
 // height_px / 288 pixels: 6.7 x 3.8 at 1920x1080, 13.3 x 7.5 at 3840x2160, 13.9 x 10.4 at 4000x3000.
 // Expect an edge to be off by up to about one cell, and a detail smaller than a cell to be missing. For
-// a small object send a crop around it. Holes are not filled: a client that wants none fills them.
+// a small object send a crop around it.
+//
+// Holes: in the mask of points, sam3 fills holes of up to 256 cells (0.3 % of the picture), but never one
+// that an exclude point is in. Put a point in a gap that must stay open. The masks of words are not filled.
 message MaskRuns {
   // The size of the displayed picture, equal to its ImageInfo.
   int32 height_px = 1;

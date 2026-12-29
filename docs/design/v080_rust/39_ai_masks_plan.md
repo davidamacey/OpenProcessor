@@ -138,6 +138,12 @@ message Prompt {
 
 ### B1a. Which mask comes back, and what an exclude point is worth
 
+**As built (29 Dec 2026).** Clicks on a picture go the way of the crate's author: the picture is encoded once, kept, and
+every click is answered from it (`Sam3::segment_points_batch`), which makes the second click three times as fast. That
+call runs two passes and fills holes up to 256 cells. An object whose exclude point was filled over is asked again
+through the one-frame call below, which fills nothing. So the rule below holds for that second question and for a
+video (stage 2); the contract says which holes are filled.
+
 The model draws four masks for each prompt: one "single" mask and three for an ambiguous prompt. **The rule is that of
 the model's own video predictor, for a picture too:**
 
@@ -218,7 +224,7 @@ The model is listed as `sam3`, executor `EXECUTOR_SIDECAR`, with its real load s
 
 | State | Reason | Retry |
 |---|---|---|
-| No segmenter in this install (the setting is empty) | `MODEL_NOT_INSTALLED` | no |
+| No segmenter in this install (the setting is empty) | `TASK_DISABLED` | no |
 | The segmenter answers that its weights are missing | `MODEL_NOT_INSTALLED` | no |
 | An address is set and nothing answers there (it may start later than the engine) | `ENGINE_NOT_READY` | hint 5 s |
 | The model is loading, or was asked to load by this call | `MODEL_LOADING` | hint 5 s |
@@ -423,8 +429,8 @@ numbers. **The segmenter never makes a mask at that size**: it holds the 288x288
   first, `bulk` and `backfill` (and the HTTP callers) after. After 8 jobs of the first queue one of the second is
   taken, so bulk work goes on. A job runs to its end: an HTTP words job may hold 32 prompts, so a still waits for at
   most one running job.
-- **A mask call with words and shapes** encodes the picture once for all words and once for each 16 shapes, because
-  the crate's one-frame call takes a picture and not an encoding. With 4 shapes and no words that is one encode.
+- **A mask call with words and shapes** encodes the picture once for all of them, and the last encoding is kept for the
+  next call on the same square. Only an object whose exclude point was filled over costs one encode more (B1a).
 - **After a panic** the service answers the job with an error and the process exits with a failure. Compose starts it
   again (`restart: unless-stopped`; compose does not restart a container for being unhealthy). Today the thread ends
   and the service stays up, dead (`SEG/model.rs`, `run_jobs`).
@@ -510,7 +516,7 @@ byte mask of 1 MB per object, which is a fixed cost.
 
 | Wanted | Released crate | Card |
 |---|---|---|
-| Points on one picture | `track(square, clicks, 1)` | `msk-crate` |
+| Points on one picture | `encode` and `segment_points_batch`; `track(square, clicks, 1)` where an exclude point was filled over | `msk-crate`, `msk-segmenter` |
 | Words on one picture | `encode` and `detect` on the square; byte masks of 1008x1008 | `msk-crate`, `msk-segmenter` |
 | Points at one time in a video, forward and back | `track` and `next` | `msk-track` |
 | A box for one object | **no**, see below | `msk-box`, fork |
