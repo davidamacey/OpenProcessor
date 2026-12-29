@@ -15,6 +15,7 @@ import type {
 export const REPROCESS_SCOPES: readonly ReprocessScope[] = [
   'detect',
   'pose',
+  'obb',
   'classify',
   'open_vocab',
   'region',

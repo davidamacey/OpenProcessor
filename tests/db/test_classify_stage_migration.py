@@ -76,8 +76,9 @@ def test_every_stored_document_gets_the_stage_off_and_a_row_with_none_is_left_al
     migrate.upgrade(pg.settings, super_user=pg.server.super_user)
     for project in (library, workspace):
         stored, revision = _read(pg, project)
-        assert stored['stages'] == {**STAGES, 'classify': False}
-        assert revision == before[project] + 1
+        # 0114 (the obb key), also at the head, adds its stage and raises the revision once more
+        assert stored['stages'] == {**STAGES, 'classify': False, 'obb': False}
+        assert revision == before[project] + 2
     assert _read(pg, never) == (None, before[never])
 
 

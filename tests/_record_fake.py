@@ -35,7 +35,7 @@ from src.services.curation import (
     upload_ingest,
 )
 from src.services.record import person_capture
-from src.services.record.attach import AttachOutcome
+from src.services.record.attach import AttachOutcome, _check_input
 
 
 if TYPE_CHECKING:
@@ -410,6 +410,7 @@ class Record:
         capture: Sequence[Mapping[str, Any]] = (),
     ) -> AttachOutcome:
         self.calls.append(('attach', list(photo_keys)))
+        _check_input(photo_keys, detections)  # the real refusal: a photo or an object named twice
         known = set(self.photo_keys.values())
         keys: dict[str, int] = {}
         created: list[int] = []

@@ -300,12 +300,8 @@ def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
         names.append(plan.embed.model)
     if plan.crop_embed is not None:
         names.append(plan.crop_embed.model)
-    if plan.region_detector is not None:
-        names.append(plan.region_detector.model)
-    if plan.pose is not None:
-        names.append(plan.pose.model)
-    if plan.crop_classify is not None:
-        names.append(plan.crop_classify.model)
+    own = (plan.region_detector, plan.pose, plan.obb, plan.crop_classify)
+    names += [spec.model for spec in own if spec is not None]
     if plan.faces is not None:
         names += [plan.faces.detector, plan.faces.recogniser]
     if plan.expressions is not None:

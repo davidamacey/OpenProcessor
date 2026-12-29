@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use super::calls::CallId;
-use super::cut::Cut;
+use super::cut::{Cut, OwnBoxes};
 use super::derived_flow::{CutsInFlight, rendition_specs};
 use super::device::Device;
 use super::expressions::ExpressionRound2;
@@ -27,7 +27,6 @@ use crate::branches::faces::DetCall;
 use crate::branches::faces::scrfd::Faces;
 use crate::branches::ocr::Settled;
 use crate::branches::ocr::ctc::CtcDecoder;
-use crate::branches::pose::Posed;
 use crate::pipeline::Photo;
 use crate::wire::EnginePlan;
 
@@ -98,9 +97,12 @@ impl<D: Device> Work<'_, D> {
             None
         };
         let pose = self.settle_pose(&round1, &sent).await?;
-        let cut = self
-            .settle_cut(photo, runs, &round1, &sent, pose.as_ref())
-            .await?;
+        let turned = self.settle_obb(&round1, &sent).await?;
+        let own = [
+            pose.as_ref().map(|p| &p.detections),
+            turned.as_ref().map(|o| &o.detections),
+        ];
+        let cut = self.settle_cut(photo, runs, &round1, &sent, own).await?;
         self.note_plain_boxes(photo, cut.as_ref());
         let settled = self
             .settle_conditional(plan, &mut round1.faces, &sent, early)
@@ -147,17 +149,17 @@ impl<D: Device> Work<'_, D> {
     }
 
     /// The rectangles round 2 cuts: the request's stored boxes, or the detector's settle followed by
-    /// the pose model's boxes, or (a plan with no detector) the pose model's boxes alone when the
-    /// plan cuts crops. With none, the crop vectors and classes stop (`dependency_failed`).
+    /// `own` (the pose model's boxes, then the oriented boxes), or (a plan with no detector) `own`
+    /// alone when the plan cuts crops. With none, the crop vectors and classes stop
+    /// (`dependency_failed`).
     async fn settle_cut(
         &mut self,
         photo: &Photo,
         runs: &Runs,
         round1: &Round1<'_, D::Input>,
         sent: &[(&'static str, CallId)],
-        pose: Option<&Posed>,
+        own: OwnBoxes<'_>,
     ) -> Result<Option<Cut>, Stop> {
-        let pose_boxes = pose.map(|p| &p.detections);
         let cut = match &photo.boxes {
             Some(boxes) => Some(Cut::stored(
                 boxes,
@@ -167,11 +169,11 @@ impl<D: Device> Work<'_, D> {
             None if runs.detect => self
                 .settle_detect(&photo.plan, round1, sent)
                 .await?
-                .map(|d| Cut::detected(Some(&d), pose_boxes, self.size)),
+                .map(|d| Cut::detected(Some(&d), own, self.size)),
             None if runs.embed_crops || runs.classify_crops || runs.crops => {
-                pose_boxes.map(|d| {
-                    let mut cut = Cut::detected(None, Some(d), self.size);
-                    // a pose-only plan answers the sums only beside crop vectors or JPEGs
+                own.iter().any(Option::is_some).then(|| {
+                    let mut cut = Cut::detected(None, own, self.size);
+                    // a plan with no detector answers the sums only beside crop vectors or JPEGs
                     if !(runs.embed_crops || runs.crops) {
                         cut.blur = None;
                     }

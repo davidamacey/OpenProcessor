@@ -66,7 +66,7 @@ class TestLabelsFileResolution:
         assert cn.resolve_class_name('vehicle_detector_v1', 0) == 'car'
         assert cn.resolve_class_name('vehicle_detector_v1', 0) != 'person'
 
-    def test_unresolvable_id_renders_as_class_n_not_a_coco_guess(
+    def test_an_id_the_labels_give_no_name_is_refused_not_named_by_its_number(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         models_dir = _point_at(tmp_path, monkeypatch)
@@ -74,7 +74,8 @@ class TestLabelsFileResolution:
         model_dir.mkdir()
         (model_dir / 'labels.txt').write_text('car\n')
 
-        assert cn.resolve_class_name('vehicle_detector_v1', 7) == 'class_7'
+        with pytest.raises(ValueError, match='vehicle_detector_v1 has no name for class 7'):
+            cn.resolve_class_name('vehicle_detector_v1', 7)
 
     def test_blank_lines_in_labels_txt_are_gaps_not_names(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -87,7 +88,8 @@ class TestLabelsFileResolution:
         names = cn.get_class_names('gappy_v1')
 
         assert names == {0: 'car', 2: 'bus'}
-        assert cn.resolve_class_name('gappy_v1', 1) == 'class_1'
+        with pytest.raises(ValueError, match='class 1'):
+            cn.resolve_class_name('gappy_v1', 1)
 
 
 class TestConfigLabelFilenameFallback:
@@ -120,36 +122,38 @@ class TestConfigLabelFilenameFallback:
         )
 
         assert cn.get_class_names('third_party_model') == {}
-        assert cn.resolve_class_name('third_party_model', 0) == 'class_0'
+        with pytest.raises(ValueError, match='class 0'):
+            cn.resolve_class_name('third_party_model', 0)
 
 
 class TestStockCocoFallback:
-    def test_stock_detector_with_missing_labels_txt_renders_placeholders(
+    def test_stock_detector_with_missing_labels_txt_names_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """No COCO special case remains (class identity invariant): even
-        the stock detector name gets class_{id} placeholders if its
-        labels.txt is ever absent, exactly like any other model."""
+        the stock detector name has no names if its labels.txt is ever
+        absent, exactly like any other model."""
         _point_at(tmp_path, monkeypatch)
 
         names = cn.get_class_names('yolov11_small_trt_end2end')
 
         assert names == {}
-        assert cn.resolve_class_name('yolov11_small_trt_end2end', 0) == 'class_0'
+        with pytest.raises(ValueError, match='class 0'):
+            cn.resolve_class_name('yolov11_small_trt_end2end', 0)
 
     def test_an_unrecognized_model_with_no_labels_never_gets_coco_names(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The bug: a promoted model with no labels.txt (not
-        yet written, or removed) must render class_{id} placeholders,
-        never silently borrow COCO's vocabulary."""
+        yet written, or removed) has no names,
+        and never silently borrows COCO's vocabulary."""
         _point_at(tmp_path, monkeypatch)
 
         names = cn.get_class_names('some_promoted_model_v3')
 
         assert names == {}
-        assert cn.resolve_class_name('some_promoted_model_v3', 0) == 'class_0'
-        assert cn.resolve_class_name('some_promoted_model_v3', 0) != 'person'
+        with pytest.raises(ValueError, match='class 0'):
+            cn.resolve_class_name('some_promoted_model_v3', 0)
 
 
 class TestCaching:

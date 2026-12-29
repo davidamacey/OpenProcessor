@@ -9,6 +9,20 @@ Releases 0.2.0, 0.2.1 and 0.3.0 are published on GitHub; their entries below are
 the content of those tags. The entry headed `Pre-release 0.1.0` is the earliest private
 history of this codebase and was never published. This release is `[0.8.0]`.
 
+## [Unreleased]
+
+### Added
+
+- **Rotated boxes at ingest (stage `obb`, off by default).** A rotated-box model's objects become items with their upright bounds and their four corners, drawn on the photo; their class is the model's label, by name, under the detect filter and class rule of the ingest policy. A reprocess scope `obb` covers the photos stored before. The model is not part of a model group yet.
+
+### Changed
+
+- The people of the pose model follow the ingest policy's detect filter, as the detectors' boxes do: a person that `classes`, `exclude_classes`, `min_confidence`, `min_box_area_frac` or `max_per_image` leaves out is no longer stored. At ingest `max_per_image` counts the boxes of all models together.
+
+### Fixed
+
+- A file edited in place no longer keeps the earlier people beside the new ones.
+
 ## [0.8.0] - 2026-12-17
 
 This release moves the GPU work from NVIDIA Triton to a native Rust engine, which runs each network on a TensorRT engine built on the install's card or, where none is current, on its own GPU kernels. Entries marked **Breaking** change what a script, a setting or a command must use; the upgrade notes at the end of this section list who is affected, and `docs/releases/upgrade_0.7.0_to_0.8.0.md` lists every change and what the upgrade does with it.

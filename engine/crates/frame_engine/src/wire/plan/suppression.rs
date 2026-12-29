@@ -43,7 +43,8 @@ impl SuppressionSpec {
 
 const FIELDS: [&str; 4] = ["conf", "iou", "agnostic", "max_det"];
 
-/// The `suppression` of the detector at `at` (`detector`, `more_detectors[0]`, `region_detector`),
+/// The `suppression` of the detector at `at` (`detector`, `more_detectors[0]`, `region_detector`,
+/// `pose`, `obb`),
 /// when it names one.
 pub(super) fn parse(object: &[(String, Json)], at: &str) -> Parsed<Option<SuppressionSpec>> {
     let name = format!("{at}.suppression");

@@ -238,7 +238,8 @@ async fn the_hand_offs_come_in_the_python_order_and_each_stage_is_observed() {
     // round 2: one launch for the crop squares and the blur sums of the frame and each box
     assert_eq!(events[3], Event::Launch { writes: 1, blur: 4 });
     let text = b.flow.metrics.render();
-    // the ingest plan runs no face, expression, text, rendition, signals, region, pose or class branch
+    // the ingest plan runs no face, expression, text, rendition, signals, region, pose, obb or
+    // class branch
     let other = [
         "face_",
         "expression_",
@@ -247,6 +248,7 @@ async fn the_hand_offs_come_in_the_python_order_and_each_stage_is_observed() {
         "signals",
         "region",
         "pose",
+        "obb",
         "classify_",
     ];
     for stage in clock::ALL
@@ -876,6 +878,8 @@ async fn the_crop_jpegs_are_packed_as_bytes_elements() {
 
 #[path = "tests_admit.rs"]
 mod admit;
+#[path = "tests_box_reads.rs"]
+mod box_reads;
 #[path = "tests_classify.rs"]
 mod classify;
 #[path = "tests_combined.rs"]
@@ -894,6 +898,8 @@ mod host;
 mod keyed;
 #[path = "tests_late.rs"]
 mod late_round;
+#[path = "tests_obb.rs"]
+mod obb;
 #[path = "tests_pose.rs"]
 mod pose;
 #[path = "quality_tests.rs"]

@@ -56,6 +56,7 @@ from src.domain.frame_engine_detectors import (
     MAX_DETECTORS,
     CropClassifySpec,
     ExtraDetectorSpec,
+    ObbSpec,
     PoseSpec,
     RegionDetectorSpec,
     parse_crop_classify,
@@ -133,6 +134,7 @@ DECODED_NONE = 'none'
 EngineBranch = Literal[
     'detect',
     'pose',
+    'obb',
     'embed_frame',
     'embed_crops',
     'classify_crops',
@@ -146,7 +148,7 @@ EngineBranch = Literal[
 ENGINE_BRANCHES: tuple[EngineBranch, ...] = BRANCHES
 #: Branches this engine runs; the others in the plan vocabulary answer ``unsupported_branch``.
 BUILT_BRANCHES: frozenset[str] = frozenset(
-    {'detect', 'pose', 'embed_frame', 'embed_crops', 'classify_crops', 'faces', 'face_embed',
+    {'detect', 'pose', 'obb', 'embed_frame', 'embed_crops', 'classify_crops', 'faces', 'face_embed',
      'expressions', 'derivatives', 'ocr', 'region', 'signals'}
 )  # fmt: skip
 DERIVATIVES = 'derivatives'
@@ -206,6 +208,7 @@ _TOP_FIELDS = frozenset(
         'more_detectors',
         'region_detector',
         'pose',
+        'obb',
         'crop_classify',
     }
 )
@@ -301,6 +304,7 @@ class EnginePlan:
     more_detectors: tuple[ExtraDetectorSpec, ...] = ()
     region_detector: RegionDetectorSpec | None = None
     pose: PoseSpec | None = None
+    obb: ObbSpec | None = None
     crop_classify: CropClassifySpec | None = None
 
     def runs(self, branch: str) -> bool:
@@ -368,12 +372,10 @@ class EnginePlan:
             body[DERIVATIVES] = [r.to_json() for r in self.derivatives]
         if self.more_detectors:
             body['more_detectors'] = [e.to_json() for e in self.more_detectors]
-        if self.region_detector is not None:
-            body['region_detector'] = self.region_detector.to_json()
-        if self.pose is not None:
-            body['pose'] = self.pose.to_json()
-        if self.crop_classify is not None:
-            body['crop_classify'] = self.crop_classify.to_json()
+        for name in ('region_detector', 'pose', 'obb', 'crop_classify'):
+            spec = getattr(self, name)
+            if spec is not None:
+                body[name] = spec.to_json()
         return json.dumps(body, sort_keys=True)
 
 
@@ -511,14 +513,13 @@ def _region_detector(raw: Any) -> RegionDetectorSpec:
     return RegionDetectorSpec(model, size, fill, floor, _suppression(r, where))
 
 
-_POSE_FIELDS = frozenset({'model', 'input_size', 'letterbox_fill', 'suppression'})
+_WHOLE_FRAME_FIELDS = frozenset({'model', 'input_size', 'letterbox_fill', 'suppression'})
 
 
-def _pose(raw: Any) -> PoseSpec:
-    where = 'pose'
-    p = _obj(raw, where, _POSE_FIELDS)
-    model, size, fill = _detector_fields(p, where)
-    return PoseSpec(model, size, fill, _suppression(p, where))
+def _whole_frame[T: (PoseSpec, ObbSpec)](raw: Any, where: str, spec: type[T]) -> T:
+    body = _obj(raw, where, _WHOLE_FRAME_FIELDS)
+    model, size, fill = _detector_fields(body, where)
+    return spec(model, size, fill, _suppression(body, where))
 
 
 def _embed(raw: Any) -> EmbedSpec:
@@ -696,24 +697,32 @@ def _check_detectors(plan: EnginePlan) -> None:
         raise EnginePlanError('bad_field', 'detector')
 
 
-def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
+#: The branches whose own models find boxes, after the detector's in the crop list, in this order.
+_OWN_BOX_BRANCHES = ('pose', 'obb')
+
+
+def _check_box_sources(plan: EnginePlan, *, has_boxes: bool) -> None:
+    """Where the plan's boxes come from: the detector's, the pose model's after them and the upright
+    bounds of the rotated boxes after those, or else the request's stored boxes."""
     runs = plan.runs
+    own = [b for b in _OWN_BOX_BRANCHES if runs(b)]
     if has_boxes and runs('detect'):
         raise EnginePlanError('boxes_with_detect')
-    if has_boxes and runs('pose'):
-        raise EnginePlanError('boxes_with_detect', 'pose')
+    if has_boxes and own:
+        raise EnginePlanError('boxes_with_detect', own[0])
     if runs('region') and not has_boxes:
         raise EnginePlanError('region_detector_needs_boxes')
     # the branches that read the crop list
     crops_read = runs('embed_crops') or runs('classify_crops')
     if has_boxes and not (crops_read or runs('region') or plan.crops == 'inline'):
         raise EnginePlanError('unused_boxes')
-    # The crop list: the detector's boxes, the pose model's boxes after them, or the given boxes.
-    rects = runs('detect') or runs('pose') or has_boxes
-    if crops_read and not rects:
+    if (crops_read or plan.crops == 'inline') and not (runs('detect') or own or has_boxes):
         raise EnginePlanError('missing_dependency', 'detect')
-    if plan.crops == 'inline' and not rects:
-        raise EnginePlanError('missing_dependency', 'detect')
+
+
+def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
+    runs = plan.runs
+    _check_box_sources(plan, has_boxes=has_boxes)
     if runs('face_embed') and not runs('faces'):
         raise EnginePlanError('missing_dependency', 'faces')
     _check_settings(plan, 'faces', plan.faces)
@@ -730,6 +739,7 @@ def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
     _check_settings(plan, 'embed_crops', plan.crop_embed, field='crop_embed')
     _check_settings(plan, 'region', plan.region_detector, field='region_detector')
     _check_settings(plan, 'pose', plan.pose)
+    _check_settings(plan, 'obb', plan.obb)
     _check_settings(plan, 'classify_crops', plan.crop_classify, field='crop_classify')
     _check_detectors(plan)
     if plan.embed_classes is not None and (
@@ -814,7 +824,8 @@ def parse_plan(text: str | bytes, *, has_boxes: bool, derived_work: bool = False
         region_detector=(
             _region_detector(body['region_detector']) if 'region_detector' in body else None
         ),
-        pose=_pose(body['pose']) if 'pose' in body else None,
+        pose=_whole_frame(body['pose'], 'pose', PoseSpec) if 'pose' in body else None,
+        obb=_whole_frame(body['obb'], 'obb', ObbSpec) if 'obb' in body else None,
         crop_classify=(
             parse_crop_classify(body['crop_classify'], CROP_RECIPES, EnginePlanError)
             if 'crop_classify' in body
@@ -870,6 +881,7 @@ __all__ = [
     'ExtraDetectorSpec',
     'FaceSpec',
     'GivenFace',
+    'ObbSpec',
     'OcrSpec',
     'PoseSpec',
     'RegionDetectorSpec',

@@ -121,8 +121,9 @@ class TestGet:
         assert rows['clustering']['needs_any'] == []
         assert (rows['embed_crops']['needs'], rows['embed_crops']['needs_any']) == (
             [],
-            ['detect', 'pose'],
+            ['detect', 'pose', 'obb'],
         )
+        assert rows['obb']['needed_by'] == ['classify', 'embed_crops']
         assert rows['detect']['needed_by'] == ['classify', 'region', 'embed_crops', 'plates']
         assert rows['pose']['needed_by'] == ['classify', 'embed_crops']
         assert rows['clustering']['label']
@@ -135,9 +136,9 @@ class TestGet:
         }
         assert [a['key'] for a in body['always']] == ['decode', 'thumbnails', 'metadata']
         assert [x['key'] for x in body['linked']] == ['plate_text', 'vlm', 'video']
-        # no preset turns on poses or prompts, so a project on the default choice has those two off
+        # no preset turns on classification, poses, rotated boxes or prompts, so the default choice has them off
         off = {e['feature'] for e in body['effects'] if not e['available']}
-        assert off == {'classification', 'poses', 'prompt_objects'}
+        assert off == {'classification', 'poses', 'prompt_objects', 'rotated_boxes'}
         assert all(e['sentence'] for e in body['effects'] if not e['available'])
         assert all(e['sentence'] is None for e in body['effects'] if e['available'])
         assert body['staged'] is False

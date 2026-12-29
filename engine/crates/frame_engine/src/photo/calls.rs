@@ -478,8 +478,8 @@ fn asked(spec: &SuppressionSpec) -> CallSuppression {
 }
 
 /// What `plan` asks each detector's suppression to use, by the owner of the detector's calls: the
-/// main detector (`detect`), each later one ([`detect::later_owner`]), the region detector and the
-/// pose model (`pose`).
+/// main detector (`detect`), each later one ([`detect::later_owner`]), the region detector, the
+/// pose model (`pose`) and the oriented-box model (`obb`).
 /// A detector the plan asks nothing of is not listed.
 pub fn asked_by(plan: &EnginePlan) -> Vec<(&'static str, CallSuppression)> {
     let mut out = Vec::new();
@@ -500,6 +500,9 @@ pub fn asked_by(plan: &EnginePlan) -> Vec<(&'static str, CallSuppression)> {
     }
     if let Some(s) = plan.pose.as_ref().and_then(|p| p.suppression.as_ref()) {
         out.push(("pose", asked(s)));
+    }
+    if let Some(s) = plan.obb.as_ref().and_then(|p| p.suppression.as_ref()) {
+        out.push(("obb", asked(s)));
     }
     out
 }

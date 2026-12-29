@@ -69,6 +69,7 @@ from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.ingest_classify_write import write_group_opinions
 from src.services.curation.ingest_detector_items import detector_identity
 from src.services.curation.ingest_group_rows import (
+    box_model_ledgers,
     classify_ledger,
     face_rule,
     grown_photos,
@@ -77,7 +78,6 @@ from src.services.curation.ingest_group_rows import (
     library_photos,
     new_items,
     photo_rows,
-    pose_ledger,
     replaced_photos,
     text_written,
 )
@@ -164,9 +164,9 @@ if TYPE_CHECKING:
     from src.domain.capture_metadata import CaptureMetadata
     from src.domain.content_ref import ContentRef
     from src.services.curation.ingest import CurationIngestService
+    from src.services.curation.ingest_box_models import BoxModelOrigin
     from src.services.curation.ingest_classify_items import ClassifyOrigin
     from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
-    from src.services.curation.ingest_pose_items import PoseOrigin
     from src.services.record.attach import AttachOutcome
 
 
@@ -295,9 +295,9 @@ class PreparedImage:
     """The import that brought some of the objects (its boxes sit beside the detector's)."""
     replaces: Replaces | None = None
     """What a re-run replaces on this stored photo (``ctx.created`` is False)."""
-    pose: PoseOrigin | None = None
-    """The pose model that ran on this photo: the box origin of its people among the items, and the ``pose``
-    ledger row's ``done`` (``None``: no pose pass ran on this photo in this call)."""
+    box_models: tuple[BoxModelOrigin, ...] = ()
+    """The pose and rotated-box models that ran on this photo in this call: the box origins of their items, and
+    the ``done`` of their ledger rows."""
     video_still: VideoStillOrigin | None = None
     """The finders of the boxes of a video's kept still, when this photo is one (a send from a library's video)."""
     box_exposures: list[tuple[float, float] | None] | None = None
@@ -338,7 +338,7 @@ async def prepare_image(
     open_vocab: OpenVocabOrigin | None = None,
     import_origin: ImportOrigin | None = None,
     replaces: Replaces | None = None,
-    pose: PoseOrigin | None = None,
+    box_models: tuple[BoxModelOrigin, ...] = (),
     video_still: VideoStillOrigin | None = None,
     classify: ClassifyOrigin | None = None,
 ) -> PreparedImage | IndexOutcome:
@@ -357,7 +357,7 @@ async def prepare_image(
     box_vars: list[float | None] = [frame.box_var(item) for item in items]
     return PreparedImage(
         ctx, items, cids, bnorms, full_var, box_vars, whole_frame_embedding,
-        detector_errors or [], open_vocab, import_origin, replaces, pose, video_still,
+        detector_errors or [], open_vocab, import_origin, replaces, box_models, video_still,
         [frame.box_exposure(item) for item in items], classify,
     )  # fmt: skip
 
@@ -821,7 +821,7 @@ async def _store_group(
             [*new_items(prepared, group, attached), *kept_items(prepared, group, attached)],
             context,
         )
-    ledger += await pose_ledger(session, group, detectors, pose_on=service.recipe.runs('pose'))
+    ledger += await box_model_ledgers(session, group, detectors, service.recipe)
     ledger += await classify_ledger(
         session,
         group,
@@ -956,14 +956,14 @@ async def index_items(
     open_vocab: OpenVocabOrigin | None = None,
     import_origin: ImportOrigin | None = None,
     replaces: Replaces | None = None,
-    pose: PoseOrigin | None = None,
+    box_models: tuple[BoxModelOrigin, ...] = (),
     video_still: VideoStillOrigin | None = None,
 ) -> IndexOutcome:
     """Embed, score and store ``items`` (and the photo, when ``ctx.created``) for one decoded
     image: a group of one through :func:`commit_group`. ``open_vocab`` names the run when an
     open-vocabulary run found the items; ``import_origin`` the dataset import that brought some
     of them (their box origin is its pair); ``replaces`` the earlier output of a re-run that the
-    stored photo loses first; ``pose`` the pose model whose people are among the items;
+    stored photo loses first; ``box_models`` the models whose items are among them;
     ``video_still`` the finders of the boxes when the photo is a kept still of a video."""
     await require_encoder_for(*encoder_targets())
     prepared = await prepare_image(
@@ -974,7 +974,7 @@ async def index_items(
         open_vocab=open_vocab,
         import_origin=import_origin,
         replaces=replaces,
-        pose=pose,
+        box_models=box_models,
         video_still=video_still,
     )
     if isinstance(prepared, IndexOutcome):

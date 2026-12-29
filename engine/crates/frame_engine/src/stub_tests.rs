@@ -6,6 +6,9 @@ use crate::admission::RequestClock;
 use crate::pipeline::RequestState;
 use crate::wire::parse_plan;
 
+#[path = "stub_obb_tests.rs"]
+mod obb;
+
 const FRAME: &str = r#"{"version": 1, "branches": ["detect", "embed_frame"], "detector": {"model": "d", "input_size": 640, "letterbox_fill": 114}, "embed": {"model": "pe", "size": 336}}"#;
 const WITH_POSE: &str = r#"{"version": 1, "branches": ["detect", "pose"], "detector": {"model": "d", "input_size": 640, "letterbox_fill": 114}, "pose": {"model": "p", "input_size": 640, "letterbox_fill": 114}}"#;
 const INGEST: &str = r#"{"version": 1, "branches": ["detect", "embed_frame", "embed_crops"], "crops": "inline", "detector": {"model": "d", "input_size": 640, "letterbox_fill": 114}, "embed": {"model": "pe", "size": 336}, "crop_embed": {"model": "c", "size": 224, "batch": 32}}"#;

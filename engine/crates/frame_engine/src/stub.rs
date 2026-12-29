@@ -81,7 +81,8 @@ use std::sync::Arc;
 #[path = "stub_detectors.rs"]
 mod detectors;
 use detectors::{
-    Found, classify_tensor, detect_tensor, given_rect_tensor, pose_tensor, region_tensor,
+    Found, classify_tensor, detect_tensor, given_rect_tensor, obb_tensor, pose_tensor,
+    region_tensor,
 };
 
 const PREFIX: &[u8] = b"stub:";
@@ -400,6 +401,7 @@ fn tensor(
         .or_else(|| expression_tensor(name, plan, frame))
         .or_else(|| region_tensor(name, rows))
         .or_else(|| pose_tensor(name))
+        .or_else(|| obb_tensor(name))
         .or_else(|| classify_tensor(name, rows, plan))
     {
         return t;
@@ -468,12 +470,12 @@ fn plain_answer(
         None => plan.detector.as_ref().map(detections).transpose()?,
     };
     let det = main.map(|d| Found::new(plan, d, frame)).transpose()?;
-    // a plan with the pose model and no detector cuts its crops from the people the stub finds: no one
-    let poses_only = pic.is_none() && det.is_none() && plan.runs("pose");
+    // a plan with `pose` or `obb` and no detector cuts its crops from what the stub finds: nothing
+    let own_only = pic.is_none() && det.is_none() && (plan.runs("pose") || plan.runs("obb"));
     let rows = match (pic, &photo.boxes) {
         (Some(p), _) => p.rows(),
         (None, Some(stored)) => stored.len(),
-        (None, None) if poses_only => 0,
+        (None, None) if own_only => 0,
         (None, None) => DETECTIONS * det.as_ref().map_or(1, |f| 1 + f.later.len()),
     };
     let orientation = pic.map_or(STORED_ORDER, |p| p.orientation);
@@ -506,7 +508,7 @@ fn plain_answer(
             i64::from(frame.0),
             i64::from(frame.1),
         )),
-        None if poses_only => Some(Vec::new()),
+        None if own_only => Some(Vec::new()),
         None => None,
     };
     outputs.extend(

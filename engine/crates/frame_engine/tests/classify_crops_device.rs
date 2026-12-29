@@ -6,59 +6,33 @@
 //! `CUDA_VISIBLE_DEVICES=2 cargo test -p frame_engine --features gpu-tests --test classify_crops_device`.
 #![cfg(feature = "gpu-tests")]
 
+mod classifier_rig;
+mod photo_rig;
 mod yolo_card;
 
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bytes::Bytes;
 use frame_engine::admission::RequestClock;
-use frame_engine::branches::ocr::ctc::CtcDecoder;
-use frame_engine::colour::ColourStep;
-use frame_engine::engine::Gpu;
-use frame_engine::metrics::Metrics;
-use frame_engine::photo::budget::{GpuBudget, HostDecodeBudget};
-use frame_engine::photo::read::KeyedRoots;
-use frame_engine::photo::{PhotoFlow, PhotoSettings};
 use frame_engine::pipeline::{ImageInput, Photo, PhotoAnswer, RequestState, Tensor};
 use frame_engine::repository::ModelRepository;
 use frame_engine::wire::branch_status::BranchState;
 use frame_engine::wire::parse_plan;
 use gpu_nn::net::fp16::Precision;
-use prometheus_client::metrics::gauge::Gauge;
 use yolors::arch::{Spec, Task};
 use yolors::manifest::Manifest;
 use yolors::reference::{Tensor as Reference, Weights, forward};
 
-use self::yolo_card::{Card, classifier_repository};
+use self::classifier_rig::classifier_repository;
+use self::photo_rig::photo_flow;
+use self::yolo_card::Card;
 
 const NAME: &str = "classifier_under_test";
 /// The device tolerance of `yolors` for a classifier in FP32 (`yolors/tests/device_gpu.rs`).
 const WITHIN: f32 = 1e-4;
-
-fn photo_flow(gpu: Gpu, metrics: Arc<Metrics>) -> PhotoFlow<Gpu, GpuBudget> {
-    PhotoFlow {
-        device: Arc::new(gpu),
-        budget: GpuBudget::new(1, 1 << 30, 5.0, Gauge::default()),
-        host: HostDecodeBudget::new(64 << 20, 5.0, Gauge::default()),
-        settings: PhotoSettings {
-            min_megapixels: 0.0,
-            max_megapixels: 100.0,
-            decoders: op_config::formats::decoders_of_setting(None).expect("every decoder"),
-            budget_bytes: 1 << 30,
-            budget_wait: Duration::from_secs(5),
-            slab_wait: Duration::from_secs(5),
-            window: 4 << 20,
-            keyed: Arc::new(KeyedRoots::none()),
-        },
-        metrics,
-        colour: ColourStep::new(2, Gauge::default()),
-        dictionary: Arc::new(CtcDecoder::from_text("a\n")),
-        derived: None,
-    }
-}
 
 /// The whole `side` square picture and its middle quarter as the given boxes, `top_k` classes each,
 /// one box a call.

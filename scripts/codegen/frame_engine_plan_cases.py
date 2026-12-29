@@ -27,6 +27,8 @@ REGION = {
 }
 #: The key-point model of the branch ``pose``: its own letterbox of the whole photo.
 POSE = {'model': 'pose_model', 'input_size': 640, 'letterbox_fill': 114}
+#: The rotated-box model of the branch ``obb``: the same settings, at its own input size.
+OBB = {'model': 'obb_model', 'input_size': 1024, 'letterbox_fill': 114}
 EMBED = {'model': 'pe', 'size': 336}
 CROP_EMBED = {'model': 'pe_crop', 'size': 224, 'batch': 32}
 #: The classifier of the branch ``classify_crops``; every field is written.
@@ -299,6 +301,27 @@ def _valid() -> list[tuple[str, str, bool]]:
             _plan(**_pose({**POSE, 'suppression': {'conf': 0.5, 'max_det': 10}})),
             False,
         ),
+        ('obb_alone', _plan(**_obb(OBB)), False),
+        ('obb_alone_with_inline_crops', _plan(**{**_obb(OBB), 'crops': 'inline'}), False),
+        (
+            'obb_alone_with_embedded_crops',
+            _plan(branches=['obb', 'embed_crops'], detector=None, embed=None, obb=OBB),
+            False,
+        ),
+        ('obb_beside_detect', _plan(branches=['detect', 'obb'], crops='none', obb=OBB), False),
+        (
+            'obb_beside_detect_and_pose_with_embedded_crops',
+            _plan(
+                branches=['detect', 'pose', 'obb', 'embed_crops'], embed=None, pose=POSE, obb=OBB
+            ),
+            False,
+        ),
+        (
+            'obb_with_its_own_suppression',
+            _plan(**_obb({**OBB, 'suppression': {'conf': 0.5, 'max_det': 10}})),
+            False,
+        ),
+        ('classify_after_obb_alone', _classify(CROP_CLASSIFY, 'obb'), False),
         ('classify_after_detect', _classify(), False),
         ('classify_after_pose_alone', _classify(CROP_CLASSIFY, 'pose'), False),
         ('classify_after_detect_and_pose', _classify(CROP_CLASSIFY, 'detect', 'pose'), False),
@@ -345,6 +368,10 @@ def _pose(settings: Any) -> dict[str, Any]:
     return {'branches': ['pose'], 'detector': None, 'crops': 'none', 'pose': settings}
 
 
+def _obb(settings: Any) -> dict[str, Any]:
+    return {'branches': ['obb'], 'detector': None, 'crops': 'none', 'obb': settings}
+
+
 def _classify(settings: Any = CROP_CLASSIFY, *boxes_of: str, **over: Any) -> str:
     """A classify plan over the boxes of ``boxes_of`` (the detector when none is named), ``over``
     applied to the plan."""
@@ -354,6 +381,8 @@ def _classify(settings: Any = CROP_CLASSIFY, *boxes_of: str, **over: Any) -> str
         body['detector'] = None
     if 'pose' in branches:
         body['pose'] = POSE
+    if 'obb' in branches:
+        body['obb'] = OBB
     body.update(over)
     return _plan(**body)
 
@@ -812,6 +841,24 @@ def _faults() -> list[tuple[str, str, bool]]:
             _plan(**{**_pose(POSE), 'crops': 'inline', 'if_detected': {'ocr': [0]}}),
             False,
         ),
+        ('boxes_with_obb', _plan(**_obb(OBB)), True),
+        (
+            'boxes_with_obb_and_crops',
+            _plan(branches=['embed_frame', 'embed_crops', 'obb'], detector=None, obb=OBB),
+            True,
+        ),
+        ('obb_without_its_settings', _plan(branches=['obb'], detector=None, crops='none'), False),
+        (
+            'obb_settings_without_the_branch',
+            _plan(branches=['embed_frame'], detector=None, crops='none', obb=OBB),
+            False,
+        ),
+        *_missing_field_cases('obb', OBB, _obb, False),
+        ('obb_unknown_field', _plan(**_obb({**OBB, 'angle': 0})), False),
+        ('obb_not_an_object', _plan(**_obb('obb_model')), False),
+        ('obb_model_empty', _plan(**_obb({**OBB, 'model': ''})), False),
+        ('obb_size_over_range', _plan(**_obb({**OBB, 'input_size': 4097})), False),
+        ('obb_fill_over_range', _plan(**_obb({**OBB, 'letterbox_fill': 256})), False),
         ('classify_without_boxes', _given_classify(), False),
         ('classify_without_its_settings', _classify(None), False),
         (
@@ -868,6 +915,7 @@ def _boundaries() -> list[tuple[str, str, bool]]:
     extra = _plan(more_detectors=[{**EXTRA, 'embed_classes': [0]}])
     region = _plan(branches=['region'], detector=None, crops='none', region_detector=REGION)
     pose = _plan(**_pose(POSE))
+    obb = _plan(**_obb(OBB))
     classify = _classify()
     conditional = _plan(
         branches=['detect', 'ocr'], embed=None, crops='none', ocr=OCR, if_detected={'ocr': [2]}
@@ -901,6 +949,8 @@ def _boundaries() -> list[tuple[str, str, bool]]:
         ('region_fill', region, ('region_detector', 'letterbox_fill'), 0, 255),
         ('pose_input_size', pose, ('pose', 'input_size'), 32, 4096),
         ('pose_fill', pose, ('pose', 'letterbox_fill'), 0, 255),
+        ('obb_input_size', obb, ('obb', 'input_size'), 32, 4096),
+        ('obb_fill', obb, ('obb', 'letterbox_fill'), 0, 255),
         ('classify_size', classify, ('crop_classify', 'size'), 16, 4096),
         ('classify_batch', classify, ('crop_classify', 'batch'), 1, 1024),
         ('classify_top_k', classify, ('crop_classify', 'top_k'), 1, 5),
@@ -1064,6 +1114,8 @@ def _suppression_plan(site: str, value: Any) -> tuple[str, bool]:
         return _plan(more_detectors=[{**EXTRA, 'suppression': value}]), False
     if site == 'pose':
         return _plan(**_pose({**POSE, 'suppression': value})), False
+    if site == 'obb':
+        return _plan(**_obb({**OBB, 'suppression': value})), False
     return _plan(**_region({**REGION, 'suppression': value})), True
 
 
@@ -1101,7 +1153,7 @@ _SUPPRESSION_REFUSED: dict[str, Any] = {
 
 def _suppression_cases() -> list[tuple[str, str, bool]]:
     cases: list[tuple[str, str, bool]] = []
-    for site in ('detector', 'more_detectors', 'region_detector', 'pose'):
+    for site in ('detector', 'more_detectors', 'region_detector', 'pose', 'obb'):
         for name, value in _SUPPRESSION_VALID.items():
             text, has_boxes = _suppression_plan(site, value)
             cases.append((f'suppression_{site}_{name}', text, has_boxes))

@@ -18,11 +18,12 @@ use crate::row::AnswerEvidence;
 /// The outputs that hold decisions (classes, counts, texts, the size), not float measurements;
 /// every BOOL output joins them by its datatype. What follows the float boxes (crop sums, JPEG
 /// bytes) is left out: it can move with a box's last digit.
-const DISCRETE: [&str; 11] = [
+const DISCRETE: [&str; 12] = [
     "crop_class_ids",
     "det_classes",
     "det_source",
     "face_overflow",
+    "obb_classes",
     "ocr_overflow",
     "ocr_texts",
     "pose_classes",

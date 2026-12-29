@@ -274,8 +274,8 @@ class TestRefusals:
             'near_duplicates': ('embed_frame',),
         }
         assert dict(STAGE_REQUIRES_ANY) == {
-            'embed_crops': ('detect', 'pose'),
-            'classify': ('detect', 'pose'),
+            'embed_crops': ('detect', 'pose', 'obb'),
+            'classify': ('detect', 'pose', 'obb'),
         }
 
     @pytest.mark.parametrize(
@@ -565,10 +565,11 @@ class TestEnginePlan:
 
     def test_the_full_library_runs_every_branch_of_a_library_ingest(self) -> None:
         choice = resolve_choice('library', preset='full', allowed=faces_switch(True))
-        # ``pose`` is an engine branch that no preset sets (plan 13 section 4.6)
+        # ``pose`` and ``obb`` are engine branches that no preset sets (plan 13 section 4.6)
         assert set(engine_branches(choice)) == ALLOWED['library_ingest'] - {
             'region',
             'pose',
+            'obb',
             'classify_crops',
         }
         every = resolve_choice(
@@ -605,6 +606,7 @@ class TestEffects:
             'classification',
             'poses',
             'prompt_objects',
+            'rotated_boxes',
         }
         assert set(states) == set(FEATURE_NEEDS)
 

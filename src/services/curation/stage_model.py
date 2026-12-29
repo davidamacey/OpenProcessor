@@ -1,7 +1,7 @@
 """Whether the model of a stage that loads on first use is installed: a version folder of the model repository that
-holds the manifest and the weights the engine serves. These are the stages ``pose`` (``OP_POSE_MODEL``) and
-``classify`` (``ServedModels.CLASSIFY_MODEL``, which also needs its label names: a class number is never used as a
-name).
+holds the manifest and the weights the engine serves. These are the stages ``pose`` (``OP_POSE_MODEL``), ``obb``
+(``OP_OBB_MODEL``) and ``classify`` (``ServedModels.CLASSIFY_MODEL``). ``obb`` and ``classify`` also need their
+label names: a class number is never used as a name.
 
 The stage of a project's choice needs it. A stored choice that names the stage while the model is not installed is
 refused at ingest (409 ``processing_invalid`` with the reason ``model_missing``), never run without it.
@@ -21,11 +21,19 @@ from src.services.models.model_repository import checked_model_name, resolve_loa
 from src.utils.class_names import get_class_names
 
 
-ModelStage = Literal['pose', 'classify']
+ModelStage = Literal['pose', 'obb', 'classify']
+
+
+def _model_of(stage: ModelStage) -> str:
+    return {
+        'pose': ServedModels.POSE_MODEL,
+        'obb': ServedModels.OBB_MODEL,
+        'classify': ServedModels.CLASSIFY_MODEL,
+    }[stage]
 
 
 def _installed(stage: ModelStage) -> bool:
-    model = ServedModels.POSE_MODEL if stage == 'pose' else ServedModels.CLASSIFY_MODEL
+    model = _model_of(stage)
     try:
         name = checked_model_name(model)
     except ValueError:
@@ -36,12 +44,18 @@ def _installed(stage: ModelStage) -> bool:
     versions = existing_versions(directory)
     if not versions or not is_native_model(directory / str(max(versions))):
         return False
-    return stage != 'classify' or bool(get_class_names(name))
+    return bool(get_class_names(name))  # a model with no labels names nothing
 
 
 async def stage_model_installed(stage: ModelStage) -> bool:
     """Whether the latest version of the stage's model is in the repository, read off the event loop."""
     return await asyncio.to_thread(_installed, stage)
+
+
+async def stage_model_labels(stage: ModelStage) -> list[str]:
+    """The names the stage's model gives its classes (none when it has no label file), read off the event loop."""
+    names = await asyncio.to_thread(get_class_names, _model_of(stage))
+    return list(names.values())
 
 
 async def require_stage_model(stage: ModelStage, status: int = 409) -> None:
@@ -54,4 +68,4 @@ async def require_stage_model(stage: ModelStage, status: int = 409) -> None:
         raise refused(ChoiceError('model_missing', stage), status)
 
 
-__all__ = ['ModelStage', 'require_stage_model', 'stage_model_installed']
+__all__ = ['ModelStage', 'require_stage_model', 'stage_model_installed', 'stage_model_labels']
