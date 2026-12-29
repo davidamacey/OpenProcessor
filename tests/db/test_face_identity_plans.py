@@ -25,10 +25,13 @@ from src.db.repos.vector_stream import vectors_by_keys_sql
 pytestmark = pytest.mark.db
 
 
+PROJECT_FACES = 'ix_faces_project_key|uq_faces_face_id'
+
 # (case, index that must appear, large tables never scanned, statement)
 CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
-    ('face count', 'ix_faces_project_key', ('faces',), str(repo._COUNT_FACES)),
-    ('grouping faces', 'ix_faces_project_key', ('faces',), str(repo._FACES)),
+    # both indexes begin with the project and read the same rows: the planner takes either at the same cost
+    ('face count', PROJECT_FACES, ('faces',), str(repo._COUNT_FACES)),
+    ('grouping faces', PROJECT_FACES, ('faces',), str(repo._FACES)),
     ('faces of photos', 'ix_faces_photo_key', ('faces',), str(repo._FACES_OF_PHOTOS)),
     ('faces by key', 'pk_faces', ('faces',), str(repo._FACES_BY_KEY)),
     ('faces with a person', 'ix_face_state_project_id|ix_face_state_person_entity_key', ('face_state',), str(repo._FACE_PEOPLE)),
