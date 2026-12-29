@@ -36,6 +36,8 @@ REPROCESS_VOCABULARY: dict = {
         for i, label in [
             ('detect', 'Find objects'),
             ('pose', 'Poses'),
+            ('obb', 'Rotated boxes'),
+            ('classify', 'Classification'),
             ('open_vocab', 'Find by description'),
             ('region', 'Region stage'),
             ('vlm', 'Vision model'),

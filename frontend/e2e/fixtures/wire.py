@@ -225,6 +225,9 @@ _EXPLICIT: dict[str, Any] = {
     'detector_class_name': 'sedan',
     'detector_class_id': 8,
     'detector_confidence': 0.72,
+    # What a crop classifier answered; null when none ran on the item.
+    'classifier_class_name': None,
+    'classifier_confidence': None,
     'probe_pred_class': 'sedan',
     'probe_pred_class_id': 42,
     'probe_pred_entropy': 0.12,
@@ -288,6 +291,8 @@ _EXPLICIT: dict[str, Any] = {
     'origin_item_id': None,
     'origin_image_id': None,
     'origin_split': None,
+    # The four corners of a rotated box; null on an upright one.
+    'obb_corners': None,
     # A pose item's key points, and the second of a copied still in its video; null on a plain item.
     'keypoints': None,
     'origin_t_s': None,

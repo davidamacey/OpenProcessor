@@ -611,6 +611,8 @@ def test_reprocess_confirm_on_cluster_selection(stub, page, app_url):
         [
             'Find objects',
             'Poses',
+            'Rotated boxes',
+            'Classification',
             'Find by description',
             'Region stage',
             'Vision model',
