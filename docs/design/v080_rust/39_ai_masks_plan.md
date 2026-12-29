@@ -1239,7 +1239,7 @@ how to correct, how to send a crop for finer edges, the licence sentence; with s
    every clause: no military, nuclear, weapons or espionage use, by you or by an app you let in; privacy and trade
    laws apply to the use; no reverse engineering; you carry the cost if a third party sues Meta over your use; the
    licence ends if you sue over the model or break the terms, and then the model must be deleted; Meta can change the
-   terms. Default: **yes**, since the product already installs this model under it.
+   terms. **Answered 28 Dec 2026: yes**, for the product and the owner's other apps.
 2. **May a changed copy of sam3rs be pushed to a public fork, and offered to its author as a pull request?** This is
    only about the **box** (and prompts at several times). Today: **not approved**, and nothing waits for it. The
    other way to a box is `msk-second-model`.
