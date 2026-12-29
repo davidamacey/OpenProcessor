@@ -294,8 +294,7 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
    ten `audit clean: <service>` lines**, one per image, and the Trivy result of all ten (without `trivy`
    a dry run only warns and skips the scan), before step 6. Trivy unpacks images under `TMPDIR`: name a
    folder with about 60 GB free. A dry run only warns about a dirty tree (it builds the committed
-   revision); `--push` refuses one. Never pass `--allow-dirty` with `--push`: it skips the clean-tree and
-   tag checks. Note the `OS_PACKAGES_REFRESH=` value the log prints.
+   revision); `--push` refuses one, and refuses `--allow-dirty` too. Note the `OS_PACKAGES_REFRESH=` value the log prints.
 6. Push images and pin them: `docker login`, then
    `scripts/release/build_and_publish.sh --push --os-refresh <the value of step 5>` (the value keeps the
    OS upgrade layers the dry run scanned; `make release` takes today's date). A dirty tree is refused, and

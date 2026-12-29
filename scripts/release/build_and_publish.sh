@@ -7,7 +7,7 @@
 # build cache, gates on a Trivy CRITICAL,HIGH scan, and -- only with --push --
 # pushes digest-pinned tags and writes images.lock (plus images.lock.sha256)
 # for the installer to verify against. images.lock pins every image an
-# install can pull: the five built here and the third-party ones (vLLM,
+# install can pull: the ones built here and the third-party ones (vLLM,
 # MLflow, monitoring), whose upstream tags are resolved to
 # digests at release time. Key names come from scripts/lib/image_keys.sh,
 # the same table the installer reads.
@@ -130,7 +130,7 @@ Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only|--s
   --only LIST         comma-separated subset of: api,server,export,ml,segmenter,frame_engine,trainer,library_render,cropwright,postgres
   --version vX.Y.Z    override the VERSION file (must equal it unless --allow-dirty)
   --namespace NAME    override OP_IMAGE_NAMESPACE (default: davidamacey)
-  --allow-dirty       skip the clean-worktree / VERSION-tag gate (local testing only)
+  --allow-dirty       skip the VERSION match of --version (local testing only; refused with --push)
   --rev REV           committed revision to build from (default HEAD); never the working tree
   --local-tag-suffix  append -SUF to every local tag, for a throwaway proof build
   --scan-severity L   Trivy severities whose fixable findings fail the gate (default CRITICAL,HIGH, as CI; --push needs CRITICAL)
@@ -233,6 +233,10 @@ if [[ "$MODE" == push && ",${SCAN_SEVERITY}," != *",CRITICAL,"* ]]; then
     exit "$EXIT_MISUSE"
 fi
 
+if [[ "$MODE" == push && "$ALLOW_DIRTY" == true ]]; then
+    err "--push does not take --allow-dirty: a pushed release must pass the clean-worktree and tag gates"
+    exit "$EXIT_MISUSE"
+fi
 if [[ "$NO_SCAN" == true && "$MODE" != dry-run ]]; then
     err "--no-scan is valid only with --dry-run: a push always scans"
     exit "$EXIT_MISUSE"
@@ -279,7 +283,7 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     exit "$EXIT_GATE"
 fi
 
-if [[ "$MODE" == "push" && "$ALLOW_DIRTY" != true ]]; then
+if [[ "$MODE" == "push" ]]; then
     if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
         err "worktree is dirty -- a pushed release must be reproducible from a committed tree"
         exit "$EXIT_GATE"

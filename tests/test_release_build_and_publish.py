@@ -262,6 +262,14 @@ def test_dirty_worktree_allowed_for_dry_run_with_allow_dirty(sandbox: Path, fake
     assert result.returncode == 0, result.stderr
 
 
+def test_push_with_allow_dirty_is_refused_before_any_build(sandbox: Path, fake_bin: Path) -> None:
+    result = _run(sandbox, fake_bin, ['--push', '--only', 'api', '--allow-dirty'])
+    assert result.returncode == 2, result.stderr
+    assert '--push does not take --allow-dirty' in result.stderr
+    assert not (fake_bin.parent / 'docker_calls.log').exists()
+    assert not (sandbox / 'images.lock').exists()
+
+
 def test_version_tag_mismatch_is_a_gate_failure(sandbox: Path, fake_bin: Path) -> None:
     result = _run(sandbox, fake_bin, ['--push', '--only', 'api', '--version', 'v9.9.9'])
     assert result.returncode == 1
