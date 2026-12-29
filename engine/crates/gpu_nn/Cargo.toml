@@ -61,6 +61,11 @@ harness = false
 required-features = ["kernels"]
 
 [[bench]]
+name = "argmax_speed"
+harness = false
+required-features = ["kernels"]
+
+[[bench]]
 name = "track_speed"
 harness = false
 required-features = ["kernels"]
@@ -88,6 +93,11 @@ required-features = ["kernels"]
 # The FP16 transposed convolution's launches on a card (tests/convt2_fp16_gpu.rs).
 [[test]]
 name = "convt2_fp16_gpu"
+required-features = ["kernels"]
+
+# The narrow arg-max kernel against the plain one on a card (tests/argmax_narrow_gpu.rs).
+[[test]]
+name = "argmax_narrow_gpu"
 required-features = ["kernels"]
 
 [dev-dependencies]

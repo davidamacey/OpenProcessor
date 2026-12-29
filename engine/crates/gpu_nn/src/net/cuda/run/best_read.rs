@@ -1,7 +1,8 @@
 //! The best value of every output row, taken on the card: the read of a classifier whose host wants
-//! each row's best class only (the OCR recogniser, 18,712 classes per time step). `norm_argmax_f32`
-//! runs on the session's stream after the pass and only its index and value per row are copied, where
-//! a full read ([`Bound::read_output`]) copies every row.
+//! each row's best class only (the OCR recogniser, 18,712 classes per time step). The arg-max
+//! (`kernels::norm::Norm::argmax`, `norm_argmax_f32` at that row length) runs on the session's
+//! stream after the pass and only its index and value per row are copied, where a full read
+//! ([`Bound::read_output`]) copies every row.
 //!
 //! A session that takes this read for every pass keeps its buffers ([`BestBuffers`]): the indices,
 //! the values and, with the guard, the flags are queued into one pinned block behind the arg-max and

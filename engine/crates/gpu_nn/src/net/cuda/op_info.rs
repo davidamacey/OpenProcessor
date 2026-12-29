@@ -5,6 +5,7 @@
 use super::lower::{DecodeOp, Op};
 use crate::kernels::NnKernels;
 use crate::kernels::convmma::Tile;
+use crate::kernels::norm::ARGMAX_NARROW_MAX;
 use crate::net::RowForm;
 use crate::net::fp16::Format;
 
@@ -115,20 +116,7 @@ impl Op {
             Self::MaxBlur(_) => &[(Conv, "conv_maxblur_f32")],
             Self::Window(_) => &[(Conv, "conv_window_f32")],
             Self::Attn(_) => &[(Yolo, "yolo_attn_f32")],
-            Self::Decode(d) if d.form == RowForm::Oriented => &[
-                (Norm, "norm_argmax_f32"),
-                (Norm, "norm_topk_select"),
-                (Yolo, "yolo_gather_scores_f32"),
-                (Norm, "norm_topk_select"),
-                (Obb, "obb_rows_topk_f32"),
-            ],
-            Self::Decode(_) => &[
-                (Norm, "norm_argmax_f32"),
-                (Norm, "norm_topk_select"),
-                (Yolo, "yolo_gather_scores_f32"),
-                (Norm, "norm_topk_select"),
-                (Yolo, "yolo_decode_rows_f32"),
-            ],
+            Self::Decode(d) => decode_entries(d),
             // cuBLASLt, not a kernel of an area.
             Self::Linear(_) | Self::Linear16(_) | Self::LinearGelu16(_) | Self::Load(_) => &[],
             Self::LayerNorm(_) => &[(Norm, "norm_layernorm_f32")],
@@ -143,6 +131,12 @@ impl Op {
             Self::Softmax(_) => &[(Norm, "norm_softmax_f32")],
             Self::Dfl(_) => &[(Yolo, "yolo_dfl_f32")],
             Self::ObbDecode(_) => &[(Obb, "obb_decode_f32")],
+            Self::ObbNms(n) if n.dims.nc <= ARGMAX_NARROW_MAX => &[
+                (Norm, "norm_argmax_small_f32"),
+                (Obb, "obb_suppress_f32"),
+                (Norm, "norm_topk_select"),
+                (Obb, "obb_rows_nms_f32"),
+            ],
             Self::ObbNms(_) => &[
                 (Norm, "norm_argmax_f32"),
                 (Obb, "obb_suppress_f32"),
@@ -152,6 +146,11 @@ impl Op {
             Self::Prelu(_) => &[(Conv, "conv_prelu_f32")],
             Self::BoxDecode(_) => &[(Yolo, "yolo_boxes_f32")],
             Self::Anchor(_) => &[(Anchor, "anchor_decode_f32")],
+            Self::Nms(n) if n.nc <= ARGMAX_NARROW_MAX => &[
+                (Norm, "norm_argmax_small_f32"),
+                (Yolo, "yolo_nms_f32"),
+                (Yolo, "yolo_rows_nms_f32"),
+            ],
             Self::Nms(_) => &[
                 (Norm, "norm_argmax_f32"),
                 (Yolo, "yolo_nms_f32"),
@@ -191,6 +190,43 @@ impl Op {
             Self::Rows16(r) if r.add => &[(Attn, "attn_addrows_f16")],
             Self::Rows16(_) => &[(Attn, "attn_setrows_f16")],
         }
+    }
+}
+
+/// The end-to-end decode's launches: the arg-max entry its class count takes (the launcher's
+/// rule, `Norm::argmax`).
+fn decode_entries(d: &DecodeOp) -> &'static [(NnKernels, &'static str)] {
+    use NnKernels::{Norm, Obb, Yolo};
+    let oriented = d.form == RowForm::Oriented;
+    match (oriented, d.dims.nc <= ARGMAX_NARROW_MAX) {
+        (false, true) => &[
+            (Norm, "norm_argmax_small_f32"),
+            (Norm, "norm_topk_select"),
+            (Yolo, "yolo_gather_scores_f32"),
+            (Norm, "norm_topk_select"),
+            (Yolo, "yolo_decode_rows_f32"),
+        ],
+        (false, false) => &[
+            (Norm, "norm_argmax_f32"),
+            (Norm, "norm_topk_select"),
+            (Yolo, "yolo_gather_scores_f32"),
+            (Norm, "norm_topk_select"),
+            (Yolo, "yolo_decode_rows_f32"),
+        ],
+        (true, true) => &[
+            (Norm, "norm_argmax_small_f32"),
+            (Norm, "norm_topk_select"),
+            (Yolo, "yolo_gather_scores_f32"),
+            (Norm, "norm_topk_select"),
+            (Obb, "obb_rows_topk_f32"),
+        ],
+        (true, false) => &[
+            (Norm, "norm_argmax_f32"),
+            (Norm, "norm_topk_select"),
+            (Yolo, "yolo_gather_scores_f32"),
+            (Norm, "norm_topk_select"),
+            (Obb, "obb_rows_topk_f32"),
+        ],
     }
 }
 

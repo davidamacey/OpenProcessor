@@ -10,11 +10,9 @@
 
 use std::sync::Arc;
 
-use cudakit::cudarc::driver::sys::CUevent_flags;
+use cudakit::Error;
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView};
-use cudakit::{Error, Options};
 use gpu_nn::kernels::track::{Batch, DeviceFrame, StateMut, StateRef, Track};
-use gpu_nn::kernels::{NnRuntime, open_runtime};
 use gpu_nn::reference::track::{FeatureShape, constants, desired_spectrum, twiddles, window};
 
 #[expect(
@@ -24,17 +22,11 @@ use gpu_nn::reference::track::{FeatureShape, constants, desired_spectrum, twiddl
 #[path = "../tests/common/mod.rs"]
 mod common;
 
+mod timing;
+
 use common::values;
+use timing::{median_us, open};
 
-/// A device runtime for the kernels; a failure unless `CUDAKIT_REQUIRE_GPU=1`.
-fn open() -> Result<Arc<NnRuntime>, Error> {
-    gpu_parity::inputs::require_gpu_switch();
-    Ok(Arc::new(open_runtime(0, Options::default())?))
-}
-
-const WARM_UP: usize = 10;
-const SAMPLES: usize = 50;
-const LAUNCHES_PER_SAMPLE: usize = 8;
 const SIZE: (usize, usize) = (1280, 720);
 
 /// `(targets, n, use_cn, use_hog)`: the shipped configuration (`tracker_nvdcf_perf.yml`: colour
@@ -51,27 +43,6 @@ const SHAPES: &[Shape] = &[
     (64, 16, true, false),
     (16, 32, true, true),
 ];
-
-fn median_us(
-    stream: &Arc<CudaStream>,
-    launch: &mut dyn FnMut() -> Result<(), Error>,
-) -> Result<f64, Error> {
-    for _ in 0..WARM_UP {
-        launch()?;
-    }
-    stream.synchronize()?;
-    let mut samples = Vec::with_capacity(SAMPLES);
-    for _ in 0..SAMPLES {
-        let start = stream.record_event(Some(CUevent_flags::CU_EVENT_DEFAULT))?;
-        for _ in 0..LAUNCHES_PER_SAMPLE {
-            launch()?;
-        }
-        let end = stream.record_event(Some(CUevent_flags::CU_EVENT_DEFAULT))?;
-        samples.push(f64::from(start.elapsed_ms(&end)?) * 1000.0 / LAUNCHES_PER_SAMPLE as f64);
-    }
-    samples.sort_by(f64::total_cmp);
-    Ok(samples[SAMPLES / 2])
-}
 
 /// The buffers of one batch shape on the device.
 struct Buffers {

@@ -9,7 +9,9 @@
 )]
 
 use gpu_nn::reference::elementwise::{im2col, nchw_to_nhwc, nhwc_to_nchw};
-use gpu_nn::reference::select::{NONE, argmax, kth_ordered, ordered, topk, topk_radix};
+use gpu_nn::reference::select::{
+    NONE, argmax, argmax_small, kth_ordered, ordered, topk, topk_radix,
+};
 use gpu_nn::shape::Im2colShape;
 
 /// Deterministic values (xorshift32), small integers so a convolution sums exactly in f64.
@@ -238,6 +240,23 @@ fn tied_row(d: usize, seed: u32) -> Vec<f32> {
 /// The bits of a selection, so `-0.0` against `+0.0` and NaN count.
 fn bits(selection: &[(u32, f32)]) -> Vec<(u32, u32)> {
     selection.iter().map(|(i, v)| (*i, v.to_bits())).collect()
+}
+
+#[test]
+fn the_narrow_arg_max_is_the_oracle_bit_for_bit() {
+    for (d, seed) in [(1usize, 21u32), (2, 23), (7, 29), (80, 31), (256, 37)] {
+        let mut rows: Vec<f32> = (0..300)
+            .flat_map(|row| tied_row(d, seed * 1000 + row))
+            .collect();
+        for value in [f32::NAN, f32::NEG_INFINITY, -0.0, 0.0] {
+            rows.extend(std::iter::repeat_n(value, d));
+        }
+        assert_eq!(
+            bits(&argmax_small(&rows, d)),
+            bits(&argmax(&rows, d)),
+            "d {d}"
+        );
+    }
 }
 
 #[test]

@@ -3,14 +3,15 @@
 //! and [`crate::reference::emulate`]; device code: `engine/kernels/op-nn-kernels/src/norm/`.
 //!
 //! One thread block per row ([`ROW_THREADS`] threads), so a row's result does not depend on how
-//! many rows share the launch.
+//! many rows share the launch. The arg-max of a narrow row ([`ARGMAX_NARROW_MAX`]) is one thread
+//! per row instead: each thread reads its own row only, so the same holds.
 
 use cudakit::cudarc::driver::{
     CudaFunction, CudaStream, CudaView, CudaViewMut, LaunchConfig, PushKernelArg,
 };
 use cudakit::{Error, check_len, element_count, to_c_int};
 
-use super::launch::{ByPrecision, Element, u32_of, unsupported};
+use super::launch::{ByPrecision, Element, Precision, elements, u32_of, unsupported};
 use super::{NnKernels, NnRuntime};
 
 /// The entry points the host looks up in this area.
@@ -23,6 +24,7 @@ pub const ENTRIES: &[&str] = &[
     "norm_softmax_f32",
     "norm_argmax_f16",
     "norm_argmax_f32",
+    "norm_argmax_small_f32",
     "norm_topk_select",
     "norm_rows_above_f32",
     "norm_finite_flag_f32",
@@ -50,6 +52,10 @@ pub const ABI: &[(&str, &str)] = &[
 #[cfg(any(test, feature = "test-support"))]
 pub const ABI_F32_ONLY: &[(&str, &str)] = &[
     (
+        "norm_argmax_small_f32",
+        "x: &[f32], index: DisjointSlice<u32>, value: DisjointSlice<f32>, d: u32",
+    ),
+    (
         "norm_topk_select",
         "scores: &[f32], n: u32, k: u32, partial: DisjointSlice<u64>, out: DisjointSlice<u32>",
     ),
@@ -67,6 +73,10 @@ pub const ABI_F32_ONLY: &[(&str, &str)] = &[
 /// Threads per block of every kernel here: `norm::ROW_THREADS` of the device crate, and
 /// [`crate::reference::emulate::ROW_THREADS`] on the host (`tests/kernel_abi.rs` keeps the three equal).
 pub const ROW_THREADS: u32 = 256;
+/// The longest row [`Norm::argmax`] reads with one thread (`norm_argmax_small_f32`, FP32): a longer row
+/// takes one block, as the text recogniser's 18,712 classes do. The two entries write the same bytes, so
+/// the value moves time only.
+pub const ARGMAX_NARROW_MAX: usize = 256;
 /// The largest `k` of the top-k kernels (`norm::select::MAX_K`).
 pub const MAX_K: usize = 512;
 /// The largest row the top-k kernel takes (`norm::select::MAX_N`).
@@ -163,6 +173,46 @@ fn row_grid(context: &'static str, rows: usize) -> Result<LaunchConfig, Error> {
     })
 }
 
+/// Launches an arg-max entry over the rows of `x`: with `per_row` one thread per row, else one block.
+fn launch_argmax<T: Element>(
+    stream: &CudaStream,
+    (kernel, per_row): (&CudaFunction, bool),
+    x: &CudaView<'_, T>,
+    d: usize,
+    (index, value): (&mut CudaViewMut<'_, u32>, &mut CudaViewMut<'_, f32>),
+) -> Result<(), Error> {
+    let context = "argmax";
+    let rows = rows_of(context, x.len(), d)?;
+    check_len(context, rows, index.len())?;
+    check_len(context, rows, value.len())?;
+    if rows == 0 {
+        return Ok(());
+    }
+    let (x_len, rows_len) = (x.len() as u64, rows as u64);
+    let d32 = u32_of(context, d)?;
+    let grid = if per_row {
+        elements(context, rows)?
+    } else {
+        row_grid(context, rows)?
+    };
+    let mut launch = stream.launch_builder(kernel);
+    launch
+        .arg(x)
+        .arg(&x_len)
+        .arg(index)
+        .arg(&rows_len)
+        .arg(value)
+        .arg(&rows_len)
+        .arg(&d32);
+    // SAFETY: the kernels are `(x: &[T], index: DisjointSlice<u32>, value: DisjointSlice<f32>,
+    // d: u32)`, pointers and `u64` lengths as pushed; `x` is `rows` whole rows of `d`, and
+    // `index` and `value` one slot per row. The block entries take one block of ROW_THREADS per
+    // row, thread 0 writing the row's slots; `norm_argmax_small_f32` takes one thread per row, each
+    // writing its own row's slots, and the threads past `rows` return.
+    unsafe { launch.launch(grid) }?;
+    Ok(())
+}
+
 /// The `norm` kernels, loaded for one device.
 #[derive(Debug)]
 pub struct Norm {
@@ -170,6 +220,7 @@ pub struct Norm {
     l2: ByPrecision,
     softmax: ByPrecision,
     argmax: ByPrecision,
+    argmax_small: CudaFunction,
     topk: CudaFunction,
     rows_above: CudaFunction,
     finite: CudaFunction,
@@ -197,6 +248,7 @@ impl Norm {
             l2: pair("norm_l2")?,
             softmax: pair("norm_softmax")?,
             argmax: pair("norm_argmax")?,
+            argmax_small: kernels.function("norm_argmax_small_f32")?,
             topk: kernels.function("norm_topk_select")?,
             rows_above: kernels.function("norm_rows_above_f32")?,
             finite: kernels.function("norm_finite_flag_f32")?,
@@ -317,7 +369,9 @@ impl Norm {
     }
 
     /// The best score of every row of `x` (`[rows, d]`): its lowest index into `index`, its value
-    /// (FP32) into `value`. A row with nothing selectable answers `(u32::MAX, -inf)`.
+    /// (FP32) into `value`. A row with nothing selectable answers `(u32::MAX, -inf)`. An FP32 row of
+    /// at most [`ARGMAX_NARROW_MAX`] is read by one thread, a longer one by a block; the answer is
+    /// the same bytes.
     ///
     /// # Errors
     ///
@@ -330,31 +384,32 @@ impl Norm {
         index: &mut CudaViewMut<'_, u32>,
         value: &mut CudaViewMut<'_, f32>,
     ) -> Result<(), Error> {
-        let context = "argmax";
-        let rows = rows_of(context, x.len(), d)?;
-        check_len(context, rows, index.len())?;
-        check_len(context, rows, value.len())?;
-        if rows == 0 {
-            return Ok(());
-        }
-        let (x_len, rows_len) = (x.len() as u64, rows as u64);
-        let d32 = u32_of(context, d)?;
-        let grid = row_grid(context, rows)?;
-        let mut launch = stream.launch_builder(self.argmax.of::<T>());
-        launch
-            .arg(x)
-            .arg(&x_len)
-            .arg(index)
-            .arg(&rows_len)
-            .arg(value)
-            .arg(&rows_len)
-            .arg(&d32);
-        // SAFETY: the kernels are `(x: &[T], index: DisjointSlice<u32>, value: DisjointSlice<f32>,
-        // d: u32)`, pointers and `u64` lengths as pushed; `x` is `rows` whole rows of `d`, and
-        // `index` and `value` one slot per row; one block of ROW_THREADS per row, thread 0
-        // writing the row's slots.
-        unsafe { launch.launch(grid) }?;
-        Ok(())
+        let narrow = matches!(T::PRECISION, Precision::F32) && d <= ARGMAX_NARROW_MAX;
+        let kernel = if narrow {
+            &self.argmax_small
+        } else {
+            self.argmax.of::<T>()
+        };
+        launch_argmax(stream, (kernel, narrow), x, d, (index, value))
+    }
+
+    /// [`Self::argmax`] of FP32 rows by the block-per-row entry whatever their length: what a device
+    /// test compares the narrow entry with.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::argmax`].
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn argmax_by_blocks(
+        &self,
+        stream: &CudaStream,
+        x: &CudaView<'_, f32>,
+        d: usize,
+        index: &mut CudaViewMut<'_, u32>,
+        value: &mut CudaViewMut<'_, f32>,
+    ) -> Result<(), Error> {
+        let kernel = self.argmax.of::<f32>();
+        launch_argmax(stream, (kernel, false), x, d, (index, value))
     }
 
     /// The `k` best scores of every row of `scores` (`[rows, n]`), best first, ties by the lower

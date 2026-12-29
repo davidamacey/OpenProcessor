@@ -5,7 +5,7 @@ use gpu_nn::reference::elementwise::{
     channel_of, gelu_erf, im2col, nchw_to_nhwc, nhwc_to_nchw, prelu, relu, silu,
 };
 use gpu_nn::reference::norm::{layernorm, softmax};
-use gpu_nn::reference::select::{NONE, argmax, topk};
+use gpu_nn::reference::select::{NONE, argmax, argmax_small, topk};
 use gpu_nn::shape::{Im2colShape, ShapeError};
 
 fn close(got: &[f64], want: &[f64], tolerance: f64) {
@@ -265,6 +265,38 @@ fn argmax_takes_the_lowest_index_of_a_tie_and_skips_nan() {
     assert_eq!(zeros[0].1.to_bits(), (-0.0f32).to_bits());
     assert_eq!(zeros[1].0, 0);
     assert_eq!(zeros[1].1.to_bits(), 0.0f32.to_bits());
+}
+
+#[test]
+fn the_narrow_argmax_answers_the_worked_rows() {
+    let nan = f32::NAN;
+    let low = f32::NEG_INFINITY;
+    let rows = [
+        0.5, 0.75, 0.75, 0.25, // a tie: the lower index
+        -3.0, -1.0, -2.0, -1.0, // negative scores order by value
+        nan, -0.0, 0.0, -1.0, // a NaN is never selected; the zeros tie and keep their bits
+        0.0, -0.0, nan, low, // as above, the other zero first
+        nan, nan, nan, nan, // nothing to select
+        nan, nan, nan, low, // minus infinity is a score, not nothing
+        low, nan, low, low,
+    ];
+    let got: Vec<(u32, u32)> = argmax_small(&rows, 4)
+        .iter()
+        .map(|(index, score)| (*index, score.to_bits()))
+        .collect();
+    let want: Vec<(u32, u32)> = [
+        (1, 0.75f32),
+        (1, -1.0),
+        (1, -0.0),
+        (0, 0.0),
+        (u32::MAX, low),
+        (3, low),
+        (0, low),
+    ]
+    .iter()
+    .map(|(index, score)| (*index, score.to_bits()))
+    .collect();
+    assert_eq!(got, want);
 }
 
 #[test]

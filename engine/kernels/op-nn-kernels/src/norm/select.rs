@@ -8,11 +8,13 @@
 //! bit for bit.
 //!
 //! Source: `engine/kernels/ot-engine-kernels/src/topk.rs` of the sibling transcription project
-//! (`release/v0.8.0`, commit `748d2d78e`, Apache-2.0) for the key and `norm_argmax_*`, which reduce
-//! the keys over a row in one block. Top-k is [`norm_topk_select`] (plan 06 K2), which replaced the
-//! sibling's two passes of `k` block-wide maxima each by an exact radix select over the ordered
-//! scores, with the ties broken by index in a counting pass. No atomics: the builder's lint refuses
-//! the generic address a shared atomic reaches the instruction with.
+//! (`release/v0.8.0`, commit `748d2d78e`, Apache-2.0) for the key and `norm_argmax_{f16,f32}`, which
+//! reduce the keys over a row in one block. [`norm_argmax_small_f32`] takes the maximum of the same keys
+//! with one thread per row, the form of a narrow row (a detector's classes). Top-k is
+//! [`norm_topk_select`] (plan 06 K2), which replaced the sibling's two passes of `k` block-wide maxima
+//! each by an exact radix select over the ordered scores, with the ties broken by index in a counting
+//! pass. No atomics: the builder's lint refuses the generic address a shared atomic reaches the
+//! instruction with.
 
 use cuda_device::{DisjointSlice, SharedArray, kernel, thread, warp};
 
@@ -156,6 +158,48 @@ pub fn norm_argmax_f32(
     d: u32,
 ) {
     argmax(x, &mut index, &mut value, d);
+}
+
+/// Arg-max over FP32 rows of `d`, one thread per row: the form of a narrow row (a detector's classes, one
+/// to a few hundred), where the block of [`THREADS`] threads per row of [`norm_argmax_f32`] leaves most
+/// threads with nothing to read. The maximum of the same [`sort_key`]s under the same `>`, scanned in index
+/// order, so the outputs are that entry's bit for bit: `index[row]` the lowest index of the row's maximum,
+/// `value[row]` that score read again from `x`, and `(u32::MAX, -inf)` for a row with nothing selectable.
+/// `index` and `value` hold one slot per row and a thread past the last row writes nothing. The maximum is
+/// one `u64` held in a register, so the entry keeps no stack memory.
+#[kernel]
+pub fn norm_argmax_small_f32(
+    x: &[f32],
+    mut index: DisjointSlice<u32>,
+    mut value: DisjointSlice<f32>,
+    d: u32,
+) {
+    let row = thread::index_1d().get();
+    if row >= index.len() || row >= value.len() {
+        return;
+    }
+    let d = d as usize;
+    let base = row * d;
+    let mut best = EMPTY;
+    let mut i = 0;
+    while i < d {
+        let key = sort_key(x[base + i], i as u32);
+        if key > best {
+            best = key;
+        }
+        i += 1;
+    }
+    let (id, score) = if best == EMPTY {
+        (NO_INDEX, f32::NEG_INFINITY)
+    } else {
+        let id = !(best as u32);
+        (id, x[base + id as usize])
+    };
+    // SAFETY: `row` is inside both outputs (checked above), and only this thread writes this row's slots.
+    unsafe {
+        *index.as_mut_ptr().add(row) = id;
+        *value.as_mut_ptr().add(row) = score;
+    }
 }
 
 /// The order-preserving unsigned value of a score (the high word of [`sort_key`]): larger is higher,

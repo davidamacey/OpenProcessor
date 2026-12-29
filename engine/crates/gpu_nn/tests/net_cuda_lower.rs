@@ -6,7 +6,7 @@
 #[path = "net_programs/mod.rs"]
 mod net_programs;
 
-use gpu_nn::kernels::norm::TopkSizes;
+use gpu_nn::kernels::norm::{ARGMAX_NARROW_MAX, TopkSizes};
 use gpu_nn::kernels::{NnKernels, attn, conv, gelu, norm, yolo};
 use gpu_nn::net::cuda::{LowerError, Op, Operand, Span, Spans, launches};
 use gpu_nn::net::host::{Arena, word_index};
@@ -198,7 +198,7 @@ fn every_op_launches_kernels_the_launcher_tables_list() {
         "conv_prelu_f32",
         "yolo_maxpool5_f32",
         "yolo_upsample2_f32",
-        "norm_argmax_f32",
+        "norm_argmax_small_f32",
         "norm_topk_select",
         "yolo_gather_scores_f32",
         "yolo_decode_rows_f32",
@@ -212,6 +212,26 @@ fn every_op_launches_kernels_the_launcher_tables_list() {
     ] {
         assert!(seen.contains(entry), "{entry} is never launched");
     }
+}
+
+#[test]
+fn the_decode_launches_the_arg_max_its_class_count_calls_for() {
+    let launched = |nc: usize| -> Vec<&'static str> {
+        let (anchors, k) = (84, 84);
+        let (program, arena) = decode(nc, anchors, k, 2 * TopkSizes::words_per_image(k));
+        let plan = launches(&program, &arena, BATCH).expect("the decode lowers");
+        plan.ops[0].entries().iter().map(|(_, e)| *e).collect()
+    };
+    let tail = [
+        "norm_topk_select",
+        "yolo_gather_scores_f32",
+        "norm_topk_select",
+        "yolo_decode_rows_f32",
+    ];
+    let with = |first: &'static str| [&[first][..], &tail[..]].concat();
+    assert_eq!(launched(2), with("norm_argmax_small_f32"));
+    assert_eq!(launched(ARGMAX_NARROW_MAX), with("norm_argmax_small_f32"));
+    assert_eq!(launched(ARGMAX_NARROW_MAX + 1), with("norm_argmax_f32"));
 }
 
 #[test]

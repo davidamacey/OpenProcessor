@@ -170,6 +170,10 @@ class = "exact"
 [kernels.norm_argmax_f32]
 class = "exact"
 
+# The same keys and comparison with one thread a row: bit for bit the block-per-row entry and the oracle.
+[kernels.norm_argmax_small_f32]
+class = "exact"
+
 # The top k by exact radix select (plan 06 K2): the same keys and the same output as the two passes it
 # replaced, equal bit for bit to the oracle on ties, NaN, both zeros, padding and k up to 512.
 [kernels.norm_topk_select]
