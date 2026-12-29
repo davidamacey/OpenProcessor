@@ -26,6 +26,7 @@ use gpu_runtime::{
 use gpu_sched::SystemClock;
 use ppocr_rs::buckets::Shape;
 
+use super::sidecar_lease::{SideCar, SideCarLease};
 use crate::models::families::{Family, NativeFamilies, Sessions};
 use crate::models::floors::DetectorFloors;
 use crate::models::ledger::{FramePool, lease_frame_pool};
@@ -137,6 +138,24 @@ where
         sessions: Arc<dyn Sessions<D>>,
         metrics: &ModelMetrics,
     ) -> Result<Self, StartError> {
+        Self::start_beside(dev, probes, cfg, sessions, metrics, None)
+    }
+
+    /// [`Native::start`] with `beside` holding card memory next to the engine, on the card of that
+    /// NVML UUID: it books on this ledger and is asked for its memory before a load is refused, from
+    /// the preload list on.
+    ///
+    /// # Errors
+    ///
+    /// As [`Native::start`].
+    pub fn start_beside(
+        dev: Arc<D>,
+        probes: Probes,
+        cfg: &NativeConfig,
+        sessions: Arc<dyn Sessions<D>>,
+        metrics: &ModelMetrics,
+        beside: Option<(Arc<dyn SideCar>, &str)>,
+    ) -> Result<Self, StartError> {
         let governor = ledger_of(&*dev, probes.vram, cfg.reserve_bytes, metrics)?;
         let frame_pool = lease_frame_pool(&governor, cfg.pool_bytes, probes.pool).map_err(|e| {
             StartError::FramePool {
@@ -162,6 +181,13 @@ where
             metrics.clone(),
             UNLOAD_GRACE,
         );
+        if let Some((holder, card_uuid)) = beside {
+            holder.book(SideCarLease::new(
+                Arc::clone(&governor),
+                card_uuid.to_owned(),
+            ));
+            repository.beside(holder);
+        }
         repository
             .preload(&cfg.preload)
             .map_err(StartError::Preload)?;
@@ -366,11 +392,17 @@ pub fn default_ocr_shapes() -> Vec<Shape> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+
     use gpu_runtime::VramError;
     use gpu_runtime::fake::{FakeDevice, FakeMemoryProbe, FakeProbe};
+    use op_segment_proto::v1::Residency;
 
     use super::*;
+    use crate::engine::sidecar_lease::SideCarState;
     use crate::models::tests::family::FakeSessions;
+    use crate::repository::GiveBack;
 
     const MIB: u64 = 1 << 20;
 
@@ -544,6 +576,58 @@ mod tests {
             refused.to_string().contains("preload pe_crop_encoder"),
             "{refused}"
         );
+    }
+
+    /// A side car that is found loaded with `bytes` when it is handed the ledger, and gives them back
+    /// when asked.
+    struct Found {
+        bytes: u64,
+        lease: OnceLock<SideCarLease>,
+    }
+
+    impl SideCar for Found {
+        fn book(&self, lease: SideCarLease) {
+            let state = SideCarState {
+                residency: Residency::Ready,
+                gpu_uuid: "GPU-a",
+                need_bytes: self.bytes,
+                asked: lease.mark(),
+            };
+            lease.on_state(&state, Instant::now());
+            self.lease.set(lease).expect("booked once");
+        }
+    }
+
+    impl GiveBack for Found {
+        fn give_back(&self) -> bool {
+            self.lease.get().expect("booked").given_back();
+            true
+        }
+    }
+
+    #[test]
+    fn a_preload_that_does_not_fit_beside_a_side_car_has_it_make_room() {
+        use crate::repository::ModelRepository;
+        let dir = repository(false);
+        let card = 64 * MIB;
+        // the side car holds all the pool leaves
+        let found = Arc::new(Found {
+            bytes: 48 * MIB,
+            lease: OnceLock::new(),
+        });
+        let native = Native::start_beside(
+            Arc::new(FakeDevice::new(card, card)),
+            Probes {
+                vram: Arc::new(FakeProbe::new(card, card)),
+                pool: Arc::new(FakeMemoryProbe::new(0)),
+            },
+            &preloading(dir.path(), &["pe_crop_encoder"]),
+            FakeSessions::new(),
+            &ModelMetrics::default(),
+            Some((found, "GPU-a")),
+        )
+        .expect("starts");
+        assert!(native.repository.is_ready("pe_crop_encoder"));
     }
 
     #[test]

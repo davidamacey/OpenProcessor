@@ -16,6 +16,7 @@ mod clips;
 mod host;
 mod log;
 mod masks;
+mod memory;
 mod methods;
 mod on_demand;
 mod plates;

@@ -1086,7 +1086,8 @@ detail = """
 Empty, the method answers `TASK_DISABLED`. Set, the engine asks the segmenter what it serves every 2 s and says so
 in `Capabilities`: while nothing answers at the address the method answers `ENGINE_NOT_READY`, and while the model
 loads `MODEL_LOADING`, both to be tried again. The segmenter caches each encoded picture, so a second click on the
-same photo is much quicker than the first.
+same photo is much quicker than the first. On the engine's own card the engine books the segmenter's memory beside its
+models, so one segmenter serves one engine: two engines on one segmenter are not supported.
 """
 service = "engine"
 

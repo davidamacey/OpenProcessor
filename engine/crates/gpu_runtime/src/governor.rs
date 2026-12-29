@@ -287,6 +287,10 @@ struct Ledger {
     leases: BTreeMap<u64, LeaseInfo>,
     /// The workspace leases of loads still in progress: granted, their allocations not made yet.
     pending: BTreeSet<u64>,
+    /// The names whose memory another process allocates ([`EvictingGovernor::count_beside`]).
+    beside: BTreeSet<ModelId>,
+    /// Every byte ever leased to them.
+    beside_granted: u64,
 }
 
 impl Ledger {
@@ -440,10 +444,39 @@ impl EvictingGovernor {
         self.grant(&mut ledger, model, LeaseKind::Workspace, bytes)
     }
 
+    /// What `model` leases is allocated by another process (the segmenter). The card's free memory
+    /// falls when it does, also during a load of this process's own, so the registry takes those
+    /// bytes off what that load is measured to hold beyond its leases: each byte is booked once.
+    pub fn count_beside(&self, model: &ModelId) {
+        lock(&self.ledger).beside.insert(model.clone());
+    }
+
+    /// Every byte ever leased to another process's memory.
+    pub(crate) fn beside_granted(&self) -> u64 {
+        lock(&self.ledger).beside_granted
+    }
+
+    /// [`Self::beside_granted`] less what is still being allocated: what the card's free memory can
+    /// show already.
+    pub(crate) fn beside_shown(&self) -> u64 {
+        let ledger = lock(&self.ledger);
+        let coming = ledger
+            .pending
+            .iter()
+            .filter_map(|id| ledger.leases.get(id))
+            .filter(|e| ledger.beside.contains(&e.model))
+            .map(|e| e.bytes)
+            .fold(0, u64::saturating_add);
+        ledger.beside_granted.saturating_sub(coming)
+    }
+
     /// Records a lease on `ledger` (held locked by the caller) and hands it out.
     fn grant(&self, ledger: &mut Ledger, model: &ModelId, kind: LeaseKind, bytes: u64) -> Lease {
         let id = ledger.next_id;
         ledger.next_id = ledger.next_id.wrapping_add(1);
+        if ledger.beside.contains(model) {
+            ledger.beside_granted = ledger.beside_granted.saturating_add(bytes);
+        }
         ledger.leases.insert(
             id,
             LeaseInfo {

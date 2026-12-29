@@ -243,6 +243,10 @@ OpenMetrics text and writes no `_created` series.
 opened. The Models screen and the capabilities page name the card from it: a card's number differs between the host
 and each container, its UUID does not.
 
+`op_frame_engine_segmenter_leased_bytes` is the card memory booked for the segmenter's model
+([Prompts and masks](../reference/vision-methods.mdx#prompts-and-masks)); `op_frame_engine_ledger_bytes` counts it
+with the workspaces. It is zero where no segmenter shares the engine's card.
+
 ### The video decode-ahead arm
 
 `OP_VIDEO_DECODE_AHEAD` (0 to 4, default 0; a value outside it stops the start, naming the variable) sets how

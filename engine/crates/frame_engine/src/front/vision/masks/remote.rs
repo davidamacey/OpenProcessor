@@ -1,8 +1,14 @@
 //! The segmenter over gRPC (`op.segment.v1`): one channel, its state asked every 2 s in the background,
 //! and one call for the masks of a picture, under what is left of the caller's time and never tried again.
 //!
+//! Where the segmenter loads on the engine's own card, the card's memory is booked first: a `Load` is
+//! sent only after [`SideCarLease::ask`] granted its bytes, and an idle model is given back when a load of
+//! the engine's own has no room ([`GiveBack`]).
+//!
 //! No log line holds a word, a point or the segmenter's own message about a call: the code says enough.
 
+use std::sync::mpsc::sync_channel;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use op_segment_proto::v1::prompt::Kind;
@@ -14,26 +20,61 @@ use op_segment_proto::{MAX_REPLY_BYTES, MAX_REQUEST_BYTES};
 use op_vision_proto::reason::Reason;
 use op_vision_proto::v1beta1 as pb;
 use op_vision_server::refusal::{Refusal, item_status};
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tonic::transport::{Channel, Endpoint};
-use tonic::{Code, Request, Status};
+use tonic::{Code, Request, Response, Status};
 
 use super::{MaskAsk, MaskPrompt, MaskState, Masks, SEGMENTER, SEGMENTER_RETRY};
 use crate::admission::LIMIT_RETRY_AFTER;
+use crate::engine::sidecar_lease::{SideCar, SideCarLease, SideCarState, no_room};
 use crate::front::vision::plan::VisionError;
+use crate::repository::GiveBack;
 use crate::settings::refuse;
 
 /// How often the state is asked.
 const POLL_EVERY: Duration = Duration::from_secs(2);
-/// The longest a question of its state, or a connection to it, takes.
+/// The longest a question of its state, a `Load`, or a connection to it, takes.
 const POLL_LIMIT: Duration = Duration::from_secs(1);
+/// The longest a load of the engine's own waits for the segmenter's memory.
+const GIVE_BACK_LIMIT: Duration = Duration::from_secs(5);
+
+/// How the segmenter is asked: how often, by what clock, and how long its memory is waited for.
+#[derive(Clone)]
+pub struct Polling {
+    /// The pause between two questions of its state.
+    pub every: Duration,
+    /// The time now, for the silence after which nothing of it stays booked.
+    pub clock: Arc<dyn Fn() -> Instant + Send + Sync>,
+    /// The longest [`GiveBack::give_back`] takes.
+    pub give_back_within: Duration,
+}
+
+impl Default for Polling {
+    fn default() -> Self {
+        Self {
+            every: POLL_EVERY,
+            clock: Arc::new(Instant::now),
+            give_back_within: GIVE_BACK_LIMIT,
+        }
+    }
+}
 
 /// The segmenter at one address.
 pub struct RemoteMasks {
-    client: SegmenterClient<Channel>,
+    link: Arc<Link>,
     state: watch::Receiver<MaskState>,
     poll: AbortHandle,
+    runtime: Handle,
+    give_back_within: Duration,
+}
+
+/// The channel, and the books of the card's memory where the engine keeps any.
+struct Link {
+    client: SegmenterClient<Channel>,
+    lease: OnceLock<SideCarLease>,
+    clock: Arc<dyn Fn() -> Instant + Send + Sync>,
 }
 
 impl RemoteMasks {
@@ -44,7 +85,7 @@ impl RemoteMasks {
     /// # Errors
     ///
     /// An address that is none.
-    pub fn connect(address: &str) -> Result<Self, VisionError> {
+    pub fn connect(address: &str, polling: Polling) -> Result<Self, VisionError> {
         let endpoint = match Endpoint::from_shared(format!("http://{address}")) {
             Ok(endpoint) => endpoint.connect_timeout(POLL_LIMIT),
             Err(_) => return Ok(refuse(format!("{SEGMENTER} is not host:port"))?),
@@ -53,12 +94,38 @@ impl RemoteMasks {
             .max_encoding_message_size(MAX_REQUEST_BYTES)
             .max_decoding_message_size(MAX_REPLY_BYTES);
         let (said, state) = watch::channel(MaskState::Unreachable);
-        let poll = tokio::spawn(poll(client.clone(), said)).abort_handle();
-        Ok(Self {
+        let link = Arc::new(Link {
             client,
+            lease: OnceLock::new(),
+            clock: polling.clock,
+        });
+        let poll = tokio::spawn(poll(Arc::clone(&link), said, polling.every)).abort_handle();
+        Ok(Self {
+            link,
             state,
             poll,
+            runtime: Handle::current(),
+            give_back_within: polling.give_back_within,
         })
+    }
+}
+
+impl SideCar for RemoteMasks {
+    fn book(&self, lease: SideCarLease) {
+        // one engine keeps one ledger: a second is not expected and not taken
+        let _ = self.link.lease.set(lease);
+    }
+}
+
+impl GiveBack for RemoteMasks {
+    fn give_back(&self) -> bool {
+        let (said, answer) = sync_channel(1);
+        let (link, within) = (Arc::clone(&self.link), self.give_back_within);
+        self.runtime.spawn(async move {
+            // nobody listens once the wait is over
+            let _ = said.send(link.give_back(within).await);
+        });
+        answer.recv_timeout(within).unwrap_or(false)
     }
 }
 
@@ -71,15 +138,35 @@ impl Drop for RemoteMasks {
 #[tonic::async_trait]
 impl Masks for RemoteMasks {
     async fn shapes(&self, ask: MaskAsk) -> Result<Vec<pb::PromptResult>, Refusal> {
-        let within = ask.within;
-        let ends = Instant::now() + within;
+        let ends = Instant::now() + ask.within;
         // as the call starts: the poll may see the model loaded before the call has ended
         let loads = matches!(self.state(), MaskState::OnDemand(_));
+        let books = self.link.lease.get().filter(|lease| lease.is_ours());
+        if loads
+            && let Some(lease) = books
+            && let Some(need) = lease.load_needed()
+        {
+            lease.ask(need)?;
+            self.link.load().await;
+        }
         let mut request = Request::new(wire(ask));
         // the channel holds the call to it, and the segmenter's server reads it too
-        request.set_timeout(within);
-        let reply = self.client.clone().masks(request).await;
-        let reply = reply.map_err(|status| refused(&status, Instant::now() >= ends, loads))?;
+        request.set_timeout(ends.saturating_duration_since(Instant::now()));
+        let reply = self.link.client.clone().masks(request).await;
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(status) => {
+                let late = Instant::now() >= ends;
+                // not loaded: on its way, or refused for want of room, which only its state tells
+                if !late && books.is_some() && status.code() == Code::FailedPrecondition {
+                    let now = self.link.hear(true, false).await;
+                    if now.is_some_and(|reply| reply.residency() == Residency::Idle) {
+                        return Err(no_room());
+                    }
+                }
+                return Err(refused(&status, late, loads));
+            }
+        };
         reply.into_inner().answers.into_iter().map(result).collect()
     }
 
@@ -88,16 +175,99 @@ impl Masks for RemoteMasks {
     }
 }
 
-async fn poll(mut client: SegmenterClient<Channel>, said: watch::Sender<MaskState>) {
-    loop {
-        // no lease: the segmenter's own guard says when the model is loaded
-        let mut request = Request::new(seg::StateRequest::default());
+impl Link {
+    /// One question of the state, its answer booked. `None` when it has none within [`POLL_LIMIT`].
+    async fn hear(&self, leases: bool, load_refused: bool) -> Option<seg::StateReply> {
+        let books = self.lease.get().map(|lease| (lease, lease.mark()));
+        let mut request = Request::new(seg::StateRequest {
+            leases,
+            load_refused,
+        });
         request.set_timeout(POLL_LIMIT);
+        let mut client = self.client.clone();
         let answered = tokio::time::timeout(POLL_LIMIT, client.state(request)).await;
-        let now = match answered {
-            Ok(Ok(reply)) => state_of(&reply.into_inner()),
-            _ => MaskState::Unreachable,
+        let reply = answered.ok().and_then(Result::ok).map(Response::into_inner);
+        if let Some((lease, asked)) = books {
+            let now = (self.clock)();
+            match &reply {
+                Some(reply) => {
+                    let state = SideCarState {
+                        residency: reply.residency(),
+                        gpu_uuid: &reply.gpu_uuid,
+                        need_bytes: reply.need_bytes,
+                        asked,
+                    };
+                    lease.on_state(&state, now);
+                }
+                None => lease.unanswered(now),
+            }
+        }
+        reply
+    }
+
+    /// Sends the `Load` that [`SideCarLease::ask`] granted and tells the books its answer. In a task of
+    /// its own, so that a caller that leaves does not leave the books waiting for it.
+    async fn load(self: &Arc<Self>) {
+        let link = Arc::clone(self);
+        let sent = tokio::spawn(async move {
+            let mut request = Request::new(seg::LoadRequest {});
+            request.set_timeout(POLL_LIMIT);
+            let mut client = link.client.clone();
+            let answered = tokio::time::timeout(POLL_LIMIT, client.load(request)).await;
+            if !matches!(answered, Ok(Ok(_))) {
+                tracing::warn!("the segmenter did not take the Load");
+            }
+            if let Some(lease) = link.lease.get() {
+                lease.load_answered();
+            }
+        });
+        // it fails only when the runtime ends, and the books end with it
+        let _ = sent.await;
+    }
+
+    /// Asks an idle model that is loaded on demand to leave the engine's card: true once it has. A busy
+    /// one, one that loads at the segmenter's start and one on another card are left alone.
+    async fn give_back(&self, within: Duration) -> bool {
+        let Some(lease) = self.lease.get() else {
+            return false;
         };
+        let Some(reply) = self.hear(lease.is_ours(), false).await else {
+            return false;
+        };
+        let idle = reply.on_demand && !reply.busy && reply.residency() == Residency::Ready;
+        if !(idle && lease.is_ours()) {
+            return false;
+        }
+        let mut request = Request::new(seg::UnloadRequest {});
+        request.set_timeout(within);
+        let mut client = self.client.clone();
+        let answered = tokio::time::timeout(within, client.unload(request)).await;
+        let unloaded = matches!(answered, Ok(Ok(reply)) if reply.get_ref().unloaded);
+        if unloaded {
+            lease.given_back();
+            tracing::info!("the segmenter gave its memory back for a model of the engine's own");
+        }
+        unloaded
+    }
+}
+
+async fn poll(link: Arc<Link>, said: watch::Sender<MaskState>, every: Duration) {
+    // whether the load the segmenter last wanted was refused, until it has been told
+    let mut refused = false;
+    loop {
+        let ours = link.lease.get().is_some_and(SideCarLease::is_ours);
+        let reply = link.hear(ours, refused && ours).await;
+        if let Some(reply) = &reply {
+            refused = false;
+            let books = link.lease.get().filter(|lease| lease.is_ours());
+            if let Some(lease) = books.filter(|_| reply.load_wanted) {
+                match lease.ask(reply.need_bytes) {
+                    Ok(()) => link.load().await,
+                    Err(_) => refused = true,
+                }
+            }
+        }
+        let now = reply.as_ref().map_or(MaskState::Unreachable, state_of);
         said.send_if_modified(|held| {
             let changed = *held != now;
             if changed {
@@ -106,7 +276,7 @@ async fn poll(mut client: SegmenterClient<Channel>, said: watch::Sender<MaskStat
             }
             changed
         });
-        tokio::time::sleep(POLL_EVERY).await;
+        tokio::time::sleep(every).await;
     }
 }
 

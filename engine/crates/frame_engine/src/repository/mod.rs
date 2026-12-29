@@ -8,7 +8,7 @@ mod service;
 pub mod statistics;
 
 pub use config::{ConfigError, ServingConfig};
-pub use native::{Families, FamilyError, LoadRequest, NativeRepository, PreloadError};
+pub use native::{Families, FamilyError, GiveBack, LoadRequest, NativeRepository, PreloadError};
 pub(crate) use native::{read_config, versions};
 pub use service::{IndexEntry, ModelRepository, RepositoryError};
 

@@ -100,7 +100,14 @@ person's click.
 **Loading when needed.** A segmenter set to load on demand (`SEGMENTER_LOAD=on_demand`) holds no card memory
 until somebody asks for a mask, and `Capabilities` lists its model as on demand. A call waits up to 10 seconds, or
 until its deadline, for the load. A load that takes longer goes on, and the call answers `MODEL_LOADING`: send it
-again. So does a call whose load found no room on the card.
+again. A call whose load found no room on the card answers `MEMORY_BUDGET`, with a hint of 30 seconds where the
+segmenter is on the engine's card.
+
+**One card for both.** Where the segmenter is on the engine's card, the engine books its memory before it loads,
+beside its own models and frame buffers, so neither takes the other's. The engine's models come first: when one of
+them has no room, the engine asks an idle segmenter that loads on demand to give its memory back, then tries that
+load once more. A segmenter with a call running or waiting keeps its memory. On another card nothing is booked, and
+the segmenter's own check of the card's free memory decides.
 
 **When it cannot answer**, the call says why; only `MODEL_LOADING` of a segmenter that loads on demand can come
 after your picture was decoded:
@@ -111,6 +118,7 @@ after your picture was decoded:
 | `ENGINE_NOT_READY` | a segmenter is set and nothing answers at its address; try again |
 | `MODEL_LOADING` | the segmenter is loading the model; try again |
 | `MODEL_NOT_INSTALLED` | the segmenter has no model to serve; its log says why |
+| `MEMORY_BUDGET` | the card has no room for the model now; try again later |
 | `QUEUE_FULL` | 16 mask calls of your kind of queue class are waiting already; try again |
 | `PROMPT_NOT_SUPPORTED` | a prompt holds a box |
 | `MODEL_UNKNOWN` | a `model` other than the one served; the message names it |

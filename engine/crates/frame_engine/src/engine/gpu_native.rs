@@ -10,6 +10,7 @@ use gpu_nn::net::tune::{TableCard, TuneTable};
 use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, GpuIdentity, MemoryProbe};
 
 use super::native::{Native, NativeConfig, Probes, default_ocr_shapes};
+use super::sidecar_lease::SideCar;
 use crate::metrics::Metrics;
 use crate::models::device::CudaSessions;
 use crate::models::executor::ExecutorSessions;
@@ -31,13 +32,18 @@ impl MemoryProbe for Declared {
 
 /// Start the in-process runtime on device 0: every family on the executor its settings choose
 /// (plan 09 section 3.1), the frame pool of `s.pool_mib` leased from the card's ledger.
-/// `libnvinfer.so.11` is opened only when some family may run on TensorRT.
+/// `libnvinfer.so.11` is opened only when some family may run on TensorRT. `beside` holds card memory
+/// next to the engine ([`Native::start_beside`]).
 ///
 /// # Errors
 ///
 /// The text naming what could not start: the card, the kernel runtime, a family set to `tensorrt`
 /// with no TensorRT library, a pool that does not fit the ledger, the repository.
-pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, String> {
+pub fn open(
+    s: &Settings,
+    metrics: &Metrics,
+    beside: Option<Arc<dyn SideCar>>,
+) -> Result<Native<CudaDevice>, String> {
     let model_dir = s
         .native
         .model_dir
@@ -108,5 +114,7 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
         vram: dev.clone(),
         pool: Arc::new(Declared),
     };
-    Native::start(dev, probes, &cfg, sessions, &metrics.models).map_err(|e| e.to_string())
+    let beside = beside.map(|holder| (holder, selected.card().uuid.as_str()));
+    Native::start_beside(dev, probes, &cfg, sessions, &metrics.models, beside)
+        .map_err(|e| e.to_string())
 }

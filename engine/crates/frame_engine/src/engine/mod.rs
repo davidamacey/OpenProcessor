@@ -16,6 +16,7 @@ mod gpu;
 mod gpu_native;
 mod idle_trim;
 pub mod native;
+pub mod sidecar_lease;
 mod slots;
 
 use std::path::Path;
@@ -31,6 +32,7 @@ use tokio::sync::Notify;
 pub use self::gpu::{Gpu, GpuConfig};
 use self::idle_trim::{IdleTrim, POOL_IDLE_TRIM};
 use self::native::Native;
+use self::sidecar_lease::{SEGMENTER, SideCar};
 pub use self::slots::Frame;
 use crate::branches::ocr::ctc::{CtcDecoder, DICTIONARY_PATH};
 use crate::colour::ColourStep;
@@ -197,6 +199,21 @@ impl GpuPipeline {
         Self::start_reading(s, metrics, derived, Path::new(DICTIONARY_PATH))
     }
 
+    /// [`GpuPipeline::start`] with `beside` holding card memory next to the engine: the segmenter,
+    /// booked on this card's ledger.
+    ///
+    /// # Errors
+    ///
+    /// As [`GpuPipeline::start`].
+    pub fn start_beside(
+        s: &Settings,
+        metrics: Arc<Metrics>,
+        derived: Option<Arc<DerivedStore>>,
+        beside: Option<Arc<dyn SideCar>>,
+    ) -> Result<Self, String> {
+        Self::start_all(s, metrics, derived, Path::new(DICTIONARY_PATH), beside)
+    }
+
     /// [`GpuPipeline::start`] with the OCR dictionary at `dictionary`: a device test runs outside
     /// the image, which is the only place [`DICTIONARY_PATH`] exists.
     ///
@@ -209,6 +226,16 @@ impl GpuPipeline {
         derived: Option<Arc<DerivedStore>>,
         dictionary: &Path,
     ) -> Result<Self, String> {
+        Self::start_all(s, metrics, derived, dictionary, None)
+    }
+
+    fn start_all(
+        s: &Settings,
+        metrics: Arc<Metrics>,
+        derived: Option<Arc<DerivedStore>>,
+        dictionary: &Path,
+        beside: Option<Arc<dyn SideCar>>,
+    ) -> Result<Self, String> {
         let (_, bus) = identify(s.expect_bus_id.as_deref())?;
         let dictionary = step("OCR dictionary", || CtcDecoder::from_file(dictionary))?;
         let ctx = step("context", || Context::new(0))?;
@@ -217,7 +244,9 @@ impl GpuPipeline {
             ctx.set_wait_mode(s.wait)
         })?;
         // the in-process runtime's ledger leases the frame pool before anything else is allocated
-        let native = step("in-process runtime", || gpu_native::open(s, &metrics))?;
+        let native = step("in-process runtime", || {
+            gpu_native::open(s, &metrics, beside)
+        })?;
         // A step that fails after the models loaded ends their threads before the start returns
         // the refusal: the process exits with it, and a thread still dropping a TensorRT engine
         // races the library's exit teardown.
@@ -349,6 +378,10 @@ impl GpuPipeline {
             }
             (Err(e), _) | (_, Err(e)) => tracing::warn!("frame pool size unreadable: {e}"),
         }
+        let segmenter = self.native.process.card_memory().leases;
+        let segmenter = segmenter.iter().filter(|l| l.model.as_str() == SEGMENTER);
+        m.segmenter_leased
+            .set(gauge(segmenter.map(|l| l.bytes).sum()));
         let (weights, workspace) = self.native.process.leased_by_kind();
         for (kind, bytes) in [("weights", weights), ("workspace", workspace)] {
             m.ledger_bytes

@@ -190,6 +190,8 @@ pub struct Metrics {
     pub pool_reserved_peak: Gauge,
     /// Bytes on the memory ledger by lease kind (`weights`, `workspace`).
     pub ledger_bytes: Family<ByKind, Gauge>,
+    /// Bytes on the memory ledger for the segmenter's model; zero while none are.
+    pub segmenter_leased: Gauge,
     /// Installed memory of the card the engine opened; no series until it has ([`Metrics::set_card`]).
     card_memory: Family<ByCard, Gauge>,
     /// Times the idle frame pool was trimmed.
@@ -380,6 +382,12 @@ fn register_request_series(registry: &mut Registry, m: &Metrics) {
     );
     register(
         registry,
+        "op_frame_engine_segmenter_leased_bytes",
+        "Card memory booked on the ledger for the segmenter's model, counted in the workspace leases too.",
+        m.segmenter_leased.clone(),
+    );
+    register(
+        registry,
         "op_frame_engine_card_memory_bytes",
         "Installed memory of the card the engine runs on, with the card's NVML UUID, name and compute capability.",
         m.card_memory.clone(),
@@ -416,6 +424,7 @@ impl Metrics {
             pool_reserved: Gauge::default(),
             pool_reserved_peak: Gauge::default(),
             ledger_bytes: Family::default(),
+            segmenter_leased: Gauge::default(),
             card_memory: Family::default(),
             pool_trims: Counter::default(),
             models: ModelMetrics::default(),

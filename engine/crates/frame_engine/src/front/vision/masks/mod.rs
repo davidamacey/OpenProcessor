@@ -29,7 +29,7 @@ use op_vision_proto::v1beta1 as pb;
 use op_vision_server::refusal::Refusal;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-pub use self::remote::RemoteMasks;
+pub use self::remote::{Polling, RemoteMasks};
 pub(super) use self::still::segment_prompt;
 use super::plan::VisionError;
 use crate::admission::LIMIT_RETRY_AFTER;

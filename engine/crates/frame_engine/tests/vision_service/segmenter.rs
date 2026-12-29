@@ -2,10 +2,10 @@
 //! keeping what it was asked.
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use frame_engine::front::vision::masks::{MaskState, Masks, RemoteMasks};
+use frame_engine::front::vision::masks::{MaskState, Masks, Polling, RemoteMasks};
 use op_segment_proto::v1::segmenter_server::{Segmenter, SegmenterServer};
 use op_segment_proto::v1::{self as seg, Residency, prompt, prompt_answer};
 use tokio::net::TcpListener;
@@ -29,6 +29,29 @@ pub enum Answers {
     With(Vec<seg::PromptAnswer>),
 }
 
+/// What it says of its model beside the residency, and how it takes `Load` and `Unload`.
+#[derive(Clone, Default)]
+pub struct Card {
+    pub gpu_uuid: String,
+    pub need_bytes: u64,
+    /// `None`: on demand while it is idle.
+    pub on_demand: Option<bool>,
+    pub busy: bool,
+    pub load_wanted: bool,
+    pub fault: Fault,
+}
+
+/// What goes wrong with its model.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Fault {
+    #[default]
+    None,
+    /// Its own guard sends a `Load` back: it stays idle.
+    LoadSentBack,
+    /// `Unload` is never answered.
+    UnloadHangs,
+}
+
 /// One call for masks as it arrived.
 #[derive(Clone)]
 pub struct Call {
@@ -43,6 +66,13 @@ struct Shared {
     answers: Mutex<Answers>,
     calls: Mutex<Vec<Call>>,
     states: AtomicUsize,
+    card: Mutex<Card>,
+    /// What each question of the state said of the books: `leases`, `load_refused`.
+    said: Mutex<Vec<(bool, bool)>>,
+    /// `Load`, `Unload` and `Masks`, in the order they came.
+    log: Mutex<Vec<&'static str>>,
+    /// Every question of the state fails.
+    dead: AtomicBool,
     /// The next questions of the state that are never answered.
     silent: AtomicUsize,
     /// The calls for masks that were given up before they were answered.
@@ -117,9 +147,14 @@ fn found(of: &seg::MasksRequest) -> Vec<seg::PromptAnswer> {
 impl Segmenter for Fake {
     async fn state(
         &self,
-        _request: Request<seg::StateRequest>,
+        request: Request<seg::StateRequest>,
     ) -> Result<Response<seg::StateReply>, Status> {
+        let asked = request.into_inner();
+        held(&self.0.said).push((asked.leases, asked.load_refused));
         self.0.states.fetch_add(1, Ordering::SeqCst);
+        if self.0.dead.load(Ordering::SeqCst) {
+            return Err(Status::unavailable("gone"));
+        }
         let silent = self
             .0
             .silent
@@ -128,10 +163,15 @@ impl Segmenter for Fake {
             std::future::pending::<()>().await;
         }
         let residency = held(&self.0.residency).unwrap_or(Residency::Ready);
+        let card = held(&self.0.card).clone();
         Ok(Response::new(seg::StateReply {
             model: "sam3".to_owned(),
             residency: residency.into(),
-            on_demand: residency == Residency::Idle,
+            on_demand: card.on_demand.unwrap_or(residency == Residency::Idle),
+            busy: card.busy,
+            load_wanted: card.load_wanted,
+            need_bytes: card.need_bytes,
+            gpu_uuid: card.gpu_uuid,
             ..seg::StateReply::default()
         }))
     }
@@ -140,14 +180,26 @@ impl Segmenter for Fake {
         &self,
         _request: Request<seg::LoadRequest>,
     ) -> Result<Response<seg::LoadReply>, Status> {
-        Err(Status::unimplemented("the engine books no memory yet"))
+        held(&self.0.log).push("load");
+        let mut card = held(&self.0.card);
+        if card.fault != Fault::LoadSentBack {
+            card.load_wanted = false;
+            *held(&self.0.residency) = Some(Residency::Loading);
+        }
+        Ok(Response::new(seg::LoadReply {}))
     }
 
     async fn unload(
         &self,
         _request: Request<seg::UnloadRequest>,
     ) -> Result<Response<seg::UnloadReply>, Status> {
-        Err(Status::unimplemented("the engine books no memory yet"))
+        held(&self.0.log).push("unload");
+        let hangs = held(&self.0.card).fault == Fault::UnloadHangs;
+        if hangs {
+            std::future::pending::<()>().await;
+        }
+        *held(&self.0.residency) = Some(Residency::Idle);
+        Ok(Response::new(seg::UnloadReply { unloaded: true }))
     }
 
     async fn masks(
@@ -157,6 +209,7 @@ impl Segmenter for Fake {
         let timeout = request.metadata().get("grpc-timeout");
         let timeout = timeout.and_then(|value| value.to_str().ok().map(str::to_owned));
         let request = request.into_inner();
+        held(&self.0.log).push("masks");
         held(&self.0.calls).push(Call {
             request: request.clone(),
             timeout,
@@ -181,6 +234,33 @@ impl Fake {
 
     pub fn residency(&self, residency: Residency) {
         *held(&self.0.residency) = Some(residency);
+    }
+
+    /// Changes what it says of its card.
+    pub fn card(&self, change: impl FnOnce(&mut Card)) {
+        change(&mut held(&self.0.card));
+    }
+
+    /// Fails every question of the state from now on, or answers them again.
+    pub fn dead(&self, dead: bool) {
+        self.0.dead.store(dead, Ordering::SeqCst);
+    }
+
+    /// `leases` and `load_refused` of each question of the state so far.
+    pub fn said(&self) -> Vec<(bool, bool)> {
+        held(&self.0.said).clone()
+    }
+
+    /// The `Load`s, `Unload`s and calls for masks so far, in order.
+    pub fn log(&self) -> Vec<&'static str> {
+        held(&self.0.log).clone()
+    }
+
+    /// Waits until it was asked its state twice more: what it said before has then been acted on.
+    pub async fn heard(&self) {
+        let from = self.states();
+        let asked = within(LIMIT, || self.states() >= from + 3).await;
+        assert!(asked, "the state is not asked");
     }
 
     /// Leaves the next `n` questions of the state unanswered.
@@ -218,7 +298,8 @@ impl Fake {
 
 /// The engine's own client of the segmenter at `address`.
 pub fn remote(address: SocketAddr) -> Arc<RemoteMasks> {
-    Arc::new(RemoteMasks::connect(&address.to_string()).expect("an address"))
+    let remote = RemoteMasks::connect(&address.to_string(), Polling::default());
+    Arc::new(remote.expect("an address"))
 }
 
 /// Waits until `masks` reads `wanted`: the state is polled.

@@ -17,13 +17,14 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use frame_engine::engine::native::stub_repository;
+use frame_engine::engine::sidecar_lease::SideCar;
 use frame_engine::engine::{GpuPipeline, read_roots};
 use frame_engine::front::door::Door;
 use frame_engine::front::door::reload::{self, Hangup};
 use frame_engine::front::door::settings::{DoorSettings, Published, clients_file};
 use frame_engine::front::vision::Vision;
 use frame_engine::front::vision::clips::{ClipSpool, Desk, VideoClips};
-use frame_engine::front::vision::masks::{MaskDesk, RemoteMasks};
+use frame_engine::front::vision::masks::{MaskDesk, Polling, RemoteMasks};
 use frame_engine::front::{
     Front, FrontConfig, Keepalive, Ports, PublishedListener, ServeConfig, serve,
 };
@@ -462,7 +463,12 @@ async fn run_gpu(
         return Ok(ExitCode::SUCCESS);
     }
     let store = derived_store(&settings)?;
-    let pipeline = match GpuPipeline::start(&settings, Arc::clone(&metrics), store) {
+    // before the pipeline: its ledger books the segmenter from the first model it loads
+    let segmenter = doorway.vision.segmenter();
+    let segmenter = segmenter.map(|address| RemoteMasks::connect(address, Polling::default()));
+    let segmenter = segmenter.transpose()?.map(Arc::new);
+    let beside = segmenter.clone().map(|remote| remote as Arc<dyn SideCar>);
+    let pipeline = match GpuPipeline::start_beside(&settings, Arc::clone(&metrics), store, beside) {
         Ok(pipeline) => Arc::new(pipeline),
         Err(refusal) => {
             ledger.record(&refusal, restart::now_unix());
@@ -477,12 +483,10 @@ async fn run_gpu(
             video::for_clips(&settings, &pipeline, serving, video.as_ref(), &doorway.door);
         clip_desk(service, spool)
     });
-    let segmenter = doorway.vision.segmenter();
-    let segmenter = segmenter.map(RemoteMasks::connect).transpose()?;
     let beside = Beside {
         video,
         desk,
-        masks: segmenter.map(|segmenter| MaskDesk::new(Arc::new(segmenter))),
+        masks: segmenter.map(|segmenter| MaskDesk::new(segmenter)),
         ledger: Some(ledger),
     };
     run(settings, metrics, doorway, pipeline, beside).await
