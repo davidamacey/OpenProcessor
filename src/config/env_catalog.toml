@@ -1076,6 +1076,21 @@ engine serves everything else. Two engines may not share one folder.
 service = "engine"
 
 [[setting]]
+name = "OP_FRAME_ENGINE_SEGMENTER"
+class = "B"
+group = "Frame engine"
+kind = "wiring"
+default = ""
+summary = "Address (host:port) of the SAM 3 segmenter that answers the engine's SegmentPrompt method."
+detail = """
+Empty, the method answers `TASK_DISABLED`. Set, the engine asks the segmenter what it serves every 2 s and says so
+in `Capabilities`: while nothing answers at the address the method answers `ENGINE_NOT_READY`, and while the model
+loads `MODEL_LOADING`, both to be tried again. The segmenter caches each encoded picture, so a second click on the
+same photo is much quicker than the first.
+"""
+service = "engine"
+
+[[setting]]
 name = "OP_FRAME_ENGINE_COLOUR_TABLES"
 class = "B"
 group = "Frame engine"

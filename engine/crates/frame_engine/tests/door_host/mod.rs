@@ -42,6 +42,8 @@ pub struct Files {
     folder: TempDir,
     /// The mounts of `app`, as TOML writes a list.
     mounts: &'static str,
+    /// The calls `app` may have in flight.
+    places: u32,
 }
 
 impl Files {
@@ -52,11 +54,14 @@ impl Files {
     /// The files of an `app` that reads under `mounts`.
     pub fn mounting(mounts: &'static str) -> Self {
         let folder = tempfile::tempdir().expect("a folder");
-        let files = Self { folder, mounts };
+        let files = Self {
+            folder,
+            mounts,
+            places: 2,
+        };
         files.write("product.secret", PRODUCT);
         files.write("app.secret", APP);
-        files.write("clients.toml", &files.table());
-        files
+        files.allowing(2)
     }
 
     fn table(&self) -> String {
@@ -64,11 +69,19 @@ impl Files {
             "[[client]]\nname = \"product\"\nsecret_file = \"{}\"\nmax_class = \"live\"\n\
              max_in_flight = 1\nmounts = [\"landing\"]\noperator = true\n\n\
              [[client]]\nname = \"app\"\nsecret_file = \"{}\"\nmax_class = \"bulk\"\n\
-             max_in_flight = 2\nmounts = {}\noperator = false\n",
+             max_in_flight = {}\nmounts = {}\noperator = false\n",
             self.path("product.secret").display(),
             self.path("app.secret").display(),
+            self.places,
             self.mounts
         )
+    }
+
+    /// The files of an `app` that may have `places` calls in flight.
+    pub fn allowing(mut self, places: u32) -> Self {
+        self.places = places;
+        self.write("clients.toml", &self.table());
+        self
     }
 
     pub fn clients(&self) -> PathBuf {

@@ -240,7 +240,7 @@ impl Work {
             pose: self.pose,
             crop_classify: self.classify,
             plates: self.plates,
-            square: false,
+            square: None,
         })
     }
 }

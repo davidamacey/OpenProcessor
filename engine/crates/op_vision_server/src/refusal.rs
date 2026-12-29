@@ -1,7 +1,8 @@
 //! The one place a status is made: the reason's code, `google.rpc.ErrorInfo` always,
 //! `google.rpc.RetryInfo` when the refusal passes by itself and `google.rpc.BadRequest` when a
 //! field is named (<https://docs.rs/tonic-types/0.14.9/tonic_types/trait.StatusExt.html>). The
-//! message of the status is the reason's word, so it carries nothing of the request.
+//! message of the status is the reason's word, or a sentence the engine words from what it serves:
+//! it carries nothing of the request.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -27,6 +28,7 @@ pub struct Refusal {
     field: Option<String>,
     metadata: HashMap<String, String>,
     retry_after: Option<Duration>,
+    said: Option<String>,
 }
 
 impl Refusal {
@@ -37,6 +39,7 @@ impl Refusal {
             field: None,
             metadata: HashMap::new(),
             retry_after: hint(reason, None),
+            said: None,
         }
     }
 
@@ -67,6 +70,15 @@ impl Refusal {
         self
     }
 
+    /// The message of the status in place of the reason's word, where the word alone does not say
+    /// what to do next (the models that are served). It travels to the caller: the engine's own words
+    /// and the names it serves, never anything of the request.
+    #[must_use]
+    pub fn saying(mut self, message: impl Into<String>) -> Self {
+        self.said = Some(message.into());
+        self
+    }
+
     /// The refusal as the status of one item of a batch, with its retry hint.
     pub fn item(&self) -> ItemStatus {
         item_status(Some(self.reason), self.retry_after)
@@ -82,7 +94,8 @@ impl Refusal {
         if let Some(field) = self.field {
             details.add_bad_request_violation(field, word);
         }
-        Status::with_error_details(self.reason.code(), word, details)
+        let message = self.said.unwrap_or_else(|| word.to_owned());
+        Status::with_error_details(self.reason.code(), message, details)
     }
 }
 
@@ -126,6 +139,19 @@ mod tests {
         let bad = status.get_details_bad_request().unwrap();
         assert_eq!(bad.field_violations[0].field, "image.content");
         assert!(status.get_details_retry_info().is_none());
+    }
+
+    #[test]
+    fn a_refusal_that_says_more_keeps_its_word_as_the_reason() {
+        let status = Refusal::new(Reason::ModelUnknown)
+            .field("model")
+            .saying("the models served are: one")
+            .status();
+        assert_eq!(status.message(), "the models served are: one");
+        let info = status.get_details_error_info().unwrap();
+        assert_eq!(info.reason, "MODEL_UNKNOWN");
+        let bad = status.get_details_bad_request().unwrap();
+        assert_eq!(bad.field_violations[0].description, "MODEL_UNKNOWN");
     }
 
     #[test]

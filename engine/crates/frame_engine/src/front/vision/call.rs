@@ -65,16 +65,19 @@ pub(super) async fn timed<P: Pipeline, T, F: Future<Output = Result<T, Refusal>>
     };
     let deadline = tokio::time::Instant::from_std(clock.deadline);
     let worked = tokio::time::timeout_at(deadline, work(Arc::clone(&request))).await;
+    let out_of_time = || {
+        let stage = request.stage();
+        state.metrics.count_deadline(stage);
+        Err(Refusal::new(Reason::Deadline).fact("stage", stage))
+    };
     match worked {
+        // what ran under the call's time ended it there itself, a moment before this did
+        Ok(Err(refusal)) if refusal.reason() == Reason::Deadline => out_of_time(),
         Ok(answered) => {
             guard.done = answered.is_ok();
             answered
         }
-        Err(_elapsed) => {
-            let stage = request.stage();
-            state.metrics.count_deadline(stage);
-            Err(Refusal::new(Reason::Deadline).fact("stage", stage))
-        }
+        Err(_elapsed) => out_of_time(),
     }
 }
 
@@ -160,7 +163,10 @@ pub(super) fn awake<P: Pipeline>(state: &State<P>) -> Result<(), Refusal> {
 }
 
 /// One of the engine's photos in flight, under the same cap as the product's.
-fn admit<P: Pipeline>(state: &State<P>, shared: &RequestState) -> Result<InFlightPermit, Refusal> {
+pub(super) fn admit<P: Pipeline>(
+    state: &State<P>,
+    shared: &RequestState,
+) -> Result<InFlightPermit, Refusal> {
     state.cap.try_admit(shared.turn().class).map_err(|_| {
         state.metrics.count_overload("in_flight");
         Refusal::new(Reason::QueueFull).retry_after(LIMIT_RETRY_AFTER)

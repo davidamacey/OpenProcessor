@@ -134,6 +134,9 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
             # The contract of the shared service, and the rules of its door and adapter (plan 38).
             'op_vision_proto',
             'op_vision_server',
+            # The segmenter's contract, not the segmenter (`op_segment`), and the mask writer of the stub.
+            'op_segment_proto',
+            'mask_outline',
             'gpu_parity',
             'gpu_sched',
             'gpu_kernels_ptx_sm75',

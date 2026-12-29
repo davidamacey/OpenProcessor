@@ -77,7 +77,7 @@ impl EnginePlan {
     /// The branches a photo of this plan is counted under, plates and square included.
     pub fn counted(&self) -> Vec<String> {
         let plates = self.plates.as_ref().map(|_| "plates".to_owned());
-        let square = self.square.then(|| "square".to_owned());
+        let square = self.square.map(|_| "square".to_owned());
         let asked = plates.into_iter().chain(square);
         self.branches.iter().cloned().chain(asked).collect()
     }

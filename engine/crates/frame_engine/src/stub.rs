@@ -30,6 +30,9 @@
 //! with one plate in every box it searches. `--stub-decode` answers one detector
 //! only: its crops are cut from that detector's boxes, so it refuses a plan with `more_detectors`.
 //!
+//! A plan of the photo's square alone ([`crate::branches::square`]) is answered with a flat grey square
+//! of the picture's size, and `huge` for a side above the plan's longest.
+//!
 //! A request with `derived` is answered with the names of the files it asks for (`derived_names`)
 //! and without `crop_jpegs` and `derivative_jpegs`, as the engine answers, and the stub writes
 //! each of those files to the store as a tiny valid JPEG, through the engine's own write
@@ -61,6 +64,7 @@ use crate::admission::Overload;
 use crate::branches::derivatives::{Pixels, thumbhash, thumbhash_output};
 use crate::branches::detect::Detections;
 use crate::branches::faces::region;
+use crate::branches::square::{self, Square};
 use crate::branches::{colour_names, crops, signals};
 use crate::geometry::{crop_rect, letterbox_geometry, stored_box_rects, undo_letterbox};
 use crate::photo::cut::plain_boxes;
@@ -429,6 +433,9 @@ fn plain_answer(
         ));
     }
     let frame = pic.map_or(FRAME, |p| p.frame);
+    if plan.square.is_some_and(|most| frame.0.max(frame.1) > most) {
+        return Ok((refused_answer(plan, "huge".into()), Vec::new()));
+    }
     let main = match pic {
         Some(p) => p.detections.clone(),
         None => plan.detector.as_ref().map(detections).transpose()?,
@@ -504,9 +511,17 @@ fn plain_answer(
             .collect(),
         outputs,
         plates: plates::plates(plan, det.as_ref().map(|found| &found.main), frame),
-        square: None,
+        square: plan.square.map(|_| grey_square(frame)),
     };
     Ok((answer, files))
+}
+
+/// The square of a picture displayed at `display`: flat mid-grey.
+fn grey_square(display: (u32, u32)) -> Square {
+    Square {
+        rgb: Bytes::from(vec![128; square::BYTES]),
+        display,
+    }
 }
 
 /// The stub's placeholder: the ThumbHash of a flat mid-grey picture.

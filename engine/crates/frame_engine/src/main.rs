@@ -23,6 +23,7 @@ use frame_engine::front::door::reload::{self, Hangup};
 use frame_engine::front::door::settings::{DoorSettings, Published, clients_file};
 use frame_engine::front::vision::Vision;
 use frame_engine::front::vision::clips::{ClipSpool, Desk, VideoClips};
+use frame_engine::front::vision::masks::{MaskDesk, RemoteMasks};
 use frame_engine::front::{
     Front, FrontConfig, Keepalive, Ports, PublishedListener, ServeConfig, serve,
 };
@@ -38,6 +39,7 @@ use frame_engine::self_check::{self, Models};
 use frame_engine::settings::Settings;
 use frame_engine::stub::StubPipeline;
 use frame_engine::stub_clips::StubClips;
+use frame_engine::stub_masks::StubMasks;
 use frame_engine::video::service::VideoService;
 use frame_engine::video::wiring::{self as video, VideoTask};
 use tokio::net::TcpListener;
@@ -439,8 +441,10 @@ async fn serving(settings: Settings, args: Args) -> Result<ExitCode, Box<dyn std
         stub = stub.with_decode();
     }
     let looks = || Arc::new(StubClips::new(settings.native.model_dir.clone()));
+    let masks = doorway.vision.segmenter().map(|_| StubMasks::desk());
     let beside = Beside {
         desk: doorway.spool.take().map(|spool| Desk::new(looks(), spool)),
+        masks,
         ..Beside::default()
     };
     run(settings, metrics, doorway, Arc::new(stub), beside).await
@@ -473,9 +477,12 @@ async fn run_gpu(
             video::for_clips(&settings, &pipeline, serving, video.as_ref(), &doorway.door);
         clip_desk(service, spool)
     });
+    let segmenter = doorway.vision.segmenter();
+    let segmenter = segmenter.map(RemoteMasks::connect).transpose()?;
     let beside = Beside {
         video,
         desk,
+        masks: segmenter.map(|segmenter| MaskDesk::new(Arc::new(segmenter))),
         ledger: Some(ledger),
     };
     run(settings, metrics, doorway, pipeline, beside).await
@@ -500,6 +507,8 @@ struct Beside {
     video: Option<VideoTask>,
     /// The clips of the task layer, where the engine takes any.
     desk: Option<Desk>,
+    /// The masks of the task layer, where the engine has a segmenter.
+    masks: Option<MaskDesk>,
     /// The restart record (`restart.rs`).
     ledger: Option<Ledger>,
 }
@@ -598,6 +607,7 @@ async fn run<P: Pipeline>(
     let Beside {
         video,
         desk,
+        masks,
         ledger,
     } = beside;
     let desk = desk.map(Arc::new);
@@ -628,7 +638,8 @@ async fn run<P: Pipeline>(
     };
     let front = front
         .with_vision(Arc::clone(&doorway.vision))
-        .with_clips(desk.clone());
+        .with_clips(desk.clone())
+        .with_masks(masks.map(Arc::new));
     // the health tick and the signals both end the serving: one stop for the front
     let (stop, stopped) = tokio::sync::oneshot::channel::<bool>();
     let tick = tokio::spawn({

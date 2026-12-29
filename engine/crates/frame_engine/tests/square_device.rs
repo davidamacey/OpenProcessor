@@ -204,7 +204,7 @@ async fn the_square_of_each_orientation_is_the_displayed_picture_to_one_grey_lev
     for orientation in 1..=8_u8 {
         let photo = Photo {
             image: ImageInput::Bytes(jpeg(orientation)),
-            plan: square::alone(),
+            plan: square::alone(u32::MAX),
             boxes: None,
             derived: None,
             request: request(),

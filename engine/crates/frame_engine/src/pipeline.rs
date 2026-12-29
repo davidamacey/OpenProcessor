@@ -367,8 +367,9 @@ pub trait Pipeline: Send + Sync + 'static {
     ) -> impl Future<Output = Result<PhotoAnswer, PipelineError>> + Send;
 
     /// The displayed picture of `photo` as a square of pixels, for a model outside this process: one decode
-    /// and nothing else. The photo's own plan, boxes and derived files are not looked at; its request
-    /// carries the deadline, the class and the cancel token. A pipeline that makes no square is an engine
+    /// and nothing else. Of the photo's own plan only the longest side it takes a square of is looked at
+    /// ([`square::alone`]; none for a plan that asks for no square), not its boxes or derived files; its
+    /// request carries the deadline, the class and the cancel token. A pipeline that makes no square is an engine
     /// fault, never an empty picture.
     ///
     /// # Errors
@@ -376,7 +377,7 @@ pub trait Pipeline: Send + Sync + 'static {
     /// [`PhotoError`]: the photo was refused, or the request failed.
     fn square(&self, photo: Photo) -> impl Future<Output = Result<Square, PhotoError>> + Send {
         let asked = Photo {
-            plan: square::alone(),
+            plan: square::alone(photo.plan.square.unwrap_or(u32::MAX)),
             boxes: None,
             derived: None,
             ..photo

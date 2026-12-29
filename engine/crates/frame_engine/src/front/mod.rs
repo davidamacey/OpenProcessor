@@ -40,6 +40,7 @@ use tonic::{Request, Response, Status};
 use self::response::{build_response, failure_status};
 pub use self::serve::{Keepalive, Ports, PublishedListener, ServeConfig, serve};
 use self::vision::clips::Desk;
+use self::vision::masks::MaskDesk;
 use self::vision::{Vision, VisionFront};
 use crate::admission::{InFlightCap, RequestClock};
 use crate::metrics::Metrics;
@@ -92,6 +93,8 @@ pub struct Front<P> {
     vision: Option<Arc<Vision>>,
     /// What takes the clips of the task layer; `None` where they are off.
     desk: Option<Arc<Desk>>,
+    /// What makes the masks of the task layer; `None` where there is no segmenter.
+    masks: Option<Arc<MaskDesk>>,
 }
 
 /// A handle on a running front: drain it, ask whether it is idle.
@@ -142,6 +145,13 @@ impl<P: Pipeline> Front<P> {
         self
     }
 
+    /// The front whose task layer makes masks at `masks`.
+    #[must_use]
+    pub fn with_masks(mut self, masks: Option<Arc<MaskDesk>>) -> Self {
+        self.masks = masks;
+        self
+    }
+
     /// The task layer's service, where this front has one.
     fn vision(&self) -> Option<VisionFront<P>> {
         let vision = self.vision.as_ref()?;
@@ -149,6 +159,7 @@ impl<P: Pipeline> Front<P> {
             Arc::clone(&self.state),
             Arc::clone(vision),
             self.desk.clone(),
+            self.masks.clone(),
         ))
     }
 
@@ -176,6 +187,7 @@ impl<P: Pipeline> Front<P> {
                 state: Arc::clone(&state),
                 vision: None,
                 desk: None,
+                masks: None,
             },
             FrontHandle { state },
         )

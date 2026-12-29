@@ -190,6 +190,8 @@ services:
       # Video clips of other apps (AnalyzeVideo). NVDEC is behind the `video` driver capability, apart from compute.
       - OP_FRAME_ENGINE_CLIPS=${OP_FRAME_ENGINE_CLIPS:-false}
       - OP_FRAME_ENGINE_CLIP_DIR=${OP_FRAME_ENGINE_CLIP_DIR:-}
+      # host:port of the segmenter that answers SegmentPrompt (port 8001 inside the network); empty, none.
+      - OP_FRAME_ENGINE_SEGMENTER=${OP_FRAME_ENGINE_SEGMENTER:-}
       - NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       # off: no app of the task layer gets a plate either (SECURITY.md, "Privacy: plate text").

@@ -214,6 +214,7 @@ comments is in `env.template`.
 | `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS` | `15` | a model call that has run this long is canceled; its wait in the queue is bounded by the request deadline |
 | `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS` | `60` | keep under the API's 120 s call timeout |
 | `OP_FRAME_ENGINE_CLIPS` | `false`, `true` in an install of the engine alone | other apps should send video clips ([Send a video clip](../guides/use-the-engine-from-another-app.mdx#send-a-video-clip)); a clip takes a decoder and card memory |
+| `OP_FRAME_ENGINE_SEGMENTER` | empty | the engine should answer `SegmentPrompt` from a running segmenter: its `host:port` ([Prompts and masks](../reference/vision-methods.mdx#prompts-and-masks)) |
 | `OP_FRAME_ENGINE_JPEG_QUALITY` | `90` | quality of the crop JPEGs |
 | `OP_FRAME_ENGINE_WAIT` | `auto` | the CPU is the limit: `block` lets a thread that waits for the card sleep instead of spinning on a core; each wait then ends a little later. `auto` is the driver's choice, which spins; `spin` always spins |
 

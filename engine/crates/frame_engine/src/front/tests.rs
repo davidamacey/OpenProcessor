@@ -140,6 +140,7 @@ async fn an_overload_is_counted_and_the_slot_comes_back() {
             state: Arc::clone(&front.state),
             vision: None,
             desk: None,
+            masks: None,
         };
         async move { infer(&front, r).await }
     });

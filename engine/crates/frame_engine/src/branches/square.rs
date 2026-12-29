@@ -77,8 +77,10 @@ pub fn interleave(planes: &[u8]) -> Vec<u8> {
     rows
 }
 
-/// The plan of a photo that is asked for its square and nothing else: no text of a plan can say it.
-pub fn alone() -> EnginePlan {
+/// The plan of a photo that is asked for its square and nothing else: no text of a plan can say it. A
+/// photo with a side above `longest` pixels is refused as `huge` from its header, and nothing of it is
+/// decoded.
+pub fn alone(longest: u32) -> EnginePlan {
     EnginePlan {
         version: u32::try_from(contract().model.protocol_version).unwrap_or(1),
         branches: Vec::new(),
@@ -97,7 +99,7 @@ pub fn alone() -> EnginePlan {
         pose: None,
         crop_classify: None,
         plates: None,
-        square: true,
+        square: Some(longest),
     }
 }
 
@@ -166,12 +168,12 @@ mod tests {
         );
         // the same plan without the word is taken, and asks for no square
         let plan = parse_plan(br#"{"version": 1, "branches": ["signals"]}"#, false, false);
-        assert!(!plan.expect("a plan").square);
+        assert_eq!(plan.expect("a plan").square, None);
     }
 
     #[test]
     fn the_plan_of_the_square_alone_runs_no_branch_and_is_counted_as_square() {
-        let plan = alone();
+        let plan = alone(1);
         assert_eq!(plan.reported(), [] as [&str; 0]);
         assert_eq!(plan.expected_outputs(), [] as [&str; 0]);
         assert_eq!(plan.counted(), ["square"]);

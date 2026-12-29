@@ -257,7 +257,7 @@ impl Runs {
             ocr: plan.runs("ocr") && plan.ocr.is_some(),
             derivatives: !plan.derivatives.is_empty(),
             signals: plan.runs("signals"),
-            square: plan.square,
+            square: plan.square.is_some(),
         }
     }
 
@@ -493,6 +493,15 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
                 )
             })
             .map_err(Stop::Status)?;
+        // known from the header: a picture that no square is taken of costs no decode
+        let (width, height) = source.photo_size;
+        if photo
+            .plan
+            .square
+            .is_some_and(|most| width.max(height) > most)
+        {
+            return Err(Stop::Status("huge"));
+        }
         if source.need > s.budget_bytes {
             return Err(Stop::Status("over_budget"));
         }

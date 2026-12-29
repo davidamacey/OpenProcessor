@@ -34,7 +34,7 @@ fn painted(w: u16, h: u16, colour: impl Fn(u16, u16) -> Rgb) -> Vec<u8> {
 fn asked(image: Bytes) -> Photo {
     Photo {
         image: ImageInput::Bytes(image),
-        plan: square::alone(),
+        plan: square::alone(u32::MAX),
         boxes: None,
         derived: None,
         request: Arc::new(RequestState::new(RequestClock::start(Instant::now(), 30.0))),
@@ -207,13 +207,32 @@ async fn a_square_alone_is_one_decode_and_one_copy_with_its_rows_made_on_the_poo
 }
 
 #[tokio::test]
+async fn a_side_above_the_longest_of_the_ask_is_refused_from_the_header() {
+    let b = bed();
+    let ask = |longest, orientation| {
+        let mut photo = asked(jpeg(300, 100, orientation));
+        photo.plan = square::alone(longest);
+        b.flow.process(photo)
+    };
+    // the displayed sides count, whichever way the picture is turned
+    for orientation in [1, 6] {
+        let refused = ask(299, orientation).await.expect("answer");
+        assert_eq!((refused.status.as_str(), refused.square), ("huge", None));
+    }
+    assert_eq!((read_backs(&b), b.fake.calls()), (Vec::new(), Vec::new()));
+    assert_eq!(b.fake.events(), [], "nothing was decoded");
+    released(&b).await;
+    assert_eq!(ask(300, 6).await.expect("answer").status, "ok");
+}
+
+#[tokio::test]
 async fn a_square_beside_other_branches_changes_nothing_of_theirs() {
     let plain = bed();
     let before = plain.flow.process(photo(INGEST)).await.expect("answer");
     assert_eq!((before.square, read_backs(&plain)), (None, Vec::new()));
     let b = bed();
     let mut asked = photo(INGEST);
-    asked.plan.square = true;
+    asked.plan.square = Some(u32::MAX);
     let answer = b.flow.process(asked).await.expect("answer");
     assert!(answer.square.is_some());
     assert_eq!(answer.outputs, before.outputs);

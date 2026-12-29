@@ -19,6 +19,7 @@ use op_vision_server::clients::Caller;
 use super::Vision;
 use super::call::awake;
 use super::labels::{COCO_KEYPOINTS, Labels, model_ref};
+use super::masks::MaskState;
 use super::models::Kind;
 use super::plan::most_rows;
 use super::source::is_served;
@@ -30,7 +31,7 @@ use crate::settings::Settings;
 
 /// The tasks this engine has built. A method of any other task answers `TASK_NOT_BUILT`, and its
 /// capability says the same.
-const BUILT: [Task; 12] = [
+const BUILT: [Task; 13] = [
     Task::Detect,
     Task::Pose,
     Task::Classify,
@@ -41,6 +42,7 @@ const BUILT: [Task; 12] = [
     Task::EmbedBoxes,
     Task::EmbedText,
     Task::Score,
+    Task::SegmentPrompt,
     Task::Analyze,
     Task::AnalyzeVideo,
 ];
@@ -109,12 +111,13 @@ struct Installed {
 /// The models of the repository by name. The index and the files are read off the async workers.
 type Repository = BTreeMap<String, Installed>;
 
-/// What `Capabilities` answers `caller`, on an engine that takes `clips` or not. It is not queued and
-/// takes no place of a photo.
+/// What `Capabilities` answers `caller`, on an engine that takes `clips` or not and whose segmenter,
+/// where it has one, last said `masks`. It is not queued, takes no place of a photo and calls nobody.
 pub(super) async fn of<P: Pipeline>(
     state: &State<P>,
     vision: &Vision,
     clips: bool,
+    masks: Option<MaskState>,
     caller: &Caller,
 ) -> CapabilitiesResponse {
     let asleep = awake(state).err().map(|refusal| refusal.reason());
@@ -128,6 +131,7 @@ pub(super) async fn of<P: Pipeline>(
         models: &models,
         asleep,
         clips,
+        masks,
         executor: &|model| executor(state, model),
     };
     let mut tasks: Vec<TaskCapability> = (1..)
@@ -256,6 +260,8 @@ struct View<'a> {
     asleep: Option<Reason>,
     /// Whether what looks at the frames of a clip runs.
     clips: bool,
+    /// What the segmenter last said; `None` where this engine has none.
+    masks: Option<MaskState>,
     executor: &'a dyn Fn(&str) -> pb::Executor,
 }
 
@@ -283,6 +289,7 @@ impl View<'_> {
             Task::EmbedImage | Task::Score => self.image_towers(Subject::Frame),
             Task::EmbedBoxes => self.image_towers(Subject::Crop),
             Task::EmbedText => self.text_towers(),
+            Task::SegmentPrompt => self.segmenter_model(),
             _ => Vec::new(),
         };
         // the faces need their detector, which is the first, text and plates need both of their models;
@@ -297,15 +304,20 @@ impl View<'_> {
             Task::Plates => !self.vision.plates_on,
             // switched on and not started is off too, once the engine takes work
             Task::AnalyzeVideo => !self.vision.clips_on || (self.asleep.is_none() && !self.clips),
+            Task::SegmentPrompt => self.masks.is_none(),
             _ => false,
+        };
+        // the segmenter says why itself: a model that is loading is listed and takes no call
+        let waits = || match &self.masks {
+            Some(masks) if task == Task::SegmentPrompt => masks.refusal().map(|r| r.reason()),
+            _ => (!ready).then_some(Reason::ModelNotInstalled),
         };
         let reason = if !built(task) {
             Some(Reason::TaskNotBuilt)
         } else if off {
             Some(Reason::TaskDisabled)
         } else {
-            self.asleep
-                .or_else(|| (!ready).then_some(Reason::ModelNotInstalled))
+            self.asleep.or_else(waits)
         };
         TaskCapability {
             task: task.into(),
@@ -343,6 +355,29 @@ impl View<'_> {
                 .filter(|labels| Some(labels.task()) == Kind::Pose.task())
                 .map_or_else(Vec::new, |_| COCO_KEYPOINTS.map(str::to_owned).into()),
         }
+    }
+
+    /// The model of the segmenter, once it has said its name.
+    fn segmenter_model(&self) -> Vec<ModelCapability> {
+        let Some(masks) = &self.masks else {
+            return Vec::new();
+        };
+        let state = match masks {
+            MaskState::Ready(_) => ModelState::Loaded,
+            // installed and not in memory yet
+            MaskState::Loading(_) => ModelState::OnDemand,
+            MaskState::Failed(_) | MaskState::Unreachable => ModelState::NotInstalled,
+        };
+        let model = |name: &str| ModelCapability {
+            model: Some(nameless(name.to_owned())),
+            state: state.into(),
+            executor: pb::Executor::Sidecar.into(),
+            precision: pb::Precision::Unspecified.into(),
+            default_model: true,
+            class_names: Vec::new(),
+            keypoint_names: Vec::new(),
+        };
+        masks.model().into_iter().map(model).collect()
     }
 
     /// The models whose manifest names the task of `kind`, the default first.

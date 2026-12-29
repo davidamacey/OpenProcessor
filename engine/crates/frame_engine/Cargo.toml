@@ -99,6 +99,10 @@ procfs = { version = "=0.18.0", default-features = false }
 op_config = { path = "../op_config" }
 op_local_file = { path = "../op_local_file" }
 op_storage = { path = "../op_storage" }
+# The segmenter's contract (`front/vision/masks/remote.rs`), and the writer of the masks of an engine
+# that has none (`stub_masks`): run lengths and outlines.
+op_segment_proto = { path = "../op_segment_proto" }
+mask_outline = { path = "../mask_outline" }
 # The shared service's contract, and its rules for a caller (`front/{door,vision}`, plan 38).
 op_vision_proto = { path = "../op_vision_proto" }
 op_vision_server = { path = "../op_vision_server" }

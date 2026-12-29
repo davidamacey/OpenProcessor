@@ -35,7 +35,7 @@ installed.
 | `Oriented` | rotated boxes | | no |
 | `Segment` | instance masks | | no |
 | `AnalyzeVideo` | what is on each sampled frame of one video clip, in time order: objects, faces, text, number plates, a vector, and each track when it ends | the models of what you ask | where clips are on |
-| `SegmentPrompt` | masks of what words name, or of the one object that points or a box point at | | no |
+| `SegmentPrompt` | masks of what words name, or of the one object you point at | the segmenter service | where a segmenter is set |
 
 A method that is not built answers `UNIMPLEMENTED` with the reason `TASK_NOT_BUILT`. A method whose model is not
 installed answers `FAILED_PRECONDITION` with `MODEL_NOT_INSTALLED`, and one whose model is switched off answers
@@ -54,8 +54,10 @@ when the reading is no plate (too short or too long, a run such as `123`, or a m
 
 ## Prompts and masks
 
-No engine of 0.8.0 serves `SegmentPrompt` yet. The contract is complete, and the fake engine of the crate
-`op_vision_fake` answers it, so an app can be written against it now.
+The masks come from the segmenter, a second service that runs SAM 3. The engine decodes your picture, sends the
+segmenter a small square of it and answers with what comes back. Set `OP_FRAME_ENGINE_SEGMENTER` to its
+`host:port`; without it the method answers `TASK_DISABLED`. The fake engine of the crate `op_vision_fake` answers
+the method too, so an app can be written with no card.
 
 A call holds one picture and up to 32 prompts, each answered on its own. A prompt is one of two kinds, never both:
 
@@ -80,6 +82,22 @@ client has `mask_to_coco` and `mask_to_array`; pycocotools reads the runs with `
 grid scaled up smoothly. One cell is 6.7 x 3.8 pixels of a 1920x1080 picture, 13.3 x 7.5 of 3840x2160 and
 13.9 x 10.4 of 4000x3000. Expect an edge to be off by up to about a cell, and a smaller detail to be missing. For
 a small object, send a crop around it. Holes are not filled.
+
+A picture with a side above 16384 pixels has no `want_masks` (`IMAGE_TOO_LARGE`); without it you get boxes and
+outlines. A prompt whose masks pass the size limits of the contract fails alone, `MESSAGE_TOO_LARGE`. Words that
+state no `max_candidates` take up to 128.
+
+**When it cannot answer**, the call says why before your picture is decoded:
+
+| Reason | What it means |
+|---|---|
+| `TASK_DISABLED` | no segmenter is set for this engine |
+| `ENGINE_NOT_READY` | a segmenter is set and nothing answers at its address; try again |
+| `MODEL_LOADING` | the segmenter is loading the model; try again |
+| `MODEL_NOT_INSTALLED` | the segmenter has no model to serve; its log says why |
+| `QUEUE_FULL` | 16 mask calls are waiting already; try again |
+| `PROMPT_NOT_SUPPORTED` | a prompt holds a box |
+| `MODEL_UNKNOWN` | a `model` other than the one served; the message names it |
 
 **The score** of a candidate means two things. For words it is how sure the detector is, never below 0.5. For a
 shape it is the model's own estimate of how well the mask fits. Do not compare them. `score_min` unset is 0.5 for

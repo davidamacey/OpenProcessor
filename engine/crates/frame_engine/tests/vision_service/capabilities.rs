@@ -37,7 +37,18 @@ async fn call_each_on_a_picture(engine: &Engine) -> Vec<Ended> {
     ask_image!(Detect, detect, DetectRequest);
     ask_image!(Pose, pose, PoseRequest);
     ask_image!(Segment, segment, SegmentRequest);
-    ask_image!(SegmentPrompt, segment_prompt, SegmentPromptRequest);
+    let words = pb::SegmentPromptRequest {
+        image: Some(bytes(PHOTO)),
+        prompts: vec![pb::Prompt {
+            text: "a dog".to_owned(),
+            ..pb::Prompt::default()
+        }],
+        ..pb::SegmentPromptRequest::default()
+    };
+    ended.push((
+        Task::SegmentPrompt,
+        client.segment_prompt(app(words)).await.map(drop),
+    ));
     ask_image!(Oriented, oriented, OrientedRequest);
     ask_image!(Classify, classify, ClassifyRequest);
     ask_image!(Plates, plates, PlatesRequest);

@@ -9,6 +9,7 @@
 //! | `batch` | a call over a list of pictures: `Text`, the pictures of `Score` |
 //! | `words_calls` | a call over words: `EmbedText`, `Score` |
 //! | [`clips`] | `AnalyzeVideo`: a clip in, its frames out |
+//! | [`masks`] | `SegmentPrompt`: a photo and prompts in, masks out, from the segmenter |
 //! | `tasks` | what a call asks for, and which of it cannot run |
 //! | `source` | the picture: bytes, or a file under the caller's mounts |
 //! | `models` | the models a call names, loaded on demand |
@@ -28,6 +29,7 @@ mod capabilities;
 pub mod clips;
 pub mod labels;
 pub mod map;
+pub mod masks;
 mod models;
 pub mod plan;
 mod plates;
@@ -69,6 +71,8 @@ pub struct Vision {
     plates_on: bool,
     /// Whether the engine takes clips.
     clips_on: bool,
+    /// The address of the segmenter; `None` where this engine answers no prompt.
+    segmenter: Option<String>,
     /// The model repository, for the manifests.
     model_dir: Option<PathBuf>,
     /// The models the engine loads at its start.
@@ -99,6 +103,7 @@ impl Vision {
             faces_on: Env(lookup).boolean(FACES_ENABLED, true)?,
             plates_on: plates_on(lookup)?,
             clips_on: clips::settings::on(lookup)?,
+            segmenter: masks::address(lookup)?,
             model_dir: settings.native.model_dir.clone(),
             start_list: settings.native.preload.iter().cloned().collect(),
             limits: capabilities::limits(settings),
@@ -116,7 +121,7 @@ impl Vision {
             .map(|space| format!("{} ({})", space.space, space.image_model))
             .collect();
         tracing::info!(
-            "task layer: image spaces {}; detector {}; pose {}; text {} and {}; plates {}, {} and {}; faces {}",
+            "task layer: image spaces {}; detector {}; pose {}; text {} and {}; plates {}, {} and {}; faces {}; segmenter {}",
             spaces.join(", "),
             self.templates.detector.model,
             self.templates.pose.model,
@@ -125,8 +130,15 @@ impl Vision {
             if self.plates_on { "on" } else { "off" },
             self.templates.plates.detector.model,
             self.templates.plates.reader.model,
-            if self.faces_on { "on" } else { "off" }
+            if self.faces_on { "on" } else { "off" },
+            self.segmenter.as_deref().unwrap_or("none")
         );
+    }
+
+    /// The address of the segmenter, where this engine has one.
+    #[must_use]
+    pub fn segmenter(&self) -> Option<&str> {
+        self.segmenter.as_deref()
     }
 
     /// The texts the task layer has turned into token numbers.

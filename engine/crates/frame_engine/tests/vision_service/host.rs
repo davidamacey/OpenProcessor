@@ -13,6 +13,7 @@ use frame_engine::engine::read_roots;
 use frame_engine::front::Front;
 use frame_engine::front::vision::Vision;
 use frame_engine::front::vision::clips::{ClipSpool, Clips, Desk};
+use frame_engine::front::vision::masks::{MaskDesk, Masks};
 use frame_engine::pipeline::{
     CardFacts, ImageInput, Photo, PhotoAnswer, Pipeline, PipelineError, RequestState, TensorCall,
 };
@@ -233,6 +234,12 @@ pub struct Setup {
     pub max_in_flight: u32,
     /// What looks at the frames of a clip; with it the engine takes clips.
     pub clips: Option<Arc<dyn Clips>>,
+    /// What makes the masks; with it the engine answers prompts.
+    pub masks: Option<Arc<dyn Masks>>,
+    /// Whether the stub decodes the photos, and so knows their displayed size.
+    pub decodes: bool,
+    /// The calls the app may have in flight.
+    pub app_places: u32,
 }
 
 impl Default for Setup {
@@ -243,6 +250,9 @@ impl Default for Setup {
             repository: None,
             max_in_flight: 16,
             clips: None,
+            masks: None,
+            decodes: false,
+            app_places: 2,
         }
     }
 }
@@ -355,8 +365,12 @@ impl Engine {
         let vision = Arc::new(Vision::from_settings(&settings, &lookup).expect("the task layer"));
         let models = settings.native.model_dir.clone().expect("a model folder");
         let roots = read_roots(&settings).expect("the landing folder");
+        let mut stub = StubPipeline::new(None).with_roots(roots);
+        if setup.decodes {
+            stub = stub.with_decode();
+        }
         let pipeline = Arc::new(Steered {
-            stub: StubPipeline::new(None).with_roots(roots),
+            stub,
             failing: Mutex::default(),
             sent: Mutex::default(),
             running: AtomicUsize::new(0),
@@ -370,9 +384,10 @@ impl Engine {
         let desk = spool.zip(setup.clips.clone());
         let desk = desk.map(|(spool, clips)| Arc::new(Desk::new(clips, spool)));
         let taken = desk.clone();
+        let masks = setup.masks.map(|masks| Arc::new(MaskDesk::new(masks)));
         let engine = Arc::clone(&pipeline);
         let layer = Arc::clone(&vision);
-        let files = Files::mounting("[\"landing/open\", \"source\"]");
+        let files = Files::mounting("[\"landing/open\", \"source\"]").allowing(setup.app_places);
         let host = Host::over(files, PATIENT, |metrics, mut config| {
             config.max_in_flight = setup.max_in_flight;
             let made = stub_repository(&models, &settings.native.preload, &metrics.models)
@@ -382,7 +397,8 @@ impl Engine {
                 repository = wrap(repository);
             }
             let (front, handle) = Front::with_repository(engine, metrics, config, repository);
-            (front.with_vision(layer).with_clips(taken), handle)
+            let front = front.with_vision(layer).with_clips(taken);
+            (front.with_masks(masks), handle)
         })
         .await;
         Self {

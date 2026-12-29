@@ -60,23 +60,17 @@ APPS = (APP, App('bulk-app', 'bulk'), App('backfill-app', 'backfill', 'backfill'
 NOT_SERVED = {
     'TASK_ORIENTED': 'its branch is not merged (card svc-oriented turns it on)',
     'TASK_SEGMENT': 'its kernel and branch are not built',
-    'TASK_SEGMENT_PROMPT': 'it needs a second service',
 }
 #: Frames that do not last equally long, stored in another order than they are shown in.
 CLIP = ROOT / 'engine' / 'crates' / 'gpu_video' / 'tests' / 'fixtures' / 'vfr_bframes.mp4'
 #: The kit's checks a client without a mount gives it no file for.
 MOUNT_CHECKS = dict.fromkeys(('K1', 'K2'), 'the client has no mount')
-#: The kit's checks of a method that the engine does not serve yet.
-UNSERVED_CHECKS = dict.fromkeys(
-    ('MK1', 'MK2', 'MK3', 'MK4', 'MK5', 'MK6'), NOT_SERVED['TASK_SEGMENT_PROMPT']
-)
 
 
 #: A call of each method of ``NOT_SERVED``.
 CALLS: dict[str, Callable[[Any], None]] = {
     'TASK_ORIENTED': lambda stub: stub.Oriented(pb.OrientedRequest(), timeout=10),
     'TASK_SEGMENT': lambda stub: stub.Segment(pb.SegmentRequest(), timeout=10),
-    'TASK_SEGMENT_PROMPT': lambda stub: stub.SegmentPrompt(pb.SegmentPromptRequest(), timeout=10),
 }
 
 
@@ -181,6 +175,8 @@ def world(tmp_path: Path) -> World:
         'OP_FRAME_ENGINE_PRELOAD': '',
         'OP_FRAME_ENGINE_CLIPS': 'true',
         'OP_FRAME_ENGINE_CLIP_DIR': str(tmp_path / 'clips'),
+        # the stub makes its own masks and calls nobody: any address turns the method on
+        'OP_FRAME_ENGINE_SEGMENTER': 'segmenter.invalid:8001',
         'OP_FRAME_ENGINE_PUBLISHED_PORT': str(published),
         'OP_FRAME_ENGINE_TLS_CERT_FILE': str(_private(tmp_path / 'tls.crt', certificate)),
         'OP_FRAME_ENGINE_TLS_KEY_FILE': str(_private(tmp_path / 'tls.key', key)),
@@ -227,9 +223,10 @@ async def test_the_engine_passes_the_conformance_kit(
     assert report.is_file(), f'the kit did not run: {done.stderr}\n{engine.output()}'
     outcomes = {r['id']: r['outcome']['status'] for r in json.loads(report.read_text())['results']}
     assert 'failed' not in outcomes.values(), done.stdout
-    expected = UNSERVED_CHECKS | ({} if app.mounts else MOUNT_CHECKS)
+    expected = {} if app.mounts else MOUNT_CHECKS
     skipped = {check for check, status in outcomes.items() if status == 'not_served'}
     assert skipped == set(expected), done.stdout
+    assert {f'MK{n}' for n in range(1, 7)} <= {c for c, s in outcomes.items() if s == 'passed'}
     assert not list(Path(world.env['OP_FRAME_ENGINE_CLIP_DIR']).iterdir()), 'a clip was kept'
     assert done.returncode == 0, done.stderr
 

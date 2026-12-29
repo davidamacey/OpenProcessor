@@ -1,7 +1,7 @@
 //! The methods of `op.vision.v1beta1.VisionService`. Each does three things of its own: it holds the
 //! message to the contract's ceilings, starts the clock, and says in one log line how the call went.
 //! The rest is [`super::call`] for a call on one picture, `batch` for a list, `words_calls` for
-//! words and `clips` for a video.
+//! words, `masks` for prompts and `clips` for a video.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -29,6 +29,7 @@ use tonic::{Request, Response, Status, Streaming};
 use super::call::{self, Call};
 use super::capabilities::{self, built};
 use super::clips::{self, Desk};
+use super::masks::{self, MaskDesk};
 use super::{Vision, batch, words_calls};
 use crate::front::{State, door};
 use crate::pipeline::{Pipeline, RequestState};
@@ -39,6 +40,8 @@ pub(in crate::front) struct VisionFront<P> {
     vision: Arc<Vision>,
     /// What takes the clips; `None` where they are off.
     desk: Option<Arc<Desk>>,
+    /// What makes the masks; `None` where this engine has no segmenter.
+    masks: Option<Arc<MaskDesk>>,
 }
 
 /// A method on one picture with one spec: an `Analyze` of one task.
@@ -131,11 +134,13 @@ impl<P: Pipeline> VisionFront<P> {
         state: Arc<State<P>>,
         vision: Arc<Vision>,
         desk: Option<Arc<Desk>>,
+        masks: Option<Arc<MaskDesk>>,
     ) -> Self {
         Self {
             state,
             vision,
             desk,
+            masks,
         }
     }
 
@@ -243,7 +248,9 @@ impl<P: Pipeline> VisionService for VisionFront<P> {
         request: Request<CapabilitiesRequest>,
     ) -> Result<Response<CapabilitiesResponse>, Status> {
         let caller = door::caller(request.extensions())?;
-        let answer = capabilities::of(&self.state, &self.vision, self.desk.is_some(), caller).await;
+        let masks = self.masks.as_deref().map(MaskDesk::state);
+        let clips = self.desk.is_some();
+        let answer = capabilities::of(&self.state, &self.vision, clips, masks, caller).await;
         Ok(Response::new(answer))
     }
 
@@ -320,9 +327,19 @@ impl<P: Pipeline> VisionService for VisionFront<P> {
 
     async fn segment_prompt(
         &self,
-        _request: Request<SegmentPromptRequest>,
+        request: Request<SegmentPromptRequest>,
     ) -> Result<Response<SegmentPromptResponse>, Status> {
-        Err(not_built().status())
+        let bytes = |message: &SegmentPromptRequest| picture_bytes(message.image.as_ref());
+        let work = |admitted, message| {
+            self.timed(admitted, |caller, shared| {
+                let engine = (&*self.state, &*self.vision);
+                let desk = self.masks.as_deref();
+                masks::segment_prompt(engine, desk, caller, message, shared)
+            })
+        };
+        let task = Task::SegmentPrompt;
+        let answer = Box::pin(self.method(request, task, bytes, work)).await?;
+        Ok(Response::new(answer))
     }
 
     async fn text(&self, request: Request<TextRequest>) -> Result<Response<TextResponse>, Status> {
