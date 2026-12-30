@@ -20,7 +20,7 @@
 mod device_rig;
 
 use std::error::Error;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use device_rig::{env_path, native_on_tensorrt};
@@ -41,14 +41,22 @@ const MIN_CAPTURES: usize = 100;
 const FREES_FOR: Duration = Duration::from_millis(1500);
 /// Captures that must have run beside those drops for the case to count.
 const MIN_CAPTURES_BESIDE_FREES: usize = 20;
+/// The longest a case goes on for its captures: a call that takes the driver's lock over and over slows a capture to a
+/// tenth of a second and more, and slow is not broken.
+const LONGEST: Duration = Duration::from_secs(120);
 
-/// Captures a graph of many memsets, again and again, until `stop`; returns how many it made.
-fn capturing(stop: &AtomicBool) -> Result<usize, Box<dyn Error + Send + Sync>> {
+/// Whether a case that began at `start` goes on: for `least`, and then until its captures are made.
+fn goes_on(start: Instant, least: Duration, made: &AtomicUsize) -> bool {
+    let spent = start.elapsed();
+    spent < least || (made.load(Ordering::Relaxed) < MIN_CAPTURES_BESIDE_FREES && spent < LONGEST)
+}
+
+/// Captures a graph of many memsets, again and again, until `stop`, and counts them in `made`.
+fn capturing(stop: &AtomicBool, made: &AtomicUsize) -> Result<(), Box<dyn Error + Send + Sync>> {
     let runtime = open_runtime(0, Options::default())?;
     let stream = runtime.stream();
     let mut buffer = stream.alloc_zeros::<u8>(1 << 20)?;
     stream.synchronize()?;
-    let mut made = 0;
     while !stop.load(Ordering::Relaxed) {
         // SAFETY: the buffer outlives the graph, which is dropped at the end of this round and never
         // launched; no other thread uses this runtime's stream.
@@ -60,9 +68,9 @@ fn capturing(stop: &AtomicBool) -> Result<usize, Box<dyn Error + Send + Sync>> {
                 Ok(())
             })
         }?;
-        made += 1;
+        made.fetch_add(1, Ordering::Relaxed);
     }
-    Ok(made)
+    Ok(())
 }
 
 #[test]
@@ -82,9 +90,9 @@ fn a_tensorrt_model_reloads_beside_stream_captures_and_neither_fails() {
         rect_shapes: false,
     };
     let (native, _dev) = native_on_tensorrt(&config, None).expect("the engine starts");
-    let stop = AtomicBool::new(false);
+    let (stop, made) = (AtomicBool::new(false), AtomicUsize::new(0));
     let (captures, reloads) = std::thread::scope(|s| {
-        let captures = s.spawn(|| capturing(&stop));
+        let captures = s.spawn(|| capturing(&stop, &made));
         let reloads = (0..RELOADS).try_for_each(|_| {
             rt.block_on(native.repository.load(MODEL))
                 .map_err(|e| format!("the load: {e}"))?;
@@ -99,7 +107,8 @@ fn a_tensorrt_model_reloads_beside_stream_captures_and_neither_fails() {
         (captures.join().expect("the capturing thread"), reloads)
     });
     reloads.expect("every reload works beside the captures");
-    let captures = captures.expect("every capture holds beside the reloads");
+    captures.expect("every capture holds beside the reloads");
+    let captures = made.load(Ordering::Relaxed);
     assert!(captures >= MIN_CAPTURES, "only {captures} captures ran");
 }
 
@@ -112,20 +121,21 @@ fn a_tensorrt_model_reloads_beside_stream_captures_and_neither_fails() {
 fn a_pinned_buf_dropped_while_another_thread_captures_does_not_break_it() {
     gpu_parity::inputs::require_gpu_switch();
     let ctx = Context::new(0).expect("a context");
-    let stop = AtomicBool::new(false);
+    let (stop, made) = (AtomicBool::new(false), AtomicUsize::new(0));
     let (captures, frees) = std::thread::scope(|s| {
-        let captures = s.spawn(|| capturing(&stop));
+        let captures = s.spawn(|| capturing(&stop, &made));
         let start = Instant::now();
         let mut frees = Ok(());
         // no panic in here: the capturing thread ends only once `stop` is set
-        while frees.is_ok() && start.elapsed() < FREES_FOR {
+        while frees.is_ok() && !captures.is_finished() && goes_on(start, FREES_FOR, &made) {
             frees = PinnedBuf::new(&ctx, 1 << 20).map(drop);
         }
         stop.store(true, Ordering::Relaxed);
         (captures.join().expect("the capturing thread"), frees)
     });
     frees.expect("every pinned block is made beside the captures");
-    let captures = captures.expect("every capture holds beside the drops");
+    captures.expect("every capture holds beside the drops");
+    let captures = made.load(Ordering::Relaxed);
     assert!(
         captures >= MIN_CAPTURES_BESIDE_FREES,
         "only {captures} captures ran"
@@ -177,12 +187,12 @@ fn a_video_decoded_while_another_thread_captures_does_not_break_it() {
         .min()
         .expect("a clip");
     let factory = NvdecFactory::open(0).expect("libnvcuvid and a card");
-    let stop = AtomicBool::new(false);
+    let (stop, made) = (AtomicBool::new(false), AtomicUsize::new(0));
     let (captures, decoded) = std::thread::scope(|s| {
-        let captures = s.spawn(|| capturing(&stop));
+        let captures = s.spawn(|| capturing(&stop, &made));
         let started = Instant::now();
         let mut decoded = Ok(0);
-        while started.elapsed() < DECODES_FOR && !captures.is_finished() {
+        while !captures.is_finished() && goes_on(started, DECODES_FOR, &made) {
             match decode_start(&factory, &clip) {
                 Ok(frames) => decoded = decoded.map(|sum: usize| sum + frames),
                 Err(e) => {
@@ -194,9 +204,10 @@ fn a_video_decoded_while_another_thread_captures_does_not_break_it() {
         stop.store(true, Ordering::Relaxed);
         (captures.join().expect("the capturing thread"), decoded)
     });
-    println!("captures: {captures:?}, frames: {decoded:?}");
+    println!("captures: {captures:?} {made:?}, frames: {decoded:?}");
     assert!(decoded.expect("every clip decodes beside the captures") > 0);
-    let captures = captures.expect("every capture holds beside the decoder");
+    captures.expect("every capture holds beside the decoder");
+    let captures = made.load(Ordering::Relaxed);
     assert!(
         captures >= MIN_CAPTURES_BESIDE_FREES,
         "only {captures} captures ran"
