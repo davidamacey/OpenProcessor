@@ -279,6 +279,38 @@ async fn the_service_answers_over_a_real_connection() {
     server.await.expect("joined").expect("served");
 }
 
+/// A port check that stays connected, or a peer whose machine died in the handshake.
+#[tokio::test]
+async fn a_connection_that_never_speaks_does_not_hold_the_stop() {
+    let rig = rig(&[(VIDEO, clip(5, 1920, 1080))]);
+    let bind = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+    let listener = bind.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let service = rig.service.clone();
+    let server = tokio::spawn(async move {
+        let door = Door::open(None, &DoorMetrics::default()).expect("no file to read");
+        let stop = async {
+            let _ = stopped.await;
+        };
+        serve(listener, &door, service, Duration::from_secs(1), stop).await
+    });
+    let silent = tokio::net::TcpStream::connect(addr).await.expect("connect");
+    // a call that is answered after it: the server has taken the silent connection by now
+    let endpoint = tonic::transport::Endpoint::from_shared(format!("http://{addr}"));
+    let channel = endpoint.expect("endpoint").connect().await;
+    let mut client =
+        crate::video::proto::video_engine_client::VideoEngineClient::new(channel.expect("connect"));
+    client.status(StatusRequest {}).await.expect("status");
+    let _ = stop.send(());
+    let ended = tokio::time::timeout(CLOSE * 5, server).await;
+    ended
+        .expect("the stop ends")
+        .expect("joined")
+        .expect("served");
+    drop(silent);
+}
+
 /// `Analyse` takes a path of the container: whether it is there is not a stranger's to learn.
 #[tokio::test]
 async fn a_client_that_is_no_operator_gets_one_refusal_whatever_the_path() {

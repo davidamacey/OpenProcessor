@@ -28,6 +28,10 @@ const MIB: u32 = 1024 * 1024;
 /// Calls one connection of the published port may have open at once. Without it a caller outside the
 /// host could open streams without end; a client's own limit counts only the calls that signed in.
 const PUBLISHED_STREAMS: u32 = 64;
+/// How long the connections get to close once the work in flight has ended. A peer that opened one and
+/// never spoke holds a graceful stop for ever: tonic waits for it, and no ping is sent before the
+/// handshake. Without this limit such a peer used up the whole drain and the container was killed.
+pub(crate) const CLOSE: Duration = Duration::from_secs(3);
 
 /// When the server gives up on a connection that has fallen silent (HTTP/2 PING). tonic sends none
 /// unless it is told to
@@ -135,7 +139,8 @@ pub struct ServeConfig {
 
 /// Serves `front` behind `door` on `ports` until `shutdown` completes, then drains: readiness turns false,
 /// photos in flight get `drain` to finish, then the connections are closed gracefully (tonic's
-/// `serve_with_incoming_shutdown`: GOAWAY, then the open streams finish) and the call returns.
+/// `serve_with_incoming_shutdown`: GOAWAY, then the open streams finish, for three seconds at most) and the
+/// call returns.
 ///
 /// # Errors
 ///
@@ -212,7 +217,8 @@ pub async fn serve<P: Pipeline>(
     );
     let _ = tokio::time::timeout_at(until, handle.wait_idle()).await;
     let _ = stop.send(true);
-    match tokio::time::timeout_at(until, &mut server).await {
+    let closed = until.min(tokio::time::Instant::now() + CLOSE);
+    match tokio::time::timeout_at(closed, &mut server).await {
         Ok(ended) => ended,
         Err(_late) => Ok(()),
     }

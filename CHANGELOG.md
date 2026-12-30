@@ -183,6 +183,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **The engine stops in time.** A connection that was opened and never used held its stop for 30 seconds, or for ever on the
+  video port, so Docker could kill it in the middle of its shutdown. Such connections now get 3 seconds; running work still ends first.
 - An object that the left edge of the picture cuts off has an outline: `mask_polygon` of the segmenter was null for it.
 - **Number plates are read again on TensorRT engines.** The plate reader's engine already answers probabilities; the
   frame engine took them for raw scores, so every reading fell under the lowest accepted score and a plate was found but

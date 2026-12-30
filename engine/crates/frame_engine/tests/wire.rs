@@ -31,6 +31,10 @@ struct Running {
 }
 
 async fn running(max_message_mib: u32) -> Running {
+    draining_for(max_message_mib, Duration::from_secs(2)).await
+}
+
+async fn draining_for(max_message_mib: u32, drain: Duration) -> Running {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("addr");
     let config = FrontConfig {
@@ -41,7 +45,7 @@ async fn running(max_message_mib: u32) -> Running {
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let serve_config = ServeConfig {
         max_message_mib,
-        drain: Duration::from_secs(2),
+        drain,
         keepalive: Keepalive::default(),
     };
     let door = Door::open(None, &DoorMetrics::default()).expect("no file to read");
@@ -167,6 +171,17 @@ fn percent_decoded(text: &str) -> String {
         }
     }
     String::from_utf8(out).expect("UTF-8")
+}
+
+/// A port check that stays connected, or a peer whose machine died in the handshake: `finish` waits 5 s.
+#[tokio::test]
+async fn a_connection_that_never_speaks_does_not_use_up_the_drain() {
+    let running = draining_for(4, Duration::from_secs(60)).await;
+    let silent = TcpStream::connect(running.addr).await.expect("connect");
+    // connected after it: the server has taken the silent connection by now
+    let _spoken = connect(running.addr, None).await;
+    running.finish().await;
+    drop(silent);
 }
 
 #[tokio::test]
