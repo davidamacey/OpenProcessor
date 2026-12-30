@@ -42,13 +42,16 @@
 # 1551285760 (+1329664), export 5296131072 -> 5296631296 (+500224), cropwright 83742208 -> 83807744 (+65536: the 0.8.0
 # screens), postgres 559835648 -> 559837184 (+1536); the rest is the OS security refresh of the bases (openssl 3.5.10,
 # krb5, zstd). Features and security fixes, not a slimming regression.
+# 2026-12-29: the measured sizes of the release build: frame_engine 1551285760 -> 1562094080 (+10808320: the engine program,
+# with the masks, the new YOLO tasks and the shared vision service), export 5296631296 -> 5371497984 over ml, server
+# 196082688 -> 196099584, cropwright 83807744 -> 83887104. No layer holds a file that should not ship.
 api	-	3109992960
 ml	api	6500000000
-export	ml	5296631296
+export	ml	5371497984
 trainer	ml	800000000
 library_render	ml	1200000000
 segmenter	-	748000000
-frame_engine	-	1551285760
-server	-	196082688
-cropwright	-	83807744
+frame_engine	-	1562094080
+server	-	196099584
+cropwright	-	83887104
 postgres	-	559837184
