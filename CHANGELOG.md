@@ -158,6 +158,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Changed
 
+- The release checks judge segmentation and oriented-box models at half precision by the share of objects that keep their confidence: 98 % of them within 0.02 and none moved by more than 0.10, which is as far as PyTorch's own half precision goes. The size limits of the export, frame engine, server and web images follow the sizes of this release.
 - **Labels that had moved to a class reusing an old name return to the renamed class.** The upgrade finds classes
   renamed before it and the background scheduler recomputes their projects, a second time about an hour later if
   it finds more. A class you added under the old name to get labels back stays,
