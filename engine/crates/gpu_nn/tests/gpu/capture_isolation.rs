@@ -24,14 +24,16 @@ use crate::device::open;
 const RUN: Duration = Duration::from_millis(1500);
 /// Captures the capturing thread must finish for the run to count.
 const MIN_CAPTURES: usize = 20;
+/// The longest a run goes on for them. A call that takes the driver's lock over and over slows a capture to half a
+/// second (a pinned block made and freed in a loop), and slow is not broken.
+const LONGEST: Duration = Duration::from_secs(120);
 
-/// Captures a graph of many memsets, again and again, until `stop`; returns how many it made.
-fn capturing(stop: &AtomicBool) -> Result<usize, Error> {
+/// Captures a graph of many memsets, again and again, until `stop`, and counts them in `made`.
+fn capturing(stop: &AtomicBool, made: &AtomicUsize) -> Result<(), Error> {
     let runtime = open_runtime(0, Options::default())?;
     let stream = runtime.stream();
     let mut buffer = stream.alloc_zeros::<u8>(1 << 20)?;
     stream.synchronize()?;
-    let mut made = 0;
     while !stop.load(Ordering::Relaxed) {
         // SAFETY: the buffer outlives the graph, which is dropped at the end of this round after the
         // stream is synchronized; no other thread uses this runtime's stream.
@@ -45,19 +47,23 @@ fn capturing(stop: &AtomicBool) -> Result<usize, Error> {
         }?;
         graph.launch()?;
         stream.synchronize()?;
-        made += 1;
+        made.fetch_add(1, Ordering::Relaxed);
     }
-    Ok(made)
+    Ok(())
 }
 
-/// Runs `other` for [`RUN`] on this thread while another thread captures.
+/// Runs `other` on this thread while another thread captures: for [`RUN`], and on until [`MIN_CAPTURES`] are made.
 pub fn beside_a_capture(other: impl Fn() -> Result<(), Error>) -> Result<(), Error> {
-    let stop = AtomicBool::new(false);
+    let (stop, made) = (AtomicBool::new(false), AtomicUsize::new(0));
     let done = std::thread::scope(|s| {
-        let capture = s.spawn(|| capturing(&stop));
+        let capture = s.spawn(|| capturing(&stop, &made));
         let start = Instant::now();
         let mut result = Ok(());
-        while start.elapsed() < RUN && result.is_ok() {
+        let goes_on = |spent: Duration| {
+            let short = made.load(Ordering::Relaxed) < MIN_CAPTURES;
+            spent < RUN || (short && spent < LONGEST && !capture.is_finished())
+        };
+        while result.is_ok() && goes_on(start.elapsed()) {
             result = other();
         }
         stop.store(true, Ordering::Relaxed);
@@ -65,7 +71,8 @@ pub fn beside_a_capture(other: impl Fn() -> Result<(), Error>) -> Result<(), Err
     });
     let (captures, other) = done;
     other?;
-    let made = captures?;
+    captures?;
+    let made = made.load(Ordering::Relaxed);
     assert!(made >= MIN_CAPTURES, "only {made} captures ran");
     Ok(())
 }
