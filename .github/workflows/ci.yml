@@ -403,7 +403,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.native == 'true' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # about 37 minutes with the cache, over 50 without it; a run that is stopped saves no cache for the next one
+    timeout-minutes: 75
     env:
       CARGO_TERM_COLOR: always
       OP_GATE_STRICT: "1"
