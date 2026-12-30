@@ -125,7 +125,11 @@ def test_review_asks_the_preview_route_and_the_toggle_changes_pad(stub, page, ap
         return 200, fill('CropPreviewBox', box=[0.2, 0.2, 0.8, 0.8])
 
     stub.on('GET', r'/crops/[^/]+/preview_box(\?|$)', serve_box)
-    with expect_handled(page, lambda r: '/preview_box' in r.url and 'pad=0.6' in r.url):
+    # the picture and its box are two requests, sent in either order
+    with (
+        expect_handled(page, lambda r: '/preview_box' in r.url and 'pad=0.6' in r.url),
+        expect_handled(page, lambda r: '/preview?' in r.url and 'pad=0.6' in r.url),
+    ):
         page.goto(review_url(app_url, 'to_label', 'crop-1'))
     expect(page.get_by_test_id('review-crop-panel')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert urls and 'pad=0.6' in urls[-1], urls
