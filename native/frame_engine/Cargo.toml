@@ -19,8 +19,8 @@ clap = { version = "=4.6.10", default-features = false, features = ["derive", "e
 crc32fast = { workspace = true }
 gpu_frame = { path = "../gpu_frame" }
 http-body-util = "=0.1.5"
-hyper = { version = "=1.13.0", features = ["http1", "server"] }
-hyper-util = { version = "=0.1.21", features = ["tokio"] }
+hyper = { version = "=1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "=0.1.22", features = ["tokio"] }
 # The host route's formats other than JPEG (plan 17 section 3, "Other host formats"): only the
 # decoders whose output equals Pillow 13.0.0's on the corpus (tests/golden_host.rs).
 image = { workspace = true, features = ["bmp", "gif", "ico", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
@@ -38,11 +38,11 @@ jxl-oxide = { version = "=0.12.6", default-features = false }
 # HEIC and HEIF photos (`host/heic.rs`): the Rust binding of the shared libheif (LGPL-3.0, linked
 # dynamically so a user can replace it; ATTRIBUTION.md). `v1_17` is the lowest libheif the code
 # needs; the image carries 1.23.x and a development host may carry 1.17.
-libheif-rs = { version = "=3.0.0", default-features = false, features = ["v1_17"] }
+libheif-rs = { version = "=3.1.0", default-features = false, features = ["v1_17"] }
 # Reads the size of an embedded `data:` raster from its header before resvg decodes it (`host/svg.rs`);
 # already in the lock through `usvg` (MIT).
 imagesize = "=0.15.0"
-memchr = "=2.8.3"
+memchr = "=2.8.4"
 # the SVD, determinant, rank and inverse of the face alignment (plan 17 section 3)
 nalgebra = { version = "=0.35.0", default-features = false, features = ["std"] }
 # PNG pixels with the checksum policy Pillow has (`host/png.rs`); the `image` crate fixes it.
@@ -56,7 +56,7 @@ prost = { workspace = true }
 # SVG pictures (`host/svg.rs`), rasterised once (Apache-2.0 OR MIT): no text, no system fonts, no
 # SVGZ; `raster-images` draws an embedded `data:` picture, and the external ones are refused by the
 # engine's own href resolver. Its `usvg` and `tiny_skia` are used through its re-exports.
-resvg = { version = "=0.50.0", default-features = false, features = ["raster-images"] }
+resvg = { version = "=0.51.0", default-features = false, features = ["raster-images"] }
 # `OFlags::NONBLOCK` for opening a photo by key without blocking on a named pipe (`photo/read`).
 rustix = { workspace = true, features = ["fs"] }
 serde = { version = "=1.0.230", features = ["derive"] }
@@ -72,8 +72,8 @@ tokio-stream = { version = "=0.1.19", features = ["net"] }
 tonic = { workspace = true, features = ["channel", "codegen", "router", "server"] }
 tonic-prost = { workspace = true }
 tower = { version = "=0.5.3", default-features = false, features = ["util"] }
-tracing = "=0.1.44"
-tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "std"] }
+tracing = "=0.1.45"
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt", "std"] }
 # libjpeg-turbo built from the crate's source unless TURBOJPEG_SOURCE=explicit points at the
 # image's 3.1.2 build (plan 17 section 3); SIMD required, as the plan asks.
 turbojpeg = { workspace = true, features = ["cmake", "require-simd"] }
@@ -83,8 +83,8 @@ turbojpeg-sys = { workspace = true }
 
 [dev-dependencies]
 base64 = { workspace = true }
-http = "=1.5.0"
-hyper = { version = "=1.13.0", features = ["client", "http2"] }
+http = "=1.6.0"
+hyper = { version = "=1.13.1", features = ["client", "http2"] }
 # `InMemory` and `LocalFileSystem` as the bucket in the store tests (the crate `op_storage` wraps).
 object_store = { workspace = true, features = ["fs"] }
 tempfile = { workspace = true }
