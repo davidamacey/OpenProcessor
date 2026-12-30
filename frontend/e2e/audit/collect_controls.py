@@ -362,6 +362,27 @@ def settle_images(page: Any, timeout_ms: int = IMAGE_WAIT_MS) -> None:
         page.wait_for_timeout(IMAGE_QUIET_MS)
 
 
+NO_FRAME = (
+    'Unable to capture screenshot'  # Chromium's answer before a new browser has drawn a frame
+)
+PICTURE_TRIES = 5
+PICTURE_AGAIN_MS = 500
+
+
+def take_picture(page: Any, **options: Any) -> None:
+    """`page.screenshot`, asked again when Chromium has no frame to give yet: on a loaded host the first picture of a new
+    browser was refused in 18 of 48 runs, whatever the page. Every other error is the caller's at once."""
+    for left in reversed(range(PICTURE_TRIES)):
+        try:
+            page.screenshot(**options)
+        except PlaywrightError as exc:
+            if NO_FRAME not in str(exc) or not left:
+                raise
+            page.wait_for_timeout(PICTURE_AGAIN_MS)
+        else:
+            return
+
+
 def capture_whole(page: Any, path: Path) -> list[Path]:
     """Picture the page with its scroll containers shown in full: the app scrolls inside its own
     box, so a plain full-page shot ends at the window. The window is made as tall as the longest
@@ -374,7 +395,7 @@ def capture_whole(page: Any, path: Path) -> list[Path]:
     settle_images(page)
     size = page.viewport_size
     if page.evaluate(DIALOG_OPEN_JS):
-        page.screenshot(path=str(path))
+        take_picture(page, path=str(path))
         return []
     extra = int(page.evaluate(SCROLL_EXTRA_JS))
     crops = _capture_ends(page, path) if extra > size['height'] else []
@@ -383,7 +404,7 @@ def capture_whole(page: Any, path: Path) -> list[Path]:
             {'width': size['width'], 'height': min(size['height'] + extra, MAX_CAPTURE_PX)}
         )
     settle_images(page)
-    page.screenshot(path=str(path), full_page=True)
+    take_picture(page, path=str(path), full_page=True)
     if extra > 0:
         page.set_viewport_size(size)
     return crops
@@ -395,10 +416,10 @@ def _capture_ends(page: Any, path: Path) -> list[Path]:
     scroller = page.locator('[data-audit-scroller]')
     top = path.with_name(f'{path.stem}-top.png')
     end = path.with_name(f'{path.stem}-end.png')
-    page.screenshot(path=str(top))
+    take_picture(page, path=str(top))
     scroller.evaluate('(el, y) => { el.scrollTop = y; }', room)
     settle_images(page)
-    page.screenshot(path=str(end))
+    take_picture(page, path=str(end))
     scroller.evaluate('(el) => { el.scrollTop = 0; }')
     return [top, end]
 
@@ -420,7 +441,7 @@ def capture_focus(page: Any, path: Path) -> str | None:
         page.keyboard.press('Tab')
         described = page.evaluate(DESCRIBE_FOCUSED_JS)
         if described:
-            page.screenshot(path=str(path))
+            take_picture(page, path=str(path))
             return described
     return None
 
@@ -488,7 +509,7 @@ def capture_focus_acts(page: Any, folder: Path, stem: str) -> list[dict[str, Any
                 'width': min(vw - left, box['width'] + 2 * FOCUS_MARGIN_PX),
                 'height': min(vh - top, box['height'] + 2 * FOCUS_MARGIN_PX),
             }
-        page.screenshot(path=str(picture), clip=clip)
+        take_picture(page, path=str(picture), clip=clip)
         found.append(
             {
                 'control': described or 'unfocusable',

@@ -577,8 +577,9 @@ def test_a_live_run_of_the_words_script_collects_the_words_of_the_deployments_sc
         code = outside_the_event_loop(
             lambda: collect_words.main([str(out), '--live', '--app-url', site.url])
         )
-    words = json.loads((out / 'words.json').read_text())['results'][0]['words']
-    assert code == 0
+    results = json.loads((out / 'words.json').read_text())['results']
+    assert code == 0, [r['failures'] for r in results]
+    words = results[0]['words']
     assert ('heading', 'A screen') in {(w['kind'], w['text']) for w in words}
 
 
