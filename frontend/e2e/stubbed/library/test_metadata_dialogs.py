@@ -71,7 +71,9 @@ def test_location_says_what_is_wrong_with_the_text_and_blocks_apply(stub, page, 
     dialog.get_by_test_id('location-input').fill('95, 10')
     expect(dialog.get_by_test_id('location-help')).to_contain_text('latitude from -90 to 90')
     expect(dialog.get_by_test_id('edit-apply')).to_be_disabled()
-    assert _posts(stub, '/media/location') == []
+    # the dialog opens on the photo's own position and may have tried that one before the text was typed
+    sent = [body for _, _, body in _posts(stub, '/media/location')]
+    assert [b for b in sent if not b['dry_run'] or (b['lat'], b['lon']) == (95, 10)] == []
 
 
 def test_location_starts_from_the_photos_own_position(stub, page, app_url):
