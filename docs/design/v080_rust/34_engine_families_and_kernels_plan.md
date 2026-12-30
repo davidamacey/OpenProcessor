@@ -1539,7 +1539,9 @@ is left out of them for the reason above.
 **At the merge of `fam-task-fp16`:** a `[[test]]` entry `device_tasks_fp16_gpu` (required feature `kernels`)
 in `engine/crates/yolors/Cargo.toml`. A new key `fp16_checks` in the `native` profile of
 `scripts/bench/parity_gates.json` with the bars the lane proposes (taken from the precision profile: no
-unmatched confident row, scores within 0.02, box overlap at least 0.95, at least 0.98 of images fully matched.
+unmatched confident row, scores within 0.02 (segment and oriented boxes: for 0.98 of the matched rows and none past
+0.10, because PyTorch's own FP16 moves 0.8 % and 0.5 % of its rows further than 0.02), box overlap at least 0.95, at
+least 0.98 of images fully matched.
 Classify: the same top class on at least 0.99 of images, probabilities within 0.02). Until the key exists every
 FP16 judge exits with "no bar", by design. **A risk for the oriented-box row:** the public oriented-box
 checkpoint is trained on aerial photos, and the pinned comparison photos are ground scenes, so the judge may

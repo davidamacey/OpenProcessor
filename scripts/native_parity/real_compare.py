@@ -62,6 +62,7 @@ OBB_COLUMNS = 7  # x y w h score class angle
 MASKS = 16
 MATCH_IOU = 0.9
 CONFIDENT = 0.5  # a row this sure with no partner is its own figure
+SCORE_DELTA = 0.02  # a matched row within it kept its score (the precision profile's P-box)
 # The figures a matched pair adds beyond box and score, at their value when nothing differs.
 TASK_FIGURES: dict[str, dict[str, float]] = {
     'segment': {'mask_iou_min': 1.0, 'mask_pixels_differing_max': 0.0},
@@ -184,7 +185,7 @@ def yolo_report(ref: dict[str, np.ndarray], prefix: str, task: str) -> dict[str,
     ref_rows = ref['rows'][:n]
     out: dict[str, float] = {}
     for floor in SCORES:
-        found = missing = extra = identical_images = matched_images = confident = 0
+        found = missing = extra = identical_images = matched_images = confident = close = 0
         box = score = 0.0
         min_iou = 1.0
         figures: dict[str, float] = {}  # only what a matched pair measured
@@ -201,7 +202,8 @@ def yolo_report(ref: dict[str, np.ndarray], prefix: str, task: str) -> dict[str,
             for i, j, iou in pairs:
                 min_iou = min(min_iou, iou)
                 box = max(box, float(np.abs(ref_rows[k, i, :4] - got['rows'][k, j, :4]).max()))
-                score = max(score, abs(float(ref_rows[k, i, 4] - got['rows'][k, j, 4])))
+                moved = abs(float(ref_rows[k, i, 4] - got['rows'][k, j, 4]))
+                score, close = max(score, moved), close + int(moved <= SCORE_DELTA)
                 for key, value in _task_figures(task, ref, got, (k, i, j)).items():
                     worse = min if key.endswith('_min') else max
                     figures[key] = worse(figures.get(key, TASK_FIGURES[task][key]), value)
@@ -213,6 +215,7 @@ def yolo_report(ref: dict[str, np.ndarray], prefix: str, task: str) -> dict[str,
             f'{tag}.min_iou': min_iou,
             f'{tag}.box_max_abs_px': box,
             f'{tag}.score_max_abs': score,
+            f'{tag}.score_close_share': close / max(found, 1),
             f'{tag}.keep_identical_share': identical_images / max(n, 1),
             f'{tag}.images_all_matched_share': matched_images / max(n, 1),
             f'{tag}.unmatched_confident': confident,

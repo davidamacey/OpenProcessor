@@ -406,16 +406,23 @@ def test_each_task_row_judges_its_fp16_run_and_makes_its_own_input_size() -> Non
 def test_the_committed_fp16_bars_are_the_precision_profiles() -> None:
     """Where each bar of ``fp16_checks`` comes from, in the ``precision`` profile of parity_gates.json: no unmatched
     row of score 0.5 or more (P-box-confident), the share of images with every row matched (P-box), the score or
-    probability delta of 0.02 and the matched IoU of 0.95 (P-box's note), and the same best class (P-label)."""
+    probability delta of 0.02 and the matched IoU of 0.95 (P-box's note), and the same best class (P-label).
+
+    Two near-equal boxes of one object trade score at half precision, in PyTorch's own FP16 too: 23 of 2,819 masked
+    objects of 500 COCO photos and 7 of 1,322 oriented ones moved by more than 0.02, the worst by 0.10. So those two
+    tasks hold the delta for the share of rows P-box holds it for, and the worst row to PyTorch's worst."""
     precision = {check['id']: check for check in load_profile(name='precision')['checks']}
     assert 'IoU >= 0.95 and confidence delta <= 0.02' in precision['P-box']['note']
     delta, iou = 0.02, 0.95
-    boxes = {
+    assert delta == real_compare.SCORE_DELTA
+    share = precision['P-box']['value']
+    rows = {
         ('fp16.unmatched_confident', '<=', precision['P-box-confident']['value']),
-        ('fp16.score_max_abs', '<=', delta),
         ('fp16.min_iou', '>=', iou),
-        ('fp16.images_all_matched_share', '>=', precision['P-box']['value']),
+        ('fp16.images_all_matched_share', '>=', share),
     }
+    every = rows | {('fp16.score_max_abs', '<=', delta)}
+    most = rows | {('fp16.score_close_share', '>=', share), ('fp16.score_max_abs', '<=', 0.1)}
     classes = {
         ('fp16.top1_identical_share', '>=', precision['P-label']['value']),
         ('fp16.prob_max_abs', '<=', delta),
@@ -424,7 +431,7 @@ def test_the_committed_fp16_bars_are_the_precision_profiles() -> None:
     got: dict[str, set[tuple[str, str, float]]] = {}
     for check in checks:
         got.setdefault(check['family'], set()).add((check['metric'], check['op'], check['value']))
-    assert got == {'pose': boxes, 'segment': boxes, 'obb': boxes, 'classify': classes}
+    assert got == {'pose': every, 'segment': most, 'obb': most, 'classify': classes}
     assert len({check['id'] for check in checks}) == len(checks)
 
 
@@ -445,6 +452,33 @@ def test_an_fp16_run_is_judged_by_the_committed_bars(
     far = ref.copy()
     far[at] -= 0.03  # past the delta of 0.02, the rows and the best class unchanged
     assert _judge(tmp_path, ref, far, task, '--precision', 'fp16') == 1
+
+
+def _many_rows(moved: dict[int, float]) -> tuple[np.ndarray, np.ndarray]:
+    """100 objects of one image apart from each other, and a run in which the named ones moved their score."""
+    rows = np.zeros((1, real_compare.MAX_ROWS, 6), dtype=np.float32)
+    for i in range(100):
+        x, y = 60.0 * (i % 10), 60.0 * (i // 10)
+        rows[0, i] = (x, y, x + 40, y + 40, 0.6, 1)
+    got = rows.copy()
+    for i, by in moved.items():
+        got[0, i, 4] += by
+    return rows, got
+
+
+@pytest.mark.parametrize(
+    ('moved', 'verdict'),
+    [
+        ({3: 0.05, 40: -0.09}, 0),  # two of a hundred: the share P-box allows
+        ({3: 0.05, 40: -0.05, 41: 0.03}, 1),  # three
+        ({3: 0.12}, 1),  # one, further than PyTorch's own FP16 goes
+    ],
+)
+def test_few_objects_of_a_segment_run_may_move_their_score_and_none_far(
+    tmp_path: Path, moved: dict[int, float], verdict: int
+) -> None:
+    ref, got = _many_rows(moved)
+    assert _judge(tmp_path, ref, got, 'segment', '--precision', 'fp16') == verdict
 
 
 def _segment_run(tmp_path: Path, got_masks: np.ndarray | None) -> int:
