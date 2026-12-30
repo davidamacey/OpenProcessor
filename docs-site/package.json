@@ -22,6 +22,7 @@
     "@docusaurus/theme-mermaid": "3.10.2",
     "@mdx-js/react": "^3.0.0",
     "clsx": "^2.0.0",
+    "html-minifier-terser": "file:./stubs/no-html-minifier",
     "prism-react-renderer": "^2.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -52,6 +53,7 @@
     "cross-spawn": "^7.1.1",
     "dompurify": "^3.5.0",
     "domutils": "^4.1.2",
+    "html-minifier-terser": "$html-minifier-terser",
     "http-proxy-middleware": "^2.0.12",
     "lodash-es": "^4.18.0",
     "parse5": "^8.1.1",

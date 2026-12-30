@@ -3,6 +3,8 @@ FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6
 WORKDIR /app
 
 COPY package*.json ./
+# the package that stands in for the HTML minifier (stubs/no-html-minifier/index.js says why)
+COPY stubs ./stubs
 RUN --mount=type=cache,target=/root/.npm npm ci
 
 COPY . .
