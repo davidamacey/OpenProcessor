@@ -5,10 +5,15 @@
 //! TLS, for callers outside it. They share the front's cap, the door and the drain.
 
 use std::future::Future;
+use std::io;
+use std::pin::Pin;
 use std::time::Duration;
 
 use tokio::net::TcpListener;
 use tokio::sync::watch;
+use tokio::time::Instant;
+use tokio_stream::{Stream, StreamExt};
+use tokio_util::sync::CancellationToken;
 use tonic::codegen::http;
 use tonic::service::LayerExt;
 use tonic::transport::server::TcpIncoming;
@@ -20,6 +25,7 @@ use op_vision_proto::v1beta1::vision_service_server::VisionServiceServer;
 use op_vision_server::refusal::Refusal;
 
 use super::door::Door;
+use super::severable::Severable;
 use super::{Front, FrontHandle};
 use crate::pipeline::Pipeline;
 use crate::proto::grpc_inference_service_server::GrpcInferenceServiceServer;
@@ -32,6 +38,8 @@ const PUBLISHED_STREAMS: u32 = 64;
 /// never spoke holds a graceful stop for ever: tonic waits for it, and no ping is sent before the
 /// handshake. Without this limit such a peer used up the whole drain and the container was killed.
 pub(crate) const CLOSE: Duration = Duration::from_secs(3);
+/// How long the tasks of the severed connections get to end: they only have to be polled once more.
+const SEVERED: Duration = Duration::from_secs(1);
 
 /// When the server gives up on a connection that has fallen silent (HTTP/2 PING). tonic sends none
 /// unless it is told to
@@ -87,10 +95,36 @@ impl Ports {
     }
 }
 
+/// The connections of `listener`, each of which ends when `sever` is cancelled.
+pub(crate) fn incoming(
+    listener: TcpListener,
+    sever: CancellationToken,
+) -> impl Stream<Item = io::Result<Severable>> {
+    nodelay(listener).map(move |io| io.map(|io| Severable::new(io, sever.clone())))
+}
+
+/// Waits until `by` for `server`, which was told to stop, to end with its connections, then severs the
+/// connections that are left: no task may outlive the server with the service it holds.
+pub(crate) async fn close<S>(
+    mut server: Pin<&mut S>,
+    sever: &CancellationToken,
+    by: Instant,
+) -> Result<(), tonic::transport::Error>
+where
+    S: Future<Output = Result<(), tonic::transport::Error>>,
+{
+    if let Ok(ended) = tokio::time::timeout_at(by, server.as_mut()).await {
+        return ended;
+    }
+    sever.cancel();
+    let ended = tokio::time::timeout(SEVERED, server).await;
+    ended.unwrap_or(Ok(()))
+}
+
 /// The connections of `listener` with `TCP_NODELAY`, which tonic sets by itself only on a socket it bound
 /// (<https://docs.rs/tonic/0.14.9/tonic/transport/server/struct.Server.html#method.tcp_nodelay>).
 /// Without it the last part of an answer waits for the caller's delayed acknowledgement: 40 ms a call.
-pub(crate) fn incoming(listener: TcpListener) -> TcpIncoming {
+fn nodelay(listener: TcpListener) -> TcpIncoming {
     TcpIncoming::from(listener).with_nodelay(Some(true))
 }
 
@@ -139,8 +173,8 @@ pub struct ServeConfig {
 
 /// Serves `front` behind `door` on `ports` until `shutdown` completes, then drains: readiness turns false,
 /// photos in flight get `drain` to finish, then the connections are closed gracefully (tonic's
-/// `serve_with_incoming_shutdown`: GOAWAY, then the open streams finish, for three seconds at most) and the
-/// call returns.
+/// `serve_with_incoming_shutdown`: GOAWAY, then the open streams finish, for three seconds at most, after
+/// which the connections are severed) and the call returns.
 ///
 /// # Errors
 ///
@@ -166,8 +200,10 @@ pub async fn serve<P: Pipeline>(
         .max_decoding_message_size(limit)
         .max_encoding_message_size(limit);
     let (stop, stopped) = watch::channel(false);
+    let sever = CancellationToken::new();
     let one = |port: TcpListener, tls: Option<ServerTlsConfig>, streams: Option<u32>| {
         let (service, vision, mut stopped) = (service.clone(), vision.clone(), stopped.clone());
+        let connections = incoming(port, sever.clone());
         async move {
             let mut server = Server::builder();
             if let Some(tls) = tls {
@@ -185,7 +221,7 @@ pub async fn serve<P: Pipeline>(
                 .layer(door.clone())
                 .add_service(service)
                 .add_optional_service(vision)
-                .serve_with_incoming_shutdown(incoming(port), async move {
+                .serve_with_incoming_shutdown(connections, async move {
                     let _ = stopped.wait_for(|stop| *stop).await;
                 })
                 .await
@@ -205,7 +241,7 @@ pub async fn serve<P: Pipeline>(
         ended = &mut server => return ended,
         () = shutdown => {}
     }
-    let until = tokio::time::Instant::now() + config.drain;
+    let until = Instant::now() + config.drain;
     handle.begin_drain();
     // a clip would use up the whole wait, and its caller be cut off without a word
     if let Some(desk) = desk {
@@ -217,17 +253,12 @@ pub async fn serve<P: Pipeline>(
     );
     let _ = tokio::time::timeout_at(until, handle.wait_idle()).await;
     let _ = stop.send(true);
-    let closed = until.min(tokio::time::Instant::now() + CLOSE);
-    match tokio::time::timeout_at(closed, &mut server).await {
-        Ok(ended) => ended,
-        Err(_late) => Ok(()),
-    }
+    close(server, &sever, until.min(Instant::now() + CLOSE)).await
 }
 
 #[cfg(test)]
 mod tests {
     use tokio::net::TcpStream;
-    use tokio_stream::StreamExt;
 
     use super::*;
 
@@ -241,7 +272,7 @@ mod tests {
             let stream = wrap(listener).next().await.expect("a connection");
             stream.expect("accepted").nodelay().expect("the option")
         };
-        assert!(accepted(incoming).await);
+        assert!(accepted(nodelay).await);
         assert!(
             !accepted(TcpIncoming::from).await,
             "the kernel sets it by itself: this proves nothing"

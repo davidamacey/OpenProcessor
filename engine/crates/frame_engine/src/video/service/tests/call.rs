@@ -295,7 +295,7 @@ async fn a_connection_that_never_speaks_does_not_hold_the_stop() {
         };
         serve(listener, &door, service, Duration::from_secs(1), stop).await
     });
-    let silent = tokio::net::TcpStream::connect(addr).await.expect("connect");
+    let mut silent = tokio::net::TcpStream::connect(addr).await.expect("connect");
     // a call that is answered after it: the server has taken the silent connection by now
     let endpoint = tonic::transport::Endpoint::from_shared(format!("http://{addr}"));
     let channel = endpoint.expect("endpoint").connect().await;
@@ -308,7 +308,12 @@ async fn a_connection_that_never_speaks_does_not_hold_the_stop() {
         .expect("the stop ends")
         .expect("joined")
         .expect("served");
-    drop(silent);
+    // and it was closed: a task that is left would hold the service, and with it the models. The server
+    // speaks first (its SETTINGS), so the end of the stream is what tells.
+    let mut greeting = Vec::new();
+    let end = tokio::io::AsyncReadExt::read_to_end(&mut silent, &mut greeting);
+    let end = tokio::time::timeout(CLOSE, end).await;
+    assert!(end.is_ok(), "the connection is still open");
 }
 
 /// `Analyse` takes a path of the container: whether it is there is not a stranger's to learn.

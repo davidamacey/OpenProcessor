@@ -29,6 +29,7 @@ pub mod door;
 mod repository;
 mod response;
 pub(crate) mod serve;
+mod severable;
 mod tensor;
 pub mod vision;
 

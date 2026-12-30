@@ -24,6 +24,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio_stream::Stream;
 use tokio_stream::wrappers::ReceiverStream;
+use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status};
 
 use super::analyser::ActiveVideos;
@@ -43,7 +44,7 @@ use super::stage::{
 use super::vectors::TrackVectors;
 use crate::front::Keepalive;
 use crate::front::door::Door;
-use crate::front::serve::CLOSE;
+use crate::front::serve::{CLOSE, close, incoming};
 
 /// What an analyser made of one frame.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -898,7 +899,7 @@ const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Serves the service behind `door` on `listener` until `shutdown` completes, then drains: waiting requests are
 /// refused, running videos get `grace` to end (each ends at its next window), then the rest are
-/// stopped and the connections get three seconds to close.
+/// stopped and the connections get three seconds to close before they are severed.
 ///
 /// # Errors
 ///
@@ -921,10 +922,10 @@ pub async fn serve(
                 .max_encoding_message_size(MAX_MESSAGE_BYTES),
         );
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let server =
-        router.serve_with_incoming_shutdown(crate::front::serve::incoming(listener), async {
-            let _ = stopped.await;
-        });
+    let sever = CancellationToken::new();
+    let server = router.serve_with_incoming_shutdown(incoming(listener, sever.clone()), async {
+        let _ = stopped.await;
+    });
     tokio::pin!(server);
     tokio::select! {
         ended = &mut server => return ended,
@@ -932,7 +933,7 @@ pub async fn serve(
     }
     service.drain(grace).await;
     let _ = stop.send(());
-    tokio::time::timeout(CLOSE, server).await.unwrap_or(Ok(()))
+    close(server, &sever, tokio::time::Instant::now() + CLOSE).await
 }
 
 #[tonic::async_trait]

@@ -132,6 +132,7 @@ thumbhash = { workspace = true }
 tiff = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-stream = { version = "=0.1.19", features = ["net"] }
+tokio-util = { workspace = true }
 # Text to token numbers for the text towers (`front/vision/words`; Apache-2.0,
 # https://docs.rs/tokenizers/1.0.1/tokenizers/): `convert` reads a `1.0` file, `regex` its patterns.
 tokenizers = { version = "=1.0.1", default-features = false, features = ["bpe", "normalizers", "regex", "convert"] }

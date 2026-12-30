@@ -3,7 +3,7 @@
 //! "Trailers-Only"), an answer carries its status in trailers, a message over the limit is
 //! `RESOURCE_EXHAUSTED`, and an idle connection that pings is never sent away.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use bytes::{BufMut, Bytes, BytesMut};
@@ -28,6 +28,7 @@ struct Running {
     addr: std::net::SocketAddr,
     stop: tokio::sync::oneshot::Sender<()>,
     server: tokio::task::JoinHandle<()>,
+    pipeline: Weak<StubPipeline>,
 }
 
 async fn running(max_message_mib: u32) -> Running {
@@ -41,7 +42,9 @@ async fn draining_for(max_message_mib: u32, drain: Duration) -> Running {
         max_in_flight: 4,
         request_deadline_seconds: 30.0,
     };
-    let (front, handle) = Front::new(Arc::new(StubPipeline::new(None)), Metrics::new(), config);
+    let stub = Arc::new(StubPipeline::new(None));
+    let pipeline = Arc::downgrade(&stub);
+    let (front, handle) = Front::new(stub, Metrics::new(), config);
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let serve_config = ServeConfig {
         max_message_mib,
@@ -63,7 +66,12 @@ async fn draining_for(max_message_mib: u32, drain: Duration) -> Running {
         .await
         .expect("served");
     });
-    Running { addr, stop, server }
+    Running {
+        addr,
+        stop,
+        server,
+        pipeline,
+    }
 }
 
 impl Running {
@@ -180,7 +188,10 @@ async fn a_connection_that_never_speaks_does_not_use_up_the_drain() {
     let silent = TcpStream::connect(running.addr).await.expect("connect");
     // connected after it: the server has taken the silent connection by now
     let _spoken = connect(running.addr, None).await;
+    let pipeline = running.pipeline.clone();
     running.finish().await;
+    // a connection task that is left holds the pipeline, whose models then outlive the close
+    assert_eq!(pipeline.strong_count(), 0, "nothing holds the pipeline");
     drop(silent);
 }
 
