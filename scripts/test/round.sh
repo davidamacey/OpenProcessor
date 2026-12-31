@@ -801,6 +801,9 @@ wait_detached
 end_running
 
 echo "disk: $(< "$OUT/disk_before.txt") GB free before the round, $(free_gb) GB after" | tee "$OUT/disk.txt"
+if [[ -n $PHASE && $PHASE != 4 ]]; then
+    echo "round finished: $OUT (phase $PHASE only, no verdict: read status.tsv)"
+    exit 0
+fi
 echo "round finished: $OUT (verdict exit $VERDICT_RC)"
-[[ -n $PHASE && $PHASE != 4 ]] && exit 0
 exit "$VERDICT_RC"
