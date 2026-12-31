@@ -5,6 +5,7 @@ plans are in ``tests/db/test_video_places_plans.py`` (pending the wave run)."""
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import uuid
 from contextlib import asynccontextmanager
@@ -192,6 +193,22 @@ async def test_a_slice_that_ends_yields_with_the_cursor_saved(world: _World) -> 
 # --- the start ---------------------------------------------------------------------------------
 
 
+@pytest.fixture
+def no_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The transaction the follow-ups are written in, for a test that fakes the start itself."""
+
+    @contextlib.asynccontextmanager
+    async def session() -> Any:
+        yield object()
+
+    @contextlib.asynccontextmanager
+    async def tx(_session: Any, _project: uuid.UUID) -> Any:
+        yield
+
+    monkeypatch.setattr(analyse_ports, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(analyse_ports, 'project_tx', tx)
+
+
 class _Starts:
     def __init__(self, started: bool) -> None:
         self.started = started
@@ -203,6 +220,7 @@ class _Starts:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures('no_database')
 async def test_an_analysed_video_starts_the_pass_keyed_by_its_run_and_a_busy_group_is_not_an_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -221,6 +239,7 @@ async def test_an_analysed_video_starts_the_pass_keyed_by_its_run_and_a_busy_gro
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures('no_database')
 async def test_a_refused_video_does_not_start_the_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     starts = _Starts(started=True)
     monkeypatch.setattr(analyse_ports, 'start_job_or_busy', starts)

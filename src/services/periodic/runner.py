@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Coroutine
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -40,7 +40,10 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.config.projects import ProjectRecord
+    from src.services.jobs.service import Outbox
 
 logger = get_logger(__name__)
 
@@ -127,14 +130,17 @@ async def start_job_or_busy(
     params: Mapping[str, Any] | None = None,
     requested_by: str = BEAT_REQUESTER,
     parent_job_id: uuid.UUID | None = None,
+    within: tuple[AsyncSession, Outbox] | None = None,
 ) -> bool:
     """Start ``kind`` as the beat (or as a job's follow-up: ``requested_by`` and ``parent_job_id``);
     ``False`` when a job of its exclusive group is already live.
 
     The idempotency ``key`` carries the tick's time slot (or the parent job's id), so a message
-    delivered twice starts one job.
+    delivered twice starts one job. With ``within``, a session inside the project's transaction and that
+    transaction's outbox, the row is inserted there and the caller sends it after the commit.
     """
-    async with async_session_factory()() as session:
+    session_of = async_session_factory()() if within is None else nullcontext(within[0])
+    async with session_of as session:
         try:
             await start_job(
                 session,
@@ -144,6 +150,7 @@ async def start_job_or_busy(
                 parent_job_id=parent_job_id,
                 requested_by=requested_by,
                 idempotency_key=key,
+                outbox=None if within is None else within[1],
             )
         except RequestRejectedError as exc:
             if isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy':

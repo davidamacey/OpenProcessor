@@ -33,7 +33,7 @@ from src.db.repos.analysers import (
 from src.db.repos.embedding_spaces import get_model_version_by_id
 from src.db.repos.video_dispatch_reads import WAITING_FOR_COPY
 from src.db.repos.video_still_boxes import BoxAnalysers
-from src.db.session import async_session_factory
+from src.db.session import async_session_factory, project_tx
 from src.domain import frame_engine_wire as wire, video_keys
 from src.domain.decode_route import VIDEO_PREPARED
 from src.domain.embedding_spaces import Target
@@ -45,7 +45,7 @@ from src.domain.wire_ids import to_wire
 from src.services import engine_faces, engine_inference
 from src.services.core_encoder import encoder_of
 from src.services.curation.detector_class_map import ensure_detector_classes
-from src.services.jobs.service import SYSTEM_REQUESTER
+from src.services.jobs.service import SYSTEM_REQUESTER, Outbox
 from src.services.library import settings as library_settings
 from src.services.library.encoder_choice import chosen_key
 from src.services.library.video import (
@@ -412,7 +412,8 @@ async def _follow_ups(
     """Queue the jobs that follow an analysed video (a refused one: :data:`REFUSED_FOLLOW_UP_KINDS`), by their
     registered kind names, and the prompt job when the choice runs ``open_vocab`` (``prompts``); a kind no lane
     registered yet is not queued and is named in the answer, and one whose exclusive group is live is named as
-    busy."""
+    busy. The rows are written in one transaction and sent after it, so a broker that is away leaves them
+    ``queued`` for the reaper and does not fail the analysis."""
     queued: list[str] = []
     busy: list[str] = []
     missing: list[str] = []
@@ -421,28 +422,34 @@ async def _follow_ups(
         if analysed
         else REFUSED_FOLLOW_UP_KINDS
     )
-    for kind in kinds:
-        if kind not in KINDS:
-            missing.append(kind)
-            continue
-        started = await start_job_or_busy(
-            project,
-            kind,
-            _FOLLOW_UP_IDEMPOTENCY.format(kind=kind, image=to_wire(image_id), run=run),
-            params={'image_id': to_wire(image_id)},
-            requested_by=SYSTEM_REQUESTER,
-            parent_job_id=run,
-        )
-        (queued if started else busy).append(kind)
-    if analysed:
-        started = await start_job_or_busy(
-            project,
-            objects_job.JOB_KIND,
-            objects_job.START_KEY.format(run=run),
-            requested_by=SYSTEM_REQUESTER,
-            parent_job_id=run,
-        )
-        (queued if started else busy).append(objects_job.JOB_KIND)
+    outbox = Outbox()
+    async with async_session_factory()() as session:
+        async with project_tx(session, project):
+            for kind in kinds:
+                if kind not in KINDS:
+                    missing.append(kind)
+                    continue
+                started = await start_job_or_busy(
+                    project,
+                    kind,
+                    _FOLLOW_UP_IDEMPOTENCY.format(kind=kind, image=to_wire(image_id), run=run),
+                    params={'image_id': to_wire(image_id)},
+                    requested_by=SYSTEM_REQUESTER,
+                    parent_job_id=run,
+                    within=(session, outbox),
+                )
+                (queued if started else busy).append(kind)
+            if analysed:
+                started = await start_job_or_busy(
+                    project,
+                    objects_job.JOB_KIND,
+                    objects_job.START_KEY.format(run=run),
+                    requested_by=SYSTEM_REQUESTER,
+                    parent_job_id=run,
+                    within=(session, outbox),
+                )
+                (queued if started else busy).append(objects_job.JOB_KIND)
+        await outbox.send(session, project)
     return {'queued': queued, 'busy': busy, 'not_registered': missing}
 
 

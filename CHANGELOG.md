@@ -349,6 +349,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   once the rest of the library has had its turn.
 - **Transcripts switched on later reach your older videos.** Only the newest few hundred videos were ever looked at.
   Refreshing the transcript of an analyzed video that was never sent now sends it, instead of saying it is busy.
+- **A message broker that is away no longer loses what follows a video's analysis.** Subtitles, face tracks and the
+  highlight were never made and the analysis showed as failed; they now wait in the queue until the broker is back.
 - A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
 
 ### Security
