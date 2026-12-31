@@ -4,7 +4,7 @@
 #
 #   scripts/test/round.sh [--out DIR] [--expect-head SHA] [--inputs FILE] [--only TIER,...] [--phase 0|1|2|3|4]
 #                         [--set NAME] [--scan always] [--true-fresh] [--snapshot-from DIR]
-#                         [--resume-green] [--no-reuse] [--keep NAME] [--final]
+#                         [--resume-green] [--no-reuse] [--keep NAME]
 #                         [--mac-host HOST] [--device-udid UDID --team ID] [--ui-stage prepare|apply] [--ui-judge anthropic]
 #                         [--loaded-host] [--preflight] [--dry-run] [--help]
 #
@@ -25,7 +25,7 @@
 #   --scan always     a final round: the image scan runs whatever its inputs did (exports ROUND_SCAN, read by
 #                     scripts/test/lib/round_build.sh) and every tier runs, as with --no-reuse; refused while
 #                     scripts/test/known_red.tsv has a row
-#   --true-fresh      the round before a publish: the installs of this version start from nothing. No model cache, no
+#   --true-fresh      the round before a publish: the installs of this version build everything again. No
 #                     converted models and no engines of an earlier round are used (exports ROUND_TRUE_FRESH, read by
 #                     scripts/test/lib/round_install.sh), and no tier result is reused. The frozen 0.7.0 install may
 #                     still come from its snapshot
@@ -40,8 +40,6 @@
 #                     `make tiers-affected DB_BASE=<ref>`. An install named by --keep is brought up, so its tiers run
 #   --keep NAME       leave the install NAME (inst-op-r3-inst or inst-op-r3-v070) and its images up after the round;
 #                     repeatable, and remembered in the --out until `--phase cleanup`
-#   --final           the last round on this host: the cleanup also stops the shared seed server when no other project
-#                     uses its image
 #   --phase N         one phase: 0 build, 1 CPU tracks + GPU 0 + Mac, 2 stacks, 3 installs, 4 verdict and cleanup
 #                     (default: all), or a named one on the --out of a round: `cleanup` takes down what was kept and
 #                     cleans up; `speed`, `shots` and `owner-stack` are the release steps (lib/round_release.sh), on a
@@ -54,7 +52,7 @@
 #                     wrote the verdicts) clicks them and trains; neither: prepare, and the tier stays NOT RUN
 #   --ui-judge anthropic  a hosted model writes the verdicts (scripts/research/judge_ui_sheets.py), so prepare, judge and apply run in
 #                     one go. Public photos only: the inputs file must say OP_UI_ACCEPTANCE_PUBLIC_DATA=1
-#   --loaded-host     go on although the 1-minute load is above the core count (the preflight refuses the round then:
+#   --loaded-host     go on although the 1-minute load is above five sixths of the cores (the preflight refuses then:
 #                     tests with time limits fail on a loaded host)
 #   --preflight       only the preflight (about a minute: tools, inputs, disk, free ports, linked environments, nextest
 #                     profiles, scripts the plan calls, GPUs, the Mac); exit 3 when anything is wrong. A real round runs it first.
@@ -128,7 +126,6 @@ DRY=0
 RESUME_GREEN=0
 REUSE=1
 KEEP=()
-FINAL=0
 LOADED_HOST=0
 FULL_ROUND='# full round' # the first line of the tier list of a round that ran every tier
 
@@ -177,9 +174,6 @@ while [[ $# -gt 0 ]]; do
                 echo "round.sh: --keep takes the name of an install: inst-op-r3-inst or inst-op-r3-v070" >&2; exit 2
             }
             KEEP+=("$2"); shift 2
-            ;;
-        --final)
-            FINAL=1; shift
             ;;
         --phase)
             PHASE=${2:?--phase needs 0 to 4 or a phase name}; shift 2
@@ -274,6 +268,8 @@ source "$LIB/round_mac.sh"
 source "$LIB/round_install.sh"
 # shellcheck source=lib/round_transcript.sh
 source "$LIB/round_transcript.sh"
+# shellcheck source=lib/round_lock.sh
+source "$LIB/round_lock.sh"
 # shellcheck source=lib/round_preflight.sh
 source "$LIB/round_preflight.sh"
 # shellcheck source=lib/round_cleanup.sh
@@ -561,6 +557,7 @@ schedule() {
                 run_node "$node" &
                 pid=$!
                 PID_START[$pid]=$(start_of "$pid")
+                record_track "$pid"
                 node_of[$pid]=$node
                 NODE_STATE[$node]=running
                 if [[ " ${DETACHED_TRACKS[*]} " == *" $node "* ]]; then
@@ -693,7 +690,8 @@ verdict_run() {
 }
 
 # On any exit, an interrupt or a die included: the tracks and their steps are stopped, then every stack and install the
-# round started is taken down (teardown_all; a finished phase 4 left nothing to do). The signal traps turn into an exit so
+# round started is taken down (teardown_all; a finished phase 4 left nothing to do), then its big folders and temp files go
+# (lib/round_cleanup.sh). The signal traps turn into an exit so
 # this runs once.
 # shellcheck disable=SC2317  # called by the trap
 on_exit() {
@@ -702,6 +700,7 @@ on_exit() {
     [[ -z ${SAMPLER:-} ]] || { still_is "$SAMPLER" "${SAMPLER_START:-}" && kill "$SAMPLER" 2> /dev/null; }
     kill_tracks
     teardown_all || echo "round.sh: some stack or install is still up: $OUT/.down" >&2
+    [[ ! -f $OUT/.running ]] || clean_stopped_round "$$" # a finished round has cleaned up, or left it to its next phase
     exit "$rc"
 }
 arm_teardown() {
@@ -717,6 +716,7 @@ if [[ -n $PHASE && -n ${EXTRA_PHASES[$PHASE]:-} ]]; then
         [[ -f $OUT/head.txt ]] || die "--phase $PHASE works on the folder of a round: $OUT has no head.txt (give --out)" 3
         ROUND_SUFFIX="-r3-$(head -c 8 "$OUT/head.txt")"
         ROUND_IMAGE_TAG="$(< "$ROOT/VERSION")$ROUND_SUFFIX"
+        [[ $PHASE != speed ]] || take_host_lock || exit 3 # it measures time
         arm_teardown
     fi
     load_inputs
@@ -770,8 +770,9 @@ load_inputs
 mkdir -p "$OUT/archives" "$OUT/.built" "$OUT/.up" "$OUT/.down" "$OUT/stacks" "$OUT/inst" "$OUT/keys"
 chmod 700 "$OUT/keys"
 apply_keeps
-# an earlier round on this --out that was killed hard left pid files; their processes are not this round's
-rm -rf -- "${OUT:?}/.pids"
+take_host_lock || exit 3
+clean_dead_rounds # before the preflight: it refuses the stacks and the full disk a killed round leaves
+rm -rf -- "${OUT:?}/.pids" "$OUT/.tracks"
 preflight || exit 3
 # a new round first removes the image tags the rounds before it left
 [[ -f $OUT/tiers.txt ]] || remove_round_images earlier
@@ -785,6 +786,7 @@ if [[ ! -e $OUT/head.txt ]]; then
 fi
 VERDICT_RC=0
 
+start_running
 # not on the round's own output: its sleep outlives the round, and whoever reads the round would wait for it
 sample_load "$OUT/load.tsv" 172800 > /dev/null 2>&1 &
 SAMPLER=$!
@@ -793,6 +795,7 @@ arm_teardown
 
 run_phases
 wait_detached
+end_running
 
 echo "round finished: $OUT (verdict exit $VERDICT_RC)"
 [[ -n $PHASE && $PHASE != 4 ]] && exit 0

@@ -180,7 +180,9 @@ Tier `py-gpu` runs the real segmenter beside the engine of card 1, on card `OP_R
 0), with the SAM 3 files of the input `OP_TEST_SAM3_DIR`. On the device card the GPU stack waits for the device tests.
 
 A round reuses the downloads, converted models and engines in `OP_R3_MODEL_CACHE`. The last round before a publish runs
-with `--true-fresh`, so its installs of this version start from nothing.
+with `--true-fresh`, so its installs of this version convert and build everything again. The published model files never
+change: the input `OP_R3_MODEL_STORE` names one folder (it may be on a network disk) that every install reads through
+links, so no round downloads or copies them again.
 
 ### Hard rule: the model cache does not change during release testing
 
@@ -193,7 +195,7 @@ alone take more than 30 minutes). From the first round of a release until the ta
 - Never edit `export/**` or the `uint8` input writer between rounds. Each such edit rebuilds every engine in every
   install. A fix that has to is batched with the other export fixes and lands before the next full run, and the
   person cutting the release is told it costs a full engine rebuild.
-- `--true-fresh`, whose installs use no model, converted file or engine of an earlier round, runs once: the last
+- `--true-fresh`, whose installs use no converted file or engine of an earlier round, runs once: the last
   round before the publish. Its images are the published ones ([step 5](#steps)).
 
 ## Release rehearsal

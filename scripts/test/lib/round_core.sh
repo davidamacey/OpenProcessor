@@ -668,6 +668,12 @@ start_of() {
 # still_is PID START: is PID still the process that was recorded?
 still_is() { [[ -n $2 && $(start_of "$1") == "$2" ]]; }
 
+# record_track PID: a track on disk too, for the round that cleans up after one that was killed (clean_dead_rounds).
+record_track() {
+    mkdir -p "$OUT/.tracks"
+    printf '%s %s\n' "$1" "$(start_of "$1")" > "$OUT/.tracks/$1"
+}
+
 # kill_tracks: stop the tracks (they would go on to the next step) and every running step, then wait for both, so that
 # nothing is taken down while an installer or a `compose up` still creates it. A step is a timeout(1), which leads a
 # process group of its own and passes the signal to it; a group that is still there after STOP_WAIT_S is killed. A pid
@@ -680,7 +686,7 @@ kill_tracks() {
         kill -TERM "$pid" 2> /dev/null
         tracks+=("$pid")
     done
-    for file in "$OUT"/.pids/*; do
+    for file in "$OUT"/.tracks/* "$OUT"/.pids/*; do
         [[ -f $file ]] || continue
         read -r pid start < "$file"
         still_is "$pid" "$start" || continue

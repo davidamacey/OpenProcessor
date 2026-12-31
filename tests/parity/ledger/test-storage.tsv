@@ -1,3 +1,5 @@
+tests/scripts/test_round_preflight_load.py::test_a_load_at_the_core_count_is_not_above_it	gone: the limit is five sixths of the cores now; tests/scripts/test_round_preflight_load.py::test_a_round_needs_a_sixth_of_the_cores_idle checks both sides of it
+tests/scripts/test_round_real.py::test_the_seed_server_stops_only_for_a_final_round_nobody_else_uses	gone: every round stops the server unless a live run uses it; the tests of stop_seed_server.sh in tests/scripts/test_round_real.py and tests/scripts/test_seed_server.py check it
 tests/test_seed_janitor_offline.py::test_a_folder_after_a_clean_shutdown_is_kept	gone: the seed server keeps its data in memory, so there is no data folder to empty after an unclean stop
 tests/test_seed_janitor_offline.py::test_a_folder_whose_server_left_its_pid_file_and_does_not_answer_is_emptied	gone: the seed server keeps its data in memory, so there is no data folder to empty after an unclean stop
 tests/test_seed_janitor_offline.py::test_a_probe_that_raises_or_a_server_that_is_not_plainly_down_refuses	gone: the seed server keeps its data in memory, so there is no data folder to empty after an unclean stop

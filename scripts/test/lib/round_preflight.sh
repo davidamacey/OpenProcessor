@@ -5,7 +5,8 @@
 # round exits 3 when any check failed, having checked them all. It reads and links, it never installs or stops anything.
 #
 # Globals set by round.sh: ROOT, MAIN_ROOT, OUT, ONLY, INPUTS_FILE, MAC_HOST, DEVICE_UDID, TEAM_ID, PY, SEGMENTER_CARD.
-# ROUND_MIN_FREE_GB (default 250, the floor of the data disk) and ROUND_MIN_FREE_ROOT_GB (default 15) move the disk floors.
+# ROUND_MIN_FREE_GB (default 250, the floor of the data disk), ROUND_MIN_FREE_ROOT_GB (default 15), ROUND_MIN_FREE_MEMORY_GB
+# (default 200, the test databases are in memory) and ROUND_MAX_LOAD (default five sixths of the cores) move the limits.
 
 PREFLIGHT_FAILS=0
 
@@ -35,26 +36,27 @@ pf_tier_selected_any() {
 }
 
 # A test with a time limit fails on a busy host with no fault of the product in it: a round starts on a host whose
-# load is at most its core count, unless `--loaded-host` says otherwise. `--phase 4` only judges and is not held back.
+# load leaves a sixth of the cores idle, unless `--loaded-host` says otherwise. `--phase 4` only judges and is not held back.
 # PREFLIGHT_LOADAVG_FILE is the tests' stand-in for /proc/loadavg.
 pf_load() {
     [[ ${LOADED_HOST:-0} != 1 && ${PHASE:-} != 4 ]] || return 0
-    local load cores
+    local load cores limit
     cores=$(getconf _NPROCESSORS_ONLN) # not `nproc --all`: that counts cores a virtual machine has not got online
+    limit=${ROUND_MAX_LOAD:-$((cores * 5 / 6 > 0 ? cores * 5 / 6 : 1))}
     if ! read -r load _ < "${PREFLIGHT_LOADAVG_FILE:-/proc/loadavg}"; then
         pf_fail "the load of this host cannot be read"
         return 0
     fi
     # not a variable called `load`: gawk refuses that name, and an awk that fails must not read as "not loaded"
-    case $(awk -v now="$load" -v cores="$cores" 'BEGIN { print (now > cores) ? "above" : "within" }') in
+    case $(awk -v now="$load" -v limit="$limit" 'BEGIN { print (now > limit) ? "above" : "within" }') in
         within) return 0 ;;
         above) ;;
         *)
-            pf_fail "the load $load cannot be compared with $cores cores: awk failed"
+            pf_fail "the load $load cannot be compared with $limit: awk failed"
             return 0
             ;;
     esac
-    pf_fail "the load is $load on $cores cores: tests with time limits fail on a loaded host (wait, or pass --loaded-host to go on)"
+    pf_fail "the load is $load, more than $limit on $cores cores: tests with time limits fail on a loaded host (wait, or pass --loaded-host to go on)"
 }
 
 # pf_tool NAME [tier...]: the tool, when one of the tiers (any tier when none is named) is selected.
@@ -219,6 +221,13 @@ pf_disk() {
     [[ -n $free ]] && ((free >= floor)) || pf_fail "$(dirname "$OUT") has ${free:-?} GB free, the round needs $floor GB"
     free=$(df --output=avail -BG / 2> /dev/null | tail -1 | tr -dc '0-9')
     [[ -n $free ]] && ((free >= root_floor)) || pf_fail "/ has ${free:-?} GB free, the round needs $root_floor GB"
+}
+
+pf_memory() {
+    [[ ${PHASE:-} != 4 ]] || return 0
+    local floor=${ROUND_MIN_FREE_MEMORY_GB:-200} free
+    free=$(awk '$1 == "MemAvailable:" { print int($2 / 1048576) }' /proc/meminfo 2> /dev/null)
+    [[ -n $free ]] && ((free >= floor)) || pf_fail "this host has ${free:-?} GB of memory available, the round needs $floor GB"
 }
 
 # Who holds a port: a container name from docker, else the ss line.
@@ -599,7 +608,9 @@ pf_transcribe() {
 # The whole preflight; exit 3 when anything failed.
 preflight() {
     PREFLIGHT_FAILS=0
+    pf_host_lock
     pf_load
+    pf_memory
     pf_tools
     pf_inputs
     pf_ui_judge

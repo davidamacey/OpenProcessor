@@ -326,7 +326,7 @@ OP_API=... OP_API_KEY=... OP_TEST_FACE_IMAGES=... .venv/bin/python -m pytest tes
 .venv/bin/python scripts/validation/render_visual_results.py   # annotated images in test_results/
 make test-db                                                   # the db tier, -n $(DB_WORKERS) (default 12), then the events_server tests once; needs Docker, no GPU
 make gate                                                      # the check of the merged tree (scripts/test/gate.sh); the release runs every tier with scripts/test/round.sh (list: scripts/test/tiers.toml)
-make test-seed-server                                          # opt-in: the persistent seed server (port 4620, compose project op-test-seed)
+make test-seed-server                                          # opt-in: the seed server, in memory (port 4620, compose project op-test-seed); `make test-seed-stop` ends it
 make test-seed-warm                                            # build every seed on it, run no test
 ```
 

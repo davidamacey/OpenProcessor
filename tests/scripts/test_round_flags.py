@@ -147,6 +147,6 @@ def test_an_unknown_phase_and_a_name_keep_cannot_hold_are_misuses(sandbox: Path)
 
 def test_help_names_the_round_flags(sandbox: Path) -> None:
     text = run_round(sandbox, '--help', check_returncode=True).stdout
-    for option in ('--set', '--scan', '--keep', '--final', '--resume-green', '--snapshot-from'):
+    for option in ('--set', '--scan', '--keep', '--resume-green', '--snapshot-from'):
         assert option in text, option
     assert 'cleanup' in text

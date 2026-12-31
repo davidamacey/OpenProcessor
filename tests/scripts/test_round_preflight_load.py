@@ -1,9 +1,11 @@
 """The round's preflight and a host that is already busy: a round started on a loaded host fails tests with time
-limits and not the product, so it is refused at its start (audit 28 Dec 2026, L1)."""
+limits and not the product, so it is refused at its start (audit 28 Dec 2026, L1); so is one on a host with too little
+memory for the test databases, which are in memory."""
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -47,11 +49,30 @@ def test_the_flag_starts_a_round_on_a_loaded_host(rnd: Round, tmp_path: Path) ->
     assert done.returncode == 0, done.stdout + done.stderr
 
 
-def test_a_load_at_the_core_count_is_not_above_it(rnd: Round, tmp_path: Path) -> None:
+@pytest.mark.parametrize(('above', 'code'), [(0.0, 0), (0.5, 3)])
+def test_a_round_needs_a_sixth_of_the_cores_idle(
+    rnd: Round, tmp_path: Path, above: float, code: int
+) -> None:
     done = rnd.run(
-        '--preflight', '--only', 'py-image', PREFLIGHT_LOADAVG_FILE=_load(tmp_path, CORES)
-    )
-    assert done.returncode == 0, done.stdout + done.stderr
+        '--preflight', '--only', 'py-image',
+        PREFLIGHT_LOADAVG_FILE=_load(tmp_path, max(1, CORES * 5 // 6) + above),
+    )  # fmt: skip
+    assert done.returncode == code, done.stdout + done.stderr
+
+
+def test_the_load_limit_can_be_set(rnd: Round, tmp_path: Path) -> None:
+    done = rnd.run(
+        '--preflight', '--only', 'py-image',
+        PREFLIGHT_LOADAVG_FILE=_load(tmp_path, 3), ROUND_MAX_LOAD='2',
+    )  # fmt: skip
+    assert done.returncode == 3, done.stdout + done.stderr
+    assert 'more than 2' in done.stderr
+
+
+def test_too_little_memory_is_refused_with_both_numbers(rnd: Round) -> None:
+    done = rnd.run('--preflight', '--only', 'py-image', ROUND_MIN_FREE_MEMORY_GB='99999')
+    assert done.returncode == 3, done.stdout + done.stderr
+    assert re.search(r'\d+ GB of memory available, the round needs 99999 GB', done.stderr)
 
 
 @pytest.mark.parametrize(('phase', 'fails'), [('4', '0'), ('1', '1')])

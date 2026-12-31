@@ -166,6 +166,10 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   (`docs/releases/upgrade_0.7.0_to_0.8.0.md`).
 
 - The people of the pose model follow the ingest policy's detect filter, as the detectors' boxes do: a person that `classes`, `exclude_classes`, `min_confidence`, `min_box_area_frac` or `max_per_image` leaves out is no longer stored. At ingest `max_per_image` counts the boxes of all models together.
+- The database tests keep their databases in memory: the seed server (`make test-seed-server`) takes at most 80 GB of data and 16 GB of shared memory, drops the least recently used seeds before each build over a cap of 50 GB (`OP_TEST_SEED_CACHE_GB`), and goes with its data at the end of a round or with `make test-seed-stop`, unless another test run uses it. `OP_TEST_SEED_DATA_DIR` and the `--final` option of `scripts/test/round.sh` are gone.
+- `scripts/test/round.sh` starts only on a host with a load below five sixths of its cores and 200 GB of memory available, and holds the shared lock `~/host-coord/heavy.lock` where that folder exists. A round that is stopped removes its archives, installs, build folder and temporary files; the next round does it for one that was killed.
+- Tests write temporary files to `.claude/tmp` of the main checkout where it exists, not to `/tmp`, and keep the folders of failed tests only, until the next run.
+- `scripts/test/round.sh` reads downloaded models from one shared folder (`OP_R3_MODEL_STORE`) instead of downloading them again for each install it tests.
 
 ### Removed
 

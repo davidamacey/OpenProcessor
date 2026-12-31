@@ -7,9 +7,7 @@
 # a round folder (the owner stack), every image tag its .install/state.json names, and an image a running container
 # uses. Nothing is left without being named.
 #
-# Globals set by round.sh: OUT, DRY, KEEP (array), FINAL, ROUND_IMAGE_TAG, INPUTS_FILE.
-
-SEED_PROJECT=op-test-seed
+# Globals set by round.sh: OUT, DRY, KEEP (array), ROUND_IMAGE_TAG, INPUTS_FILE.
 
 # apply_keeps: the installs named by --keep are remembered in <out>/.keep, so a later call on the same --out leaves them
 # up too; `--phase cleanup` forgets them.
@@ -119,7 +117,8 @@ remove_round_folders() {
         fi
     done
     rm -rf -- "$OUT/archives" "$OUT/tmp"
-    # a round resumed on this --out must build the archives again
+    # a round resumed on this --out must build the archives again; a scan that was stopped leaves its unpacked images
+    rm -rf -- "$OUT/trivy/tmp"
     rm -f "$OUT/.built/archive-cpu" "$OUT/.built/archive-gpu"
 }
 
@@ -152,23 +151,71 @@ archive_round() {
     say "cleanup: archived to $dest"
 }
 
-# The seed server is shared with every checkout on the host: it is stopped only for a final round (--final) and only
-# when no other compose project runs its image.
-seed_server_note() {
-    local image others
-    image=$(docker ps --filter "label=com.docker.compose.project=$SEED_PROJECT" --format '{{.Image}}' 2> /dev/null | head -1)
-    [[ -n $image ]] || return 0
-    if ((FINAL != 1)); then
-        say "cleanup: the seed server (compose project $SEED_PROJECT) is left running; --final stops it"
-        return 0
+# The server of the test databases goes with its data at the end of every round, green, red or stopped. It is shared with
+# every checkout on the host, so it stays while another test run uses it.
+stop_seed_server() {
+    say "cleanup: test databases: $("$ROOT/scripts/test/stop_seed_server.sh" 2>&1 | tail -n 1)"
+}
+
+# -- a round that does not reach its end --------------------------------------------------------------------------
+# <out>/.running holds the pid and start time of the round from its first step to its last. It is still there when the
+# round is stopped (the exit trap cleans up) and when it is killed or the host goes down (the next round does).
+
+round_temp_dir() { printf '%s/.claude/tmp/r%s' "$MAIN_ROOT" "$1"; }
+
+# start_running: the round's temp folder is on the data disk, with a short name: a Unix socket path holds 107 bytes.
+start_running() {
+    local temp
+    temp=$(round_temp_dir "$$")
+    mkdir -p "$temp"
+    export TMPDIR="$temp" PYTEST_DEBUG_TEMPROOT="$temp"
+    printf '%s %s\n' "$$" "$(start_of "$$")" > "$OUT/.running"
+}
+
+end_running() {
+    rm -rf -- "$(round_temp_dir "$$")"
+    rm -f "$OUT/.running"
+}
+
+# clean_stopped_round PID: what the stopped round of that pid wrote, but for its logs, results and evidence.
+clean_stopped_round() {
+    remove_round_folders
+    if [[ -d $CARGO_TARGET_DIR ]]; then
+        (cd "$ROOT/engine" && timeout 1800 cargo clean) >> "$OUT/cleanup.log" 2>&1 || say "cleanup: cargo clean failed ($OUT/cleanup.log)"
     fi
-    others=$(docker ps --filter "ancestor=$image" --format '{{.Label "com.docker.compose.project"}}' 2> /dev/null \
-        | grep -vx -e "$SEED_PROJECT" -e '' | sort -u | paste -sd, -)
-    if [[ -n $others ]]; then
-        say "cleanup: the seed server is left running (its image is also used by: $others)"
-    else
-        (cd / && docker compose -p "$SEED_PROJECT" stop) && say "cleanup: stopped the seed server"
-    fi
+    rm -f "$OUT/.built/archive-native-bin"
+    stop_seed_server
+    rm -rf -- "$(round_temp_dir "$1")"
+    rm -f "$OUT/.running"
+}
+
+# clean_dead_rounds: the rounds beside this one that were killed. The stacks and the build folder have one name for every
+# round, so nothing is touched while another round runs.
+clean_dead_rounds() {
+    local file pid start
+    local -a dead=()
+    for file in "$(dirname "$OUT")"/*/.running; do
+        [[ -f $file ]] || continue
+        read -r pid start < "$file"
+        if still_is "$pid" "$start"; then
+            say "cleanup: a round is running in ${file%/.running}: nothing of an earlier round is removed"
+            return 0
+        fi
+        dead+=("$pid:${file%/.running}")
+    done
+    for file in ${dead[@]+"${dead[@]}"}; do
+        (
+            OUT=${file#*:}
+            say "cleanup: the round in $OUT was killed"
+            [[ ! -f $OUT/head.txt ]] || ROUND_IMAGE_TAG="$(< "$ROOT/VERSION")-r3-$(head -c 8 "$OUT/head.txt")"
+            kill_tracks
+            if teardown_all; then
+                clean_stopped_round "${file%%:*}"
+            else
+                say "cleanup: a stack or an install of it is still up; the next round tries again: $OUT/.down"
+            fi
+        )
+    done
 }
 
 # cleanup_round: after the teardown of the stacks and installs.
@@ -176,13 +223,14 @@ cleanup_round() {
     if [[ $DRY == 1 ]]; then
         say "[cleanup] archive: the evidence of $OUT into the folder OP_R3_HISTORY_DIR names"
         say "[cleanup] folders: hand back and remove $OUT/inst (not an install that is up), $OUT/archives and $OUT/tmp"
+        say "[cleanup] test databases: take the seed server away with its data (not while another run uses it)"
         say "[cleanup] images: remove op-local/*:$ROUND_IMAGE_TAG (not one a kept install names or a running container uses)"
         return 0
     fi
     archive_round
     remove_round_folders
+    stop_seed_server # before the images: its container may hold one
     remove_round_images this
-    seed_server_note
 }
 
 # `--phase cleanup`: what --keep and a pending UI stage left up comes down now (but for the installs this call keeps),

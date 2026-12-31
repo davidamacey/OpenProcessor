@@ -84,6 +84,12 @@ if args[:1] == ['-c']:
     print('-f')
     print('docker/test/compose.yml')
     sys.exit(0)
+if args[-1:] == ['live-runs']:
+    runs = os.environ.get('FAKE_SEED_RUNS', '')
+    if runs == 'unreachable':
+        sys.exit(1)
+    print(runs)
+    sys.exit(0)
 if args[:2] == ['-m', 'pytest']:
     if '--collect-only' in args:
         print('tests/test_x.py::test_a')
@@ -148,7 +154,7 @@ class Round:
         shutil.copytree(REPO / 'scripts' / 'release', self.root / 'scripts' / 'release')
         (self.root / 'VERSION').write_text('9.9.9\n')
         shutil.copy(REPO / 'pyproject.toml', self.root / 'pyproject.toml')
-        (self.root / '.gitignore').write_text('__pycache__/\n.claude/cache/\n')
+        (self.root / '.gitignore').write_text('__pycache__/\n.claude/cache/\n.claude/tmp/\n')
         (self.root / 'secrets').mkdir()
         (self.root / 'scripts' / 'native_parity').mkdir()
         (self.root / 'scripts' / 'native_parity' / 'run_real.py').write_text('')
@@ -182,6 +188,7 @@ class Round:
             ROUND_CARGO_ROOT=str(self.root.parent / 'cargo'),
             ROUND_MIN_FREE_GB='0',
             ROUND_MIN_FREE_ROOT_GB='0',
+            ROUND_MIN_FREE_MEMORY_GB='0',
             FAKE_LOG=str(self.log),
             FAKE_STARTED=str(self.started),
         )
@@ -765,8 +772,9 @@ case "$1 $2" in
             *" logs "*) echo "the log of ${*: -1}" ;;
         esac
         ;;
-    "ps -a")
+    "ps -a" | "ps -q")
         case "$*" in
+            *project=op-test-seed*) echo "${FAKE_SEED_SERVER:-}" ;;
             *working_dir*) printf '%s\\n' ${FAKE_WORKDIRS:-} ;;
             *" -q "*service=front* | *" -q "*service=frame-engine*) echo cid-1 ;;
             *'{{.Label "com.docker.compose.service"}}'*) printf '%s\\n' api postgres ;;
@@ -782,8 +790,7 @@ case "$1 $2" in
         ;;
     "ps --filter")
         case "$*" in
-            *project=op-test-seed*) echo "${FAKE_SEED_IMAGE:-}" ;;
-            *ancestor=*) printf '%s\\n' op-test-seed ${FAKE_SEED_USERS:-} ;;
+            *) ;;
         esac
         ;;
     "inspect -f") echo 192.0.2.7 ;;
@@ -1028,18 +1035,22 @@ def test_a_round_without_a_history_folder_says_it_did_not_archive(rnd: Round) ->
     assert 'not archived: OP_R3_HISTORY_DIR is not set' in done.stdout
 
 
-@pytest.mark.parametrize(
-    ('flags', 'users', 'stopped'),
-    [([], '', False), (['--final'], '', True), (['--final'], 'another-project', False)],
-)
-def test_the_seed_server_stops_only_for_a_final_round_nobody_else_uses(
-    rnd: Round, flags: list[str], users: str, stopped: bool
+@pytest.mark.parametrize(('runs', 'gone'), [('', True), ('run-9 (host, pid 9)', False)])
+def test_the_test_database_server_goes_with_the_round_unless_a_run_uses_it(
+    rnd: Round, runs: str, gone: bool
 ) -> None:
     project_stubs(rnd)
-    done = rnd.run('--only', 'py-image', *flags, FAKE_SEED_IMAGE='pg:test', FAKE_SEED_USERS=users)
+    done = rnd.run('--only', 'py-image', FAKE_SEED_SERVER='cid-9', FAKE_SEED_RUNS=runs)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert ('docker compose -p op-test-seed stop' in rnd.calls()) is stopped
-    assert 'seed server' in done.stdout
+    assert ('docker compose -p op-test-seed down --volumes' in rnd.calls()) is gone
+    assert 'cleanup: test databases: ' in done.stdout
+
+
+def test_a_test_database_server_that_does_not_answer_is_left_as_it_is(rnd: Round) -> None:
+    project_stubs(rnd)
+    done = rnd.run('--only', 'py-image', FAKE_SEED_SERVER='cid-9', FAKE_SEED_RUNS='unreachable')
+    assert 'does not say who uses it' in done.stdout
+    assert 'op-test-seed down' not in rnd.calls()
 
 
 def test_the_cleanup_phase_needs_the_folder_of_a_round(rnd: Round) -> None:

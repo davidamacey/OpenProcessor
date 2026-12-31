@@ -84,7 +84,9 @@ GPU; the other tiers (see "Test tiers") add what their row names.
    `--dry-run` prints each command and runs nothing, and `--preflight` checks tools, ports, disk and inputs (it also
    needs `docker`, `jq` and `cargo-nextest` at the version in `engine/.config/nextest.toml`, installed as
    [nexte.st](https://nexte.st/docs/installation/pre-built-binaries/) describes), and refuses a host whose load is above
-   its core count (`--loaded-host` goes on). The round gives one test a longer limit than the commit gate's 120 s. The
+   five sixths of its cores (`--loaded-host` goes on), with less than 200 GB of memory available
+   (`ROUND_MIN_FREE_MEMORY_GB`), or whose shared lock `~/host-coord/heavy.lock` another run holds; the round holds that
+   lock until it ends, on a machine that has the folder. The round gives one test a longer limit than the commit gate's 120 s. The
    round is the coordinator's once-per-wave sweep, not a per-commit step.
 
 Commit-time
@@ -183,9 +185,9 @@ The fixture raises when no database is reachable and never skips, so a green `-m
 tests ran.
 
 **The seed server (opt-in, local runs).** `make test-seed-server` starts one PostgreSQL
-(`docker/test/compose.seed.yml`, compose project `op-test-seed`, `127.0.0.1:4620`, data in the main
-checkout's `.claude/cache/test-seed-pg/`, shared by every worktree) that keeps the cached seed databases
-of the plan tests between runs. `make test-db` passes its URL as `OP_TEST_SEED_SERVER_URL` when the service
+(`docker/test/compose.seed.yml`, compose project `op-test-seed`, `127.0.0.1:4620`, shared by every worktree) that
+keeps the cached seed databases of the plan tests in memory, at most 80 GB, until `make test-seed-stop` takes it away
+(a round does so at its end; it stays while a test run uses it). `make test-db` passes its URL as `OP_TEST_SEED_SERVER_URL` when the service
 is healthy, or uses the value you set; `make test-seed-warm` builds every seed and runs no test, so a
 morning run starts warm. `PYTHONPATH=tests python -m fixtures.seed_server url|status|reset|prune` prints the URL, the cache
 size and what both images run, drops every cached database (SQL only), or prunes (below).
@@ -212,17 +214,14 @@ changes 4620. Plan: `docs/design/db_test_speed_plan.md`; the changes of plan 27 
 - **What is collected.** A db run imports only the test files that write `mark.db` (`tests/fixtures/db_files.py`);
   a file that marks its tests another way stops the collection. A run that selects no db test leaves out the files
   that open with `pytestmark = pytest.mark.db`, or a list that starts with it.
-- **Prune and cap.** `make test-seed-prune` (also run by `make test-seed-server`) drops the seeds past the age
-  limit; over the cap (`OP_TEST_SEED_CACHE_GB`, default 110: 1.25 times the working set of about 86 GiB) also the
-  seeds of an older schema and then the least recently used; it sweeps orphans, then checkpoints so the WAL is
-  recycled. Run it after each round; between rounds the cache is then near empty. A run's own server applies the
-  cap before each build instead.
+- **Prune and cap.** Before each build the seeds past the age limit go, and while the rest is over the cap the least
+  recently used, never one a build or a copy holds. The cap is 50 GB on the seed server and 8 GB on a server a worker
+  starts for itself (`OP_TEST_SEED_CACHE_GB` sets both). `make test-seed-prune` does the same between runs, sweeps
+  orphans and checkpoints.
 - **Not durable.** The seed server runs with `fsync` and `full_page_writes` off, as every worker server does
-  ([Non-Durable Settings](https://www.postgresql.org/docs/18/non-durability.html): safe against a crash of
-  PostgreSQL, not of the operating system), and `restart: "no"`. When a stopped server left its `postmaster.pid`
-  (it was killed, or the host crashed), `make test-seed-server` empties the data folder first
-  (`fixtures.seed_server forget-unclean`) and the cache is built again. `synchronous_commit` stays on: with it
-  off a `VACUUM` after a bulk load cannot mark pages all-visible.
+  ([Non-Durable Settings](https://www.postgresql.org/docs/18/non-durability.html)), and `restart: "no"`; its data goes
+  with the container. `synchronous_commit` stays on: with it off a `VACUUM` after a bulk load cannot mark pages
+  all-visible.
 - **The offline tier** runs with `--dist worksteal` and one thread per numeric library (`OMP_NUM_THREADS`,
   `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`) in the round.
 
