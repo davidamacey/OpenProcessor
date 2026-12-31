@@ -22,6 +22,15 @@ class ContainerNotRemovedWarning(UserWarning):
     """A throwaway container is still on the host; the tests that used it are not in doubt."""
 
 
+def on_loopback(container: Any, port: int) -> Any:
+    """Publish ``port`` of a testcontainers container on a free port of 127.0.0.1. ``with_exposed_ports`` alone publishes on
+    every address of the host, and a test server's password is in this public repository. ``with_bind_ports`` takes no
+    address, so the entry is written as the Docker SDK reads it
+    (https://docker-py.readthedocs.io/en/stable/containers.html, ``ports``)."""
+    container.ports[str(port)] = ('127.0.0.1', None)
+    return container
+
+
 def remove_container(container: Any) -> None:
     """Stop and remove a testcontainers container; a daemon that cannot do it is a warning, not a failed test.
 

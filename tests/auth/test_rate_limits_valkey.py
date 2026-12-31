@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from fixtures.containers import DOCKER_CLIENT, remove_container
+from fixtures.containers import DOCKER_CLIENT, on_loopback, remove_container
 from fixtures.seed_timeout import seed_setup_budget
 from limits import parse_many
 from limits.aio.strategies import MovingWindowRateLimiter
@@ -34,7 +34,7 @@ def _client(url: str) -> MovingWindowRateLimiter:
 
 @pytest.fixture
 def valkey_url() -> Iterator[str]:
-    valkey = RedisContainer(VALKEY_IMAGE, docker_client_kw=DOCKER_CLIENT)
+    valkey = on_loopback(RedisContainer(VALKEY_IMAGE, docker_client_kw=DOCKER_CLIENT), 6379)
     with seed_setup_budget():
         try:
             valkey.start()

@@ -8,8 +8,10 @@ reaper found it.
 
 from __future__ import annotations
 
+import re
 import sys
 import types
+from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
@@ -36,6 +38,7 @@ class _FailingContainer:
 
     def __init__(self, *_args: Any, **_kwargs: Any) -> None:
         self.stopped = 0
+        self.ports: dict[str, Any] = {}
         type(self).instances.append(self)
 
     def with_command(self, _command: list[str]) -> _FailingContainer:
@@ -233,8 +236,22 @@ def test_a_process_starts_its_own_container_and_removes_it_at_the_end(
 
     assert (server.host, server.port) == ('127.0.0.1', 5432)
     assert [c.stopped for c in _StartedContainer.instances] == [0]
+    assert [c.ports for c in _StartedContainer.instances] == [{'5432': ('127.0.0.1', None)}]
     fixture.close()
     assert [c.stopped for c in _StartedContainer.instances] == [1]
+
+
+def test_every_container_a_test_starts_is_published_on_loopback_only() -> None:
+    """The passwords of the test servers are in this repository: no other machine may reach one."""
+    here = Path(__file__).resolve().parent
+    starts = re.compile(r'\b(?:Postgres|Redis|Docker)Container\(')
+    found = {
+        str(path.relative_to(here)): (len(starts.findall(text)), text.count('on_loopback('))
+        for path in here.rglob('*.py')
+        if path != Path(__file__).resolve() and starts.search(text := path.read_text())
+    }
+    assert set(found) >= {'fixtures/postgres.py', 'auth/test_rate_limits_valkey.py'}
+    assert {name for name, (made, bound) in found.items() if made != bound} == set()
 
 
 def test_the_superusers_password_is_set_again_on_a_server_of_its_own(

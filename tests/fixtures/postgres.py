@@ -28,7 +28,7 @@ import greenlet
 import psycopg
 import pytest
 from fixtures import db_xdist_grouping, seed_cache, seed_policy
-from fixtures.containers import DOCKER_CLIENT, remove_container
+from fixtures.containers import DOCKER_CLIENT, on_loopback, remove_container
 from fixtures.seed_timeout import seed_setup_budget
 from psycopg import sql
 from sqlalchemy import create_engine, event
@@ -219,6 +219,7 @@ class _ContainerHolder:
                 shm_size=SHM_SIZE,
                 docker_client_kw=DOCKER_CLIENT,
             ).with_command(SERVER_COMMAND)
+            on_loopback(container, 5432)
             if os.environ.get(DATA_ON_DISK_ENV) != '1':
                 container = container.with_tmpfs_mount(PG_VOLUME, size=DATA_SIZE)
             container.start()

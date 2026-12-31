@@ -31,6 +31,7 @@ from _plan_seed import library
 from _research_seed import make_project
 from _site_plan import explain
 from fixtures import postgres, seed_cache, seed_policy
+from fixtures.containers import on_loopback
 from fixtures.postgres import PgServer
 from fixtures.seed_cache import Seed, SeedBuildError
 
@@ -497,6 +498,7 @@ def test_a_server_that_crashed_loses_every_entry(scratch: Scratch, tmp_path: Pat
         driver=None,
         shm_size=postgres.SHM_SIZE,
     ).with_command(postgres.SERVER_COMMAND)
+    on_loopback(container, 5432)
     container.start()
     try:
         server = _server_of(container)
