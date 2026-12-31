@@ -28,7 +28,11 @@ from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.clients.opentranscribe import (
+    FileInfo,
     OpenTranscribeClient,
+    TranscribeAnswerError,
+    TranscribeBusyError,
+    TranscribeHeldError,
     TranscribeNotConfiguredError,
     TranscribeRefusedError,
     TranscribeUnreachableError,
@@ -381,7 +385,9 @@ async def poll_waiting(
     with an unchanged key it would be handed back finished instead of a new one. Two are never live at once (the
     kind is exclusive per video), and the 48 hours, which a read that found nothing does not move, end the asking.
     At most :data:`SWEEP_BATCH` files, and none once ``clock()`` has passed ``deadline`` (the sweep's poll
-    budget, :data:`SWEEP_POLL_BUDGET_S`, counted from its start). Returns the jobs started."""
+    budget, :data:`SWEEP_POLL_BUDGET_S`, counted from its start). A file that cannot be asked about is passed
+    over (it stays waiting); a refused sign-in or a request to slow down ends the asking. Returns the jobs
+    started."""
     async with async_session_factory()() as session, project_tx(session, project_id):
         waiting = await repo.waiting(session, project_id, SWEEP_BATCH)
     started = 0
@@ -391,7 +397,17 @@ async def poll_waiting(
         if (now - item.updated_at).total_seconds() > STUCK_AFTER_S:
             await _fail_stuck(project_id, item.photo_key)
             continue
-        info = await client.info(item.external_ref)
+        try:
+            info = await _file_info(client, item.external_ref)
+        except (TranscribeAnswerError, TranscribeHeldError, TranscribeUnreachableError) as exc:
+            if isinstance(exc, TranscribeBusyError):
+                raise
+            logger.warning(
+                'opentranscribe_file_not_read image_id=%s error=%s',
+                item.image_id,
+                type(exc).__name__,
+            )
+            continue
         status = 'gone' if info is None else info.status
         if info is not None and status not in FILE_FINISHED:
             continue
@@ -402,6 +418,17 @@ async def poll_waiting(
         ):
             started += 1
     return started
+
+
+async def _file_info(client: OpenTranscribeClient, file_id: str) -> FileInfo | None:
+    """:meth:`~src.clients.opentranscribe.OpenTranscribeClient.info`, where a refusal of this one file (403) is an
+    answer that cannot be used and not a refusal of this server."""
+    try:
+        return await client.info(file_id)
+    except TranscribeRefusedError as refused:
+        if refused.code != 'transcribe_not_allowed':
+            raise
+        raise TranscribeAnswerError('this file may not be read') from refused
 
 
 async def _fail_stuck(project_id: uuid.UUID, photo_key: int) -> None:

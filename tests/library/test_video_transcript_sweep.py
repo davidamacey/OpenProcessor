@@ -320,6 +320,65 @@ async def test_a_finished_file_starts_its_video_job_a_running_one_does_not(
     assert jobs.started[0][1] == {'image_id': str(uuid.UUID(int=1))}
 
 
+def _first_file_fails(
+    monkeypatch: pytest.MonkeyPatch, error: ot.TranscribeError
+) -> tuple[ot.OpenTranscribeClient, str]:
+    """Two waiting files; asking about the first raises ``error``. Returns the client and the second file's id."""
+    fake = FakeOpenTranscribe()
+    odd, fine = fake.add_file('completed'), fake.add_file('completed')
+
+    async def waiting(_s: Any, _p: Any, _n: int) -> list[repo.Waiting]:
+        return [waiting_row(1, odd.uuid), waiting_row(2, fine.uuid)]
+
+    monkeypatch.setattr(repo, 'waiting', waiting)
+    client = client_for(fake)
+    ask = client.info
+
+    async def info(file_id: str) -> Any:
+        if file_id == odd.uuid:
+            raise error
+        return await ask(file_id)
+
+    monkeypatch.setattr(client, 'info', info)
+    return client, fine.uuid
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'error',
+    [
+        ot.TranscribeAnswerError('a status OpenTranscribe does not define'),
+        ot.TranscribeHeldError('the file is held'),
+        ot.TranscribeUnreachableError('the server answered 500'),
+        ot.TranscribeRefusedError('transcribe_not_allowed'),
+    ],
+    ids=['odd_answer', 'held', 'server_error', 'not_allowed'],
+)
+async def test_one_file_that_cannot_be_asked_about_does_not_hold_up_the_others(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch, error: ot.TranscribeError
+) -> None:
+    client, fine = _first_file_fails(monkeypatch, error)
+    assert await link.poll_waiting(PROJECT, client, NOW, deadline=1e9, clock=lambda: 0.0) == 1
+    assert [k for k, _ in jobs.started] == [
+        f'library_video_transcript:{uuid.UUID(int=2)}:{fine}:completed:{SLOT}'
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'error',
+    [ot.TranscribeRefusedError('transcribe_login'), ot.TranscribeBusyError(30)],
+    ids=['refused_sign_in', 'asked_too_often'],
+)
+async def test_a_refusal_of_this_server_ends_the_asking(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch, error: ot.TranscribeError
+) -> None:
+    client, _fine = _first_file_fails(monkeypatch, error)
+    with pytest.raises(type(error)):
+        await link.poll_waiting(PROJECT, client, NOW, deadline=1e9, clock=lambda: 0.0)
+    assert jobs.started == []
+
+
 @pytest.mark.asyncio
 async def test_a_file_deleted_in_opentranscribe_starts_the_job_with_the_gone_key(
     jobs: Jobs, monkeypatch: pytest.MonkeyPatch
