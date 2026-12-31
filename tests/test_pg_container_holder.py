@@ -17,6 +17,7 @@ from docker.errors import APIError, NotFound
 from fixtures.containers import DOCKER_CLIENT, ContainerNotRemovedWarning, remove_container
 from fixtures.postgres import (
     DATA_ON_DISK_ENV,
+    DATA_SIZE,
     IMAGE_BUILT_ENV,
     PG_VOLUME,
     POSTGRES_IMAGE,
@@ -40,7 +41,7 @@ class _FailingContainer:
     def with_command(self, _command: list[str]) -> _FailingContainer:
         return self
 
-    def with_tmpfs_mount(self, *_paths: str) -> _FailingContainer:
+    def with_tmpfs_mount(self, _path: str, *, size: str) -> _FailingContainer:
         return self
 
     def start(self) -> None:
@@ -78,8 +79,8 @@ class _RecordingContainer(_FailingContainer):
         type(self).command = command
         return self
 
-    def with_tmpfs_mount(self, *paths: str) -> _RecordingContainer:
-        type(self).tmpfs = paths
+    def with_tmpfs_mount(self, path: str, *, size: str) -> _RecordingContainer:
+        type(self).tmpfs = (path, size)
         return self
 
 
@@ -105,7 +106,7 @@ def test_the_container_runs_the_products_image_built_first_and_preloads_vchord(
     assert 'shared_preload_libraries=vchord,pg_stat_statements' in ' '.join(SERVER_COMMAND)
 
 
-@pytest.mark.parametrize(('given', 'tmpfs'), [('', (PG_VOLUME,)), ('1', ())])
+@pytest.mark.parametrize(('given', 'tmpfs'), [('', (PG_VOLUME, DATA_SIZE)), ('1', ())])
 def test_the_data_directory_is_in_memory_unless_the_host_is_too_small_for_it(
     monkeypatch: pytest.MonkeyPatch, given: str, tmpfs: tuple[str, ...]
 ) -> None:
