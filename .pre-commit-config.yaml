@@ -26,7 +26,7 @@ repos:
   # keeps prek on the pinned implementation instead of its bundled Rust copy, which checks differently (it
   # refuses the NaN of the benchmark JSON, for one): https://prek.j178.dev, "fast path".
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
     hooks:
       # the corpus of engine/crates/frame_engine/tests/golden/formats holds exact bytes (tests hash them);
       # engine/crates/frame_engine/assets/clip is tokenizer.json as Hugging Face publishes it, with no final newline
@@ -84,7 +84,7 @@ repos:
 
   # Ruff: Fast Python linter and formatter (replaces black, isort, flake8)
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10 # frozen: v0.17.6
     hooks:
       - id: ruff-check
         priority: 4
@@ -96,7 +96,7 @@ repos:
 
   # Additional Python checks
   - repo: https://github.com/pre-commit/pygrep-hooks
-    rev: v1.10.0
+    rev: 3a6eb0fadf60b3cccfd80bad9dbb6fae7e47b316 # frozen: v1.10.0
     hooks:
       - id: python-check-blanket-noqa
         priority: 100
@@ -123,7 +123,7 @@ repos:
   # The video engine's C++ and proto (engine/video_engine/, CMake, not a Cargo member): clang-format
   # with the tree's .clang-format. https://github.com/pre-commit/mirrors-clang-format
   - repo: https://github.com/pre-commit/mirrors-clang-format
-    rev: v23.1.5
+    rev: ce4bd7270237e95464b37d808b942f02785192c4 # frozen: v23.1.5
     hooks:
       - id: clang-format
         priority: 5
@@ -148,7 +148,7 @@ repos:
   # YAML style and structure (compose files, workflows, monitoring, configs), with the rules of
   # .yamllint.yaml. check-yaml above only proves the file parses. https://yamllint.readthedocs.io/
   - repo: https://github.com/adrienverge/yamllint
-    rev: v1.38.0
+    rev: cba56bcde1fdd01c1deb3f945e69764c291a6530 # frozen: v1.38.0
     hooks:
       - id: yamllint
         priority: 100
@@ -159,7 +159,7 @@ repos:
   # TOML layout with taplo (https://taplo.tamasfe.dev/), the options in .taplo.toml; check-toml above only proves
   # the file parses. Its schema-based `taplo lint` is left out: it fetches a schema catalog over the network.
   - repo: https://github.com/ComPWA/taplo-pre-commit
-    rev: v0.9.3
+    rev: ade0f95ddcf661c697d4670d2cfcbe95d0048a0a # frozen: v0.9.3
     hooks:
       - id: taplo-format
         priority: 5
@@ -167,15 +167,24 @@ repos:
   # GitHub Actions workflows: syntax, expressions, action inputs and the shell of every `run:` (through the
   # shellcheck on PATH). https://github.com/rhysd/actionlint
   - repo: https://github.com/rhysd/actionlint
-    rev: v1.7.12
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca # frozen: v1.7.12
     hooks:
       - id: actionlint
         priority: 100
 
+  # Security audit of the workflows (token permissions, untrusted input in a shell, dangerous triggers). Exceptions with
+  # their reasons: .github/zizmor.yml. Offline: the online audits need a token. https://docs.zizmor.sh
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: a8821fe59d8acea05adef9c37bbe982230518200 # frozen: v1.34.0
+    hooks:
+      - id: zizmor
+        priority: 100
+        args: [--offline, --min-severity, low]
+
   # Markdown structure with the rules of .markdownlint-cli2.yaml (headings, lists, fences, tables; no line-length
   # rule, the prose is one paragraph per line). https://github.com/DavidAnson/markdownlint-cli2
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.24.2
+    rev: d4df4cec471ce155946474590d7b95920f623ccb # frozen: v0.24.2
     hooks:
       - id: markdownlint-cli2
         priority: 100
@@ -183,7 +192,7 @@ repos:
 
   # Dockerfile linting with hadolint
   - repo: https://github.com/hadolint/hadolint
-    rev: v2.15.1
+    rev: 2eece55955ced00200be9729e9728cb7dacca505 # frozen: v2.15.1
     hooks:
       - id: hadolint-docker
         priority: 100
@@ -194,7 +203,7 @@ repos:
 
   # Secret detection with gitleaks
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.30.1
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
     hooks:
       # The hook's own entry scans the staged diff (`--staged`), so under --all-files it reads nothing. The
       # second entry below (an alias, https://pre-commit.com/#hooks-alias) scans every commit of the history,
@@ -213,7 +222,7 @@ repos:
 
   # Python security linting with bandit
   - repo: https://github.com/PyCQA/bandit
-    rev: 1.9.4
+    rev: 92ae8b82fb422a639f0ed8d99e96cea769594e08 # frozen: 1.9.4
     hooks:
       # bandit judges each file on its own, so the batches run side by side (upstream sets `require_serial`,
       # which put the whole tree on one core)
@@ -226,7 +235,7 @@ repos:
 
   # Shell script linting with shellcheck
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1-1
+    rev: a6564f5d57444e123433a5c9af733e3975c77229 # frozen: v0.11.0.1-1
     hooks:
       # Upstream passes every script to one process so that a sourced file is among the inputs and is followed.
       # `--external-sources` follows it wherever it is (https://www.shellcheck.net/wiki/SC1091), so each batch, and
@@ -240,7 +249,7 @@ repos:
   # indented, a space after a redirect operator, a binary operator at the start of the continued line. The
   # style the scripts mostly had; shellcheck above covers the logic.
   - repo: https://github.com/scop/pre-commit-shfmt
-    rev: v3.15.0-1
+    rev: f610ff2b04f2e83e576ee003a985cff981e338fe # frozen: v3.15.0-1
     hooks:
       - id: shfmt
         priority: 5
@@ -325,6 +334,38 @@ repos:
         language: system
         pass_filenames: false
         files: \.py$|^frontend/src/.*\.(js|ts|svelte)$|^scripts/codegen/baselines/(noqa|type_ignore|frontend_suppressions)\.txt$
+
+      - id: check-actions-pinned
+        priority: 100
+        name: Every GitHub Action is pinned to a commit
+        entry: python3 scripts/codegen/check_actions_pinned.py
+        language: system
+        pass_filenames: false
+        files: ^(\.github/(workflows|actions)/.*\.ya?ml|scripts/codegen/check_actions_pinned\.py)$
+
+      - id: check-migration-safety
+        priority: 100
+        name: An unreleased migration holds no lock on a live table and drops nothing unnoticed
+        entry: python3 scripts/codegen/check_migration_safety.py
+        language: system
+        pass_filenames: false
+        files: ^(src/db/migrations/|scripts/codegen/(_baseline|check_migration_safety)\.py$|scripts/codegen/baselines/migration_safety\.txt$)
+
+      - id: check-storage
+        priority: 100
+        name: No fixed temp folder or leftover volume in new code
+        entry: python3 scripts/codegen/check_storage.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: check-dependency-licenses
+        priority: 100
+        name: Every Python and npm package has a license AGPL-3.0 software may use
+        entry: python3 scripts/codegen/check_dependency_licenses.py
+        language: system
+        pass_filenames: false
+        files: ^(requirements/.*\.txt|(docker|scripts/curation/bakeoff)/.*requirements\.txt|(frontend|docs-site)/package-lock\.json|licenses/.*\.tsv|scripts/codegen/check_dependency_licenses\.py)$
 
       - id: check-process-ids
         priority: 100
@@ -989,7 +1030,7 @@ repos:
 
   # Commit message linting (conventional commits). Scope stays optional.
   - repo: https://github.com/compilerla/conventional-pre-commit
-    rev: v4.5.0
+    rev: 33b50eb042bee26eac0ee96ad84aa9c1b4dccdd8 # frozen: v4.5.0
     hooks:
       - id: conventional-pre-commit
         priority: 100

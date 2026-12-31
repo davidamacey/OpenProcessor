@@ -18,7 +18,7 @@ public bucket (about 12 GB over the network, no account) with DuckDB, keeps the 
   (https://cdla.dev/permissive-2-0/). A missing text stops the build.
 
 DuckDB is not a dependency of the app, the image or the venv: install it for this run only
-(``python3 -m venv /tmp/duck && /tmp/duck/bin/pip install duckdb``). Query shape:
+(``python3 -m venv .venv-duck && .venv-duck/bin/pip install duckdb``). Query shape:
 https://docs.overturemaps.org/getting-data/duckdb/ (``httpfs``, ``s3_region``, ``read_parquet`` over the
 ``theme=places/type=place`` folder; fields from https://docs.overturemaps.org/schema/reference/places/place/).
 Publishing the three files as the assets of the GitHub release ``points-<release>`` is the owner's decision.
@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
         import duckdb  # lazily: DuckDB is a maintainer tool, not a dependency of the app
     except ModuleNotFoundError:
         raise SystemExit(
-            'this script needs DuckDB: python3 -m venv /tmp/duck && /tmp/duck/bin/pip install duckdb'
+            'this script needs DuckDB: python3 -m venv .venv-duck && .venv-duck/bin/pip install duckdb'
         ) from None
     out.mkdir(parents=True, exist_ok=True)
     data = out / f'points-{args.release}.csv.gz'

@@ -14,7 +14,7 @@ Example:
     .venv/bin/python -m scripts.curation.bakeoff.run \
         --dataset ./data/exports/<export> \
         --backend ultralytics --weights ./weights/my_model.pt \
-        --model-key custom:my-model --out-dir /tmp/bakeoff
+        --model-key custom:my-model --out-dir bakeoff_out
 
 Run once per model; the per-model JSON reports (schema v2) are then merged
 into the comparison by ``compare.py``. Accuracy is identical-metric
@@ -28,6 +28,7 @@ import argparse
 import json
 import os
 import re
+import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -195,7 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--op-conf', type=float, default=None, help='Operating-point confidence')
     p.add_argument('--op-iou', type=float, default=None, help='Operating-point match IoU')
     p.add_argument('--warmup', type=int, default=3, help='Frames excluded from latency stats')
-    p.add_argument('--out-dir', type=Path, default=Path('/tmp/bakeoff'))  # nosec B108  operator-overridable scratch output directory
+    p.add_argument('--out-dir', type=Path, default=Path(tempfile.gettempdir()) / 'bakeoff')
     p.add_argument('--training-data', help="Note on this model's training data (for the report)")
     # MLflow logging on by default (the MLflow tracking service on :5000); the
     # logger fails soft if the server/package is unavailable. Use --no-mlflow

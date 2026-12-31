@@ -355,7 +355,8 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
     `scripts/db/released_revisions.py`, and write the tag's schema dump to
     `tests/db/released_schemas/<tag>.sql` (the `-- alembic revision: <head>` line, then `pg_dump --schema-only
     --no-owner --no-privileges` of a database migrated to the tag's head, run as `op_super`; take it from the tag's `db-migrate`d stack) (`tests/db/test_upgrade_from_release.py` upgrades from it;
-    `released_revisions.py --check` pins its SHA-256). Finally run
+    `released_revisions.py --check` pins its SHA-256), and `python3 scripts/codegen/check_migration_safety.py --tighten`
+    drops their lines, since a frozen revision is not judged again. Finally run
     `python3 scripts/release/check_release_ancestry.py --rev <branch>` on each branch: it exits 1 while the latest
     `v*` tag is not an ancestor. The `pre-push` hook `release-ancestry` refuses a push to `int/*` that fails it,
     and `scripts/release/preflight.sh` runs it on the release commit.
