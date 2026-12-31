@@ -50,7 +50,10 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && mkdir /unpacked \
     && for wheel in /wheels/*.whl; do python -m zipfile -e "$wheel" /unpacked; done \
     && mkdir /cuda-libs \
-    && cp -a /unpacked/nvidia/cu13/lib/libnvjpeg.so.13 /unpacked/nvidia/cu13/lib/libcublasLt.so.13 /cuda-libs/
+    && cp -a /unpacked/nvidia/cu13/lib/libnvjpeg.so.13 /unpacked/nvidia/cu13/lib/libcublasLt.so.13 /cuda-libs/ \
+    && mkdir -p /cuda-licenses/nvidia_nvjpeg /cuda-licenses/nvidia_cublas \
+    && cp /unpacked/nvidia_nvjpeg-*.dist-info/licenses/[Ll][Ii][Cc]* /cuda-licenses/nvidia_nvjpeg/ \
+    && cp /unpacked/nvidia_cublas-*.dist-info/licenses/[Ll][Ii][Cc]* /cuda-licenses/nvidia_cublas/
 
 # TensorRT: the libs wheel is on NVIDIA's index (https://pypi.nvidia.com/tensorrt-cu13-libs/), 3.8 GB with the
 # builder resources the engine never loads, so only the two libraries and the licence are extracted.
@@ -159,6 +162,7 @@ RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
     && useradd -r -g engine -G video -u 1000 -m -s /usr/sbin/nologin engine
 
 COPY --from=wheels /cuda-libs /opt/nvidia/lib
+COPY --from=wheels /cuda-licenses /usr/share/licenses
 COPY --from=wheels /trt-libs /opt/nvidia/lib
 COPY --from=wheels /trt-doc/LICENSE.txt /usr/share/doc/tensorrt/LICENSE.txt
 COPY docker/frame-engine/LICENSING.txt /usr/share/doc/openprocessor/LICENSING.txt

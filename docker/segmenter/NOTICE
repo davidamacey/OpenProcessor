@@ -19,7 +19,9 @@ Use:      engine/crates/op_segment calls `sam3rs::Sam3` to run SAM 3 on
           the GPU; no sam3rs source is vendored into this repository.
           sam3rs ships its GPU kernels as prebuilt PTX; the image adds
           NVIDIA's cuBLAS 13 library from the `nvidia-cublas` pip wheel
-          (pinned by version and SHA-256 in ./cuda-pins.txt).
+          (pinned by version and SHA-256 in ./cuda-pins.txt), under NVIDIA's
+          CUDA Toolkit End User License Agreement; the wheel's own text is
+          at /usr/share/licenses/nvidia_cublas/ in the image.
 
 ------------------------------------------------------------------------
 SAM 3 weights

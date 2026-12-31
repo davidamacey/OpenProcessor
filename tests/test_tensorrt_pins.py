@@ -7,6 +7,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAME_ENGINE = ROOT / 'docker' / 'frame-engine'
@@ -61,3 +63,37 @@ def test_the_image_copies_both_libraries_and_labels_the_licence() -> None:
         'LICENSING.txt',
     ):
         assert needle in text, needle
+
+
+@pytest.mark.parametrize('image', ['frame-engine', 'segmenter'])
+def test_an_image_with_cuda_libraries_carries_the_license_text_of_each_wheel(image: str) -> None:
+    text = (ROOT / 'docker' / image / 'Dockerfile').read_text(encoding='utf-8')
+    wheels = re.findall(
+        r'^(nvidia-[a-z]+)==',
+        (ROOT / 'docker' / image / 'cuda-pins.txt').read_text(encoding='utf-8'),
+        re.M,
+    )
+    assert wheels
+    for wheel in wheels:
+        name = wheel.replace('-', '_')
+        assert (
+            f'cp /unpacked/{name}-*.dist-info/licenses/[Ll][Ii][Cc]* /cuda-licenses/{name}/' in text
+        ), wheel
+    assert 'COPY --from=wheels /cuda-licenses /usr/share/licenses' in text
+
+
+def test_the_license_page_names_every_image_that_holds_tensorrt_and_the_other_nvidia_libraries() -> (
+    None
+):
+    page = (ROOT / 'docs-site' / 'docs' / 'reference' / 'licenses.mdx').read_text(encoding='utf-8')
+    rows = [line for line in page.splitlines() if line.startswith('| NVIDIA')]
+    for library, images in (
+        ('TensorRT', ('openprocessor-frame-engine', 'openprocessor-export')),
+        ('cuDNN', ('openprocessor-export',)),
+        ('cuRAND', ('openprocessor-export',)),
+        ('cuBLAS', ('openprocessor-frame-engine', 'openprocessor-segmenter')),
+        ('nvJPEG', ('openprocessor-frame-engine',)),
+    ):
+        named = ' '.join(row for row in rows if library in row)
+        for image in images:
+            assert image in named, (library, image)

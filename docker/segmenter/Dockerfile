@@ -34,7 +34,9 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && for wheel in /wheels/*.whl; do python -m zipfile -e "$wheel" /unpacked; done \
     && mkdir /cuda-libs \
     && cp -a /unpacked/nvidia/cu13/lib/libcublas.so.13 /unpacked/nvidia/cu13/lib/libcublasLt.so.13 /cuda-libs/ \
-    && test -s /cuda-libs/libcublas.so.13 -a -s /cuda-libs/libcublasLt.so.13
+    && test -s /cuda-libs/libcublas.so.13 -a -s /cuda-libs/libcublasLt.so.13 \
+    && mkdir -p /cuda-licenses/nvidia_cublas \
+    && cp /unpacked/nvidia_cublas-*.dist-info/licenses/[Ll][Ii][Cc]* /cuda-licenses/nvidia_cublas/
 
 # -- Stage 2: the service ------------------------------------------------------------------------
 FROM rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS build
@@ -86,6 +88,7 @@ RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
     && useradd -r -g segmenter -u 1000 -m -s /usr/sbin/nologin segmenter
 
 COPY --from=wheels /cuda-libs /opt/nvidia/lib
+COPY --from=wheels /cuda-licenses /usr/share/licenses
 COPY --from=build /out/op-segmenter /usr/local/bin/op-segmenter
 # SAM License section 1(b)(i): a copy of the licence travels with the SAM Materials. The image carries
 # no weights, but the service runs them, so the text is here; sam3rs's Apache-2.0 text and NOTICE sit

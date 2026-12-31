@@ -53,7 +53,11 @@ Notes:
 
 | Component | License |
 |---|---|
-| NVIDIA TensorRT (the `video` tier's DeepStream image only) | NVIDIA software license |
+| NVIDIA TensorRT (`openprocessor-frame-engine` holds its two runtime libraries, `openprocessor-export` the whole package, the locally built `video` tier image its own copy) | NVIDIA TensorRT Software License Agreement, not open source |
+| NVIDIA cuDNN (`openprocessor-export`, `openprocessor-ml`, `openprocessor-trainer`) | NVIDIA cuDNN Software License Agreement, not open source |
+| NVIDIA cuRAND (`openprocessor-export`) | NVIDIA CUDA Toolkit End User License Agreement, not open source |
+| NVIDIA cuBLAS (`openprocessor-frame-engine`, `openprocessor-segmenter`) and nvJPEG (`openprocessor-frame-engine`) | NVIDIA CUDA Toolkit End User License Agreement, not open source |
+| The other NVIDIA CUDA packages that PyTorch installs (`openprocessor-export`, `openprocessor-ml`, `openprocessor-trainer`) | NVIDIA's terms, in each package's `dist-info` folder |
 | Ultralytics YOLO, `levipereira/ultralytics` fork | AGPL-3.0 |
 | InsightFace code (SCRFD, ArcFace) | MIT |
 | Apple MobileCLIP code | Apple Sample Code License |
@@ -61,6 +65,11 @@ Notes:
 | PaddleOCR | Apache-2.0 |
 | Meta Perception Encoder (PE-Core) code | Apache-2.0 |
 | Meta SAM 3 code | SAM License (custom) |
+
+NVIDIA's libraries stay under NVIDIA's terms; the AGPL does not apply to them. Each text is in the image that
+holds the library: `/usr/share/doc/tensorrt/LICENSE.txt` and `/usr/share/licenses/` in the engine image,
+`/usr/share/licenses/` in the segmenter image, and `licenses/` in the package's `dist-info` folder in the Python
+images.
 
 ## Sample datasets
 

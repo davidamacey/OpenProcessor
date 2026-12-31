@@ -8,6 +8,6 @@ pypi:igraph	GNU General Public License (GPL)	GPL version 2 or any later version,
 pypi:pycocotools	FreeBSD	BSD-2-Clause under the name FreeBSD
 pypi:pypdfium2	BSD-3-Clause, Apache-2.0, dependency licenses	BSD-3-Clause, Apache-2.0 and the permissive licenses of what PDFium includes (BUILD_LICENSES in the wheel)
 pypi:pytest-timeout	DFSG approved	MIT: its other classifier and its license file; used by tests only
-pypi:tensorrt-cu13	Other/Proprietary License	NVIDIA's own terms, not open source: listed in ATTRIBUTION.md; the export image builds the engines with it
+pypi:tensorrt-cu13	Other/Proprietary License	NVIDIA's own terms, not open source: listed on the license page of the docs; the export image builds the engines with it, kept in the image by the owner's decision of 31 December 2026
 pypi:nvidia-cudnn-cu13	NONE	NVIDIA's own terms, not open source: the cuDNN library that torch installs too; only the export image pins it
 pypi:nvidia-curand	LicenseRef-NVIDIA-Proprietary	NVIDIA's own terms, not open source: a CUDA library ONNX Runtime loads in the export image
