@@ -15,10 +15,13 @@ in between leaves the count, and the link says "full" too early for good.
   before it began, so the second of two uploads sees the first one's row
   (<https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED>).
 * `settle(key, stored_files, stored_bytes)`, a transaction of its own straight after the ingest and before `_record`: add what was
-  stored to the link, delete the reservation. A failed ingest: only the delete. `_record` no longer touches the link's row: it
-  inserts contributions, which take a key share lock on `album_shares`, while `delete_share` holds that row and waits for the link's
-  row by its cascade; together they are a deadlock (<https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS>).
-  Its 404 for an album that is gone also no longer rolls the count back.
+  stored to the link, delete the reservation. A failed ingest: only the delete. `_record` no longer updates the link's row, and its
+  404 for an album that is gone also no longer rolls the count back.
+* Order of locks against `delete_share`, which takes the `album_shares` row and then, by its cascade, the link's row: `_record`
+  locks the share's row `FOR KEY SHARE` before it inserts contributions (no row: 404 `album_gone`). The insert's foreign keys lock
+  the share and the link by triggers, which fire in name order (<https://www.postgresql.org/docs/18/trigger-definition.html>):
+  the order the constraints were created in, which after a restore from a dump is the link's first. Without the statement the two
+  deadlock there (<https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS>).
 * What a link may still take (`counters`, and `link_access.py` through it): finished plus live, in one statement. The owner's pages
   and the backup show and keep finished uploads and stay as they are.
 * `share_sweep` (hourly, exists): deletes stale reservations in batches (`FOR UPDATE SKIP LOCKED`). Correctness does not need it.
@@ -45,7 +48,8 @@ holds open rows; after a restore they are stale and count nothing.
    the row; a running reservation is never deleted.
 2. Two commits at once on a link with one place left: exactly one passes, repeated many times; also with a stale row present.
 3. Refused photos, a failed ingest and a duplicate count as before the change.
-4. `delete_share` against `settle` and `_record` at the same time: no deadlock. An album that is gone: the stored photos are counted.
+4. `delete_share` against `settle` and `_record` at the same time: no deadlock, also with the link's foreign key checked first, and
+   404 for a share that is gone. An album that is gone: the stored photos are counted.
 5. Link, share or library deleted with an open reservation: the row goes. Another project sees none.
 6. A restore from a dump with an open reservation never lets the link pass its limit.
 7. Migration: fresh database, upgrade from the 0.7.0 schema, round trip, one head, models and schema agree; plan tests for each new

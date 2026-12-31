@@ -20,7 +20,6 @@ import pytest
 from _share_registry import Registry
 from _sharing_rows import album_share, library, link
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from test_guard import _visit
 
 from src.config.project_context import bind_project, current_project_key
@@ -45,7 +44,6 @@ pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 ROUNDS: Final = 50
 """How often a race is run."""
 SHA: Final = 'a' * 64
-FOREIGN_KEY_VIOLATION: Final = '23503'
 
 
 class Killed(BaseException):
@@ -369,10 +367,19 @@ async def _stop_sharing(shared: Shared) -> None:
         )
 
 
+STOPS: Final[dict[str, set[int | None]]] = {
+    'before the contributions': {None},  # the upload holds the share: the stop waits for it
+    'within the settle': {404},  # the share is gone before the album write
+    'as the ingest ends': {None, 404},  # either may come first
+}
+"""When the owner stops the share, and what the upload may then be refused with."""
+
+
 async def _stop_while_an_upload_ends(
     up: Upload, stop: str, outside: contextvars.Context, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A commit during which the owner stops the share, at the moment ``stop`` names."""
+) -> int | None:
+    """A commit during which the owner stops the share, at the moment ``stop`` names: ``None``, or the status it
+    was refused with."""
     deleting: list[asyncio.Task[None]] = []
 
     async def start() -> None:
@@ -392,28 +399,29 @@ async def _stop_while_an_upload_ends(
             return await statement(*args, **kwargs)
 
         monkeypatch.setattr(uploads.repo, name, later)
-    failed = None
+    status = None
     async with _guest(up) as (scope, who):
         try:
             await uploads.commit(scope, who, _body(100, 200), registry=None)
-        except IntegrityError as error:  # the share went before the contributions
-            failed = getattr(error.orig, 'sqlstate', None)
+        except RequestRejectedError as refused:
+            status = refused.status_code
     await deleting[0]
-    assert failed in (None, FOREIGN_KEY_VIOLATION), stop
+    return status
 
 
 async def test_stopping_the_share_while_an_upload_ends_is_no_deadlock(
     shared: Shared, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     outside = contextvars.copy_context()  # the owner's request has nothing of the visitor's
-    stops = ('before the contributions', 'within the settle', 'as the ingest ends')
     for turn in range(ROUNDS):
         if turn:
             share = album_share(shared.conn, shared.lib.project, shared.lib.album)
             shared = shared._replace(lib=dataclasses.replace(shared.lib, share=share))
         up = await _upload_link(shared)
+        stop = list(STOPS)[turn % len(STOPS)]
         with monkeypatch.context() as patch:
-            await _stop_while_an_upload_ends(up, stops[turn % len(stops)], outside, patch)
+            answer = await _stop_while_an_upload_ends(up, stop, outside, patch)
+        assert answer in STOPS[stop], (turn, stop)
         left = shared.conn.execute(
             'SELECT count(*) FROM album_shares WHERE share_key = %s', (shared.lib.share,)
         ).fetchone()[0]

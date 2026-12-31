@@ -9,8 +9,12 @@ Every function takes a session inside a transaction the caller opened and never 
   began: the second of two uploads at once waits for the first and sees its row
   (https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED). :func:`settle` counts what was
   stored and removes the row; :func:`delete_stale_reservations` removes what a dead server left.
-* Locks are taken in the order of a share's delete (the share, its links, their rows), so the two never wait for
-  each other (https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS).
+* Locks are taken in the order of a share's delete (the share, its links, their rows), so an upload and that delete
+  may wait for one another, never both at once (no deadlock,
+  https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS). Before it writes a contribution an
+  upload takes the share's row itself (:func:`keep_share`): the row's foreign keys lock the share and the link in
+  the order of their triggers' names, which is the order the constraints were created in and, after a restore from
+  a dump, the link's first (https://www.postgresql.org/docs/18/trigger-definition.html).
 * Who added a photo: :func:`add_contributions` writes ``share_contributions`` (the primary key of the table makes a
   second write of one photo a no-op); S16 is :func:`guests_of_link` (``ix_share_contributions_link``) and
   :func:`photo_keys_of_link`, the photos one link's guests added, a keyset page at a time.
@@ -230,6 +234,21 @@ async def delete_stale_reservations(session: AsyncSession, limit: int) -> int:
         delete(ShareUploadReservation).where(ShareUploadReservation.reservation_key.in_(stale))
     )
     return rows_affected(result)
+
+
+def keep_share_stmt(project: uuid.UUID, share_key: int) -> Select[*tuple[Any, ...]]:
+    return (
+        select(AlbumShare.share_key)
+        .where(AlbumShare.share_key == share_key, AlbumShare.project_id == project)
+        .with_for_update(read=True, key_share=True)
+    )
+
+
+async def keep_share(session: AsyncSession, project: uuid.UUID, share_key: int) -> bool:
+    """Whether the album is still shared. If it is, the share stays until this transaction ends: a delete of it
+    waits."""
+    row = await session.execute(keep_share_stmt(project, share_key))
+    return row.one_or_none() is not None
 
 
 async def add_contributions(

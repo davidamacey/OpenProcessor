@@ -250,6 +250,9 @@ async def _record(scope: ShareScope, who: Uploader, owner: int, result: BatchIng
             scope.rule.params,
         )
         added = [i for i in new if i in keys] + [i for i in repeats if keys.get(i) in shown]
+        # before any row that names the share: a stop waits for this, or has won and there is nothing to name
+        if not await repo.keep_share(session, scope.project_id, who.share_key):
+            raise not_found('album_gone')
         await repo.add_contributions(
             session,
             scope.project_id,

@@ -250,6 +250,24 @@ def test_the_sweep_deletes_the_stale_places_by_the_time_index(held_world) -> Non
     reads_by_index(plans[0], 'share_upload_reservations')
 
 
+def test_an_upload_keeps_its_albums_share_by_the_primary_key(world) -> None:
+    conn, lib = world['conn'], world['lib']
+    # a library that shares many albums, so reading all its shares is no tie with reading the one
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO album_shares (project_id, album_entity_key, details) '
+        "SELECT %s, 600000000 + n, 'keep' FROM generate_series(1, 2000) n",
+        (lib.project,),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'album_shares')
+    found = plan_of(
+        conn, share_uploads.keep_share_stmt(lib.project, lib.share), project=lib.project
+    )
+    assert 'pk_album_shares' in found, found
+    reads_by_index(found, 'album_shares')
+
+
 def test_contributions_are_one_insert_that_skips_a_known_photo(world) -> None:
     lib: Library = world['lib']
     photos = bulk_photos(world['conn'], lib.project, 3)
