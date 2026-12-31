@@ -669,6 +669,56 @@ def test_the_cell_check_takes_a_persons_setting_over_the_installers(tmp_path: Pa
     assert done.returncode == 0, done.stdout + done.stderr
 
 
+def _store(tmp_path: Path) -> Path:
+    for name in ('pytorch_models', 'huggingface', 'vllm', 'sam3'):
+        (tmp_path / 'store' / name).mkdir(parents=True)
+    return tmp_path / 'store'
+
+
+@pytest.mark.parametrize('flags', [(), ('--true-fresh',)])
+def test_every_install_reads_the_published_models_from_the_one_store(
+    sandbox: Path, tmp_path: Path, flags: tuple[str, ...]
+) -> None:
+    """No round downloads or copies them again, the last one before a publish included."""
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_R3_MODEL_STORE={_store(tmp_path)}\nOP_R3_MODEL_CACHE={tmp_path}/cache\n')
+    plan = run_round(
+        sandbox, '--dry-run', *flags, '--inputs', str(inputs), check_returncode=True
+    ).stdout
+    small = [ln.replace('\\', '') for ln in plan_lines(plan, 'installs-small')]
+    for lines in (_stage_lines(plan, 'installs-fresh'), small):
+        link = next(i for i, ln in enumerate(lines) if '] model-store:' in ln)
+        install = next(i for i, ln in enumerate(lines) if '] install:' in ln)
+        assert link < install
+        folder = _flag(lines[install], '--model-cache')
+        assert folder.startswith(f'{tmp_path}/cache/') is not bool(flags)
+        assert f'{tmp_path}/store {folder} ' in lines[link]
+        assert not flags or '/inst/model-cache/' in folder, 'it goes with the installs of the round'
+
+
+def test_the_store_is_linked_and_a_second_copy_is_refused_not_removed(tmp_path: Path) -> None:
+    store, cache = _store(tmp_path), tmp_path / 'cache'
+    (store / 'vllm' / 'model').write_text('weights')
+    (cache / 'sam3').mkdir(parents=True)
+    call = (
+        'OUT=/nonexistent; source scripts/test/lib/round_install.sh;'
+        f' model_store_link {store} {cache} "${{MODEL_STORE_FOLDERS[@]}}"'
+    )
+    for _ in range(2):
+        done = lib_shell(call)
+        assert done.returncode == 0, done.stdout + done.stderr
+    assert (cache / 'vllm').readlink() == store / 'vllm'
+    assert (cache / 'vllm' / 'model').read_text() == 'weights'
+    assert (cache / 'sam3').is_symlink()
+    (cache / 'vllm').unlink()
+    (cache / 'vllm').mkdir()
+    (cache / 'vllm' / 'model').write_text('a copy')
+    done = lib_shell(call)
+    assert done.returncode != 0
+    assert 'its own copy' in done.stderr
+    assert (cache / 'vllm' / 'model').read_text() == 'a copy'
+
+
 def test_the_two_fresh_installs_keep_separate_model_caches(sandbox: Path, tmp_path: Path) -> None:
     """They run side by side, and the engine builds of one cache folder would take each other's scratch folders."""
     cache = tmp_path / 'cache'

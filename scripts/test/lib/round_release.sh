@@ -246,6 +246,7 @@ _release_shots_steps() {
 _release_owner_stack_steps() {
     local -a cache=()
     mapfile -t cache < <(_model_cache_args fresh)
+    _model_store_step fresh
     stepn install 14400 scripts/release/owner_stack.sh --bundle "$OUT/release" --gpu "$OWNER_GPU" \
         --project-name "$OWNER_PROJECT" --image-tag "$ROUND_IMAGE_TAG" "${cache[@]}"
 }
