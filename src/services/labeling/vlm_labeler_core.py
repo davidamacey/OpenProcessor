@@ -329,12 +329,9 @@ class VlmLabelerCore:
 
     # ----- public API -----
 
-    async def refusal_is_of_the_picture(self, pictures: int) -> bool:
-        """For a batch whose every picture was refused: whether the pictures are still to blame.
-        Several refused together is the configuration; a lone one is the picture only while the
-        endpoint answers a probe."""
-        if pictures > 1:
-            return False
+    async def endpoint_answers(self) -> bool:
+        """Whether a request without a picture still gets through: only then is a refusal that
+        may be about a picture held against the picture (the same status can be the account's)."""
         with capture_chat():  # the probe is not part of an exchange a caller is recording
             return (await self.health()).reachable
 

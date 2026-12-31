@@ -21,6 +21,12 @@ class RefusingEndpoint:
     picture_status: int = 400
     status: int | None = None
     """Every request, the health probe included, is answered with this status."""
+    runs_out: tuple[int, int] | None = None
+    """``(n, status)``: after ``n`` answered requests every later one, probe included, gets
+    ``status`` (credit or a spend limit used up in the middle of a batch)."""
+    answered: int = 0
+    body_429: dict[str, Any] = field(default_factory=dict)
+    """Extra fields of the ``error`` object of a 429."""
     down: set[str] = field(default_factory=set)
     """A request holding one of these pictures fails with a connection error."""
     calls: list[list[str]] = field(default_factory=list)
@@ -36,10 +42,15 @@ class RefusingEndpoint:
         self.calls.append(names)
         if self.status is not None:
             return self._error(self.status, 'the provider says no')
+        if self.runs_out is not None and self.answered >= self.runs_out[0]:
+            status = self.runs_out[1]
+            extra = self.body_429 if status == 429 else {}
+            return self._error(status, 'the provider says no', **extra)
         if self.down & set(names):
             raise httpx.ConnectError('down', request=request)
         if self.bad & set(names):
             return self._error(self.picture_status, 'the provider refuses this image')
+        self.answered += 1
         if not names:
             return self._reply('OK')
         entries = [
@@ -49,8 +60,8 @@ class RefusingEndpoint:
         return self._reply(json.dumps({'results': entries} if len(names) > 1 else entries[0]))
 
     @staticmethod
-    def _error(status: int, message: str) -> httpx.Response:
-        return httpx.Response(status, json={'error': {'message': message}})
+    def _error(status: int, message: str, **extra: Any) -> httpx.Response:
+        return httpx.Response(status, json={'error': {'message': message, **extra}})
 
     @staticmethod
     def _reply(content: str) -> httpx.Response:

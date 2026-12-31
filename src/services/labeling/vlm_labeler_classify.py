@@ -71,7 +71,7 @@ class ClassifyOps(VlmLabelerCore):
         split = PictureSplit(send, refused_class)
         chunk_results_list = await run_chunks([split.call(c, on_sheet) for c, on_sheet in calls])
         return await split.settle(
-            [p for cr in chunk_results_list for p in cr], self.refusal_is_of_the_picture
+            [p for cr in chunk_results_list for p in cr], self.endpoint_answers
         )
 
     async def _label_chunk(
@@ -309,7 +309,7 @@ class ClassifyOps(VlmLabelerCore):
         split = PictureSplit(send, refused_class)
         chunk_results_list = await run_chunks([split.call(c, on_sheet) for c, on_sheet in calls])
         return await split.settle(
-            [p for cr in chunk_results_list for p in cr], self.refusal_is_of_the_picture
+            [p for cr in chunk_results_list for p in cr], self.endpoint_answers
         )
 
     async def _label_chunk_open(

@@ -236,9 +236,13 @@ class VlmTransportError(Exception):
     """
 
 
-PICTURE_REJECTION_STATUSES = frozenset({400, 413, 422})
-"""The 4xx a provider may answer because of a picture in the request. Every other one (a bad key,
-no credit, an unknown model or route) is about the endpoint."""
+PICTURE_REJECTION_STATUSES = frozenset({400, 403, 413, 422})
+"""The 4xx a provider may answer because of a picture in the request, though the same status can be
+the account's: 403 is a moderation flag on the input, but also a missing permission or a budget
+block (https://openrouter.ai/docs/api_reference/errors-and-debugging); 400 is also a self-set spend
+limit (https://platform.claude.com/docs/en/api/errors). So such a refusal counts against a picture
+only while the endpoint answers a request without one. Every other 4xx (a bad key, no credit, an
+unknown model or route) is about the endpoint."""
 
 
 class VlmRequestRejectedError(Exception):

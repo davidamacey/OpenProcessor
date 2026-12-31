@@ -44,7 +44,7 @@ def _no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures('vlm_env_active')
 @pytest.mark.asyncio
-@pytest.mark.parametrize('status', [400, 413, 422])
+@pytest.mark.parametrize('status', [400, 403, 413, 422])
 async def test_one_refused_picture_keeps_the_other_answers_and_is_marked_tried(
     monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
@@ -111,7 +111,7 @@ async def test_a_lone_refused_picture_is_not_marked_when_the_probe_is_refused_to
 
 @pytest.mark.usefixtures('vlm_env_active')
 @pytest.mark.asyncio
-@pytest.mark.parametrize('status', [401, 402, 403, 404])
+@pytest.mark.parametrize('status', [401, 402, 404])
 async def test_an_endpoint_refusal_is_never_retried_picture_by_picture(
     monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
@@ -137,6 +137,54 @@ async def test_refusals_with_no_answer_and_a_dead_call_prove_nothing(
     result = await vlm_batch.run_label_batch(endpoint.labeler(), IDS[:6])
 
     assert result['vlm_unreachable'] is True
+    assert world.written == {}
+
+
+@pytest.mark.usefixtures('vlm_env_active')
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', [401, 402, 429])
+async def test_answers_given_before_the_endpoint_refused_are_stored(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    world = _world(monkeypatch, IDS)  # calls of 3, 3 and 1
+    endpoint = RefusingEndpoint(runs_out=(1, status), body_429={'code': 'insufficient_quota'})
+
+    result = await vlm_batch.run_label_batch(endpoint.labeler(), IDS)
+
+    assert len(endpoint.calls) == 3  # the calls beside the refused one are not cancelled
+    assert sorted(world.written) == sorted(endpoint.calls[0])
+    assert {row['outcome'] for row in world.written.values()} == {'matched'}
+    assert (result['updated'], result['refused_pictures']) == (3, 0)
+
+
+@pytest.mark.usefixtures('vlm_env_active')
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', [400, 403])
+async def test_a_limit_reached_in_the_middle_marks_no_picture(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    """400 is also a spend limit on the Claude API, 403 a budget block on OpenRouter: beside
+    answers, only a passing probe lets a refusal be held against a picture."""
+    world = _world(monkeypatch, IDS)
+    endpoint = RefusingEndpoint(runs_out=(1, status))
+
+    result = await vlm_batch.run_label_batch(endpoint.labeler(), IDS)
+
+    assert sorted(world.written) == sorted(endpoint.calls[0])
+    assert result['refused_pictures'] == 0
+    assert endpoint.calls[-1] == []  # the probe, refused too
+
+
+@pytest.mark.usefixtures('vlm_env_active')
+@pytest.mark.asyncio
+async def test_a_400_to_everything_probe_included_stores_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _world(monkeypatch, IDS)
+
+    with pytest.raises(JobFailedError, match='HTTP 400'):
+        await vlm_batch.run_label_batch(RefusingEndpoint(status=400).labeler(), IDS)
+
     assert world.written == {}
 
 
@@ -232,6 +280,54 @@ async def test_a_refused_box_does_not_cost_the_verdicts_already_paid_for(
 
     assert [v.box_id for v in written[1]] == ['a', 'c']
     assert (out.verify_boxes, out.failed) == (2, 1)
+
+
+@pytest.mark.asyncio
+async def test_verdicts_given_before_the_endpoint_refused_are_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from src.services.curation.assist import verify
+
+    boxes = [SimpleNamespace(box_id=n, bbox=(0.1, 0.1, 0.2, 0.2)) for n in ('a', 'b', 'c')]
+    written: dict[int, list[Any]] = {}
+
+    async def read_crops(_ids: Any) -> dict[str, Any]:
+        return {'c1': SimpleNamespace(item_key=1, photo=None)}
+
+    async def read_boxes(_keys: Any) -> dict[int, list[Any]]:
+        return {1: boxes}
+
+    async def jpegs(requests: Any) -> dict[str, bytes]:
+        return {r.key: jpeg(r.key) for r in requests}
+
+    async def write(verdicts: dict[int, list[Any]], **_kw: Any) -> tuple[int, int]:
+        written.update(verdicts)
+        return len(verdicts), 0
+
+    monkeypatch.setattr(verify, 'read_crops', read_crops)
+    monkeypatch.setattr(verify, 'read_item_boxes', read_boxes)
+    monkeypatch.setattr(verify, 'vlm_crop_jpegs', jpegs)
+    monkeypatch.setattr(verify, 'write_verdicts', write)
+    monkeypatch.setattr(verify, 'derived_photo', lambda _p: None)
+    monkeypatch.setattr(verify, 'box_is_owned', lambda _b: False)
+    monkeypatch.setattr(verify, 'box_is_open', lambda _b: True)
+    monkeypatch.setattr(verify, 'CropRequest', lambda key, _photo, _box: SimpleNamespace(key=key))
+
+    class Endpoint(RefusingEndpoint):
+        def __call__(self, request: httpx.Request) -> httpx.Response:
+            response = super().__call__(request)
+            if response.status_code == 200:
+                return self._reply(json.dumps({'is_region': True, 'confidence': 'high'}))
+            return response
+
+    out = await verify.verify_chunk(
+        Endpoint(runs_out=(1, 402)).labeler(), ['c1'], box_ids=None, pack_stamp='p'
+    )
+
+    assert [v.box_id for v in written[1]] == ['a']
+    assert (out.verify_boxes, out.failed) == (1, 2)
 
 
 @pytest.mark.asyncio
@@ -365,11 +461,12 @@ async def _run_worker(
 
 @pytest.mark.usefixtures('vlm_env_active', 'vlm_service_key')
 @pytest.mark.asyncio
+@pytest.mark.parametrize('status', [400, 401])
 async def test_a_refused_key_backs_the_worker_off_with_the_providers_words(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
     world = _world(monkeypatch, IDS)
-    endpoint = RefusingEndpoint(status=401)
+    endpoint = RefusingEndpoint(status=status)
     api = _Api(endpoint.labeler())
 
     sleeps, stalls = await _run_worker(monkeypatch, api)
@@ -377,7 +474,7 @@ async def test_a_refused_key_backs_the_worker_off_with_the_providers_words(
     assert sleeps == [0.5, 1.0, 2.0, 4.0, 8.0, 16.0]
     assert api.posts <= len(sleeps) + 1  # one attempt per round, not a loop
     assert all(
-        'HTTP 401' in reason and 'the provider says no' in reason and 'env' in reason
+        f'HTTP {status}' in reason and 'the provider says no' in reason and 'env' in reason
         for reason in stalls
         if reason is not None
     )

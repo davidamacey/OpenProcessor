@@ -290,15 +290,25 @@ The same settings for the built-in endpoint: `OP_VLM_PROVIDER`, `OP_VLM_JSON_MOD
 
 ## Refused requests and failed label batches
 
-HTTP 400, 413 and 422 may be about one picture. When a call of several pictures is refused with
-one of them, each picture is sent alone once. A picture refused alone keeps the answers of the
-others: it is recorded with `vlm_class_empty_reason` `refused`, not sent again for 24 hours, and
-counted in the job result's `refused_pictures`.
+HTTP 400, 403, 413 and 422 may be about one picture. When a call of several pictures is refused
+with one of them, each picture is sent alone once. The same statuses can be about your account
+(403 is also a missing permission or a budget block on
+[OpenRouter](https://openrouter.ai/docs/api_reference/errors-and-debugging), 400 also a spend limit
+you set on the [Claude API](https://platform.claude.com/docs/en/api/errors)), so a picture counts
+as refused only while a test call without a picture still gets through. It is then recorded with
+`vlm_class_empty_reason` `refused`, not sent again for 24 hours, and counted in the job result's
+`refused_pictures`.
 
-Any other 4xx (a bad key, no credit, an unknown model) is about the endpoint, and so is a
-refusal of every picture sent (of one lone picture, only when a test call is refused too):
-`vlm_label_batch` ends `failed` with `error_code` `vlm_request_rejected` and a message naming
-the endpoint, the status and the provider's text, and records nothing. It is never `completed`.
+Any other 4xx (a bad key, no credit, an unknown model) is about the endpoint, and so is a 429 for
+used-up credit or a spend limit
+([OpenAI error codes](https://developers.openai.com/api/docs/guides/error-codes)). Answers already
+given in the same batch are kept. When the batch got no answer at all, or every picture sent was
+refused, `vlm_label_batch` ends `failed` with `error_code` `vlm_request_rejected` and a message
+naming the endpoint, the status and the provider's text, and records nothing. It is never
+`completed`.
+
+A plain 429 or a 5xx is tried three times. A 429 or 503 with `Retry-After` is waited for up to 60
+seconds; a longer wait is not retried within the batch.
 
 The background worker waits after a failed batch: the pause starts at its poll interval,
 doubles up to 60 seconds, and its heartbeat shows the message. The items stay pending, so it

@@ -347,8 +347,10 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - **One picture a VLM refuses no longer costs the answers of the others.** A hosted model that refused one picture failed
   the whole batch: the answers already paid for were lost and the worker sent the same pictures again at once, without
   end. The refused picture is now sent alone once, marked as tried and counted as `refused_pictures`. A wrong key, no
-  credit or an unknown model still fails the batch, and the worker waits (up to 60 seconds) with the provider's words as
-  its reason instead of calling again at once.
+  credit or an unknown model keeps the answers already given; a batch with none fails, and the worker waits (up to 60
+  seconds) with the provider's words as its reason instead of calling again at once.
+- **Used-up credit is reported as such.** A 429 for no credit or a spend limit was retried and then read as "the
+  endpoint did not answer". It now fails at once with the provider's words, and a `Retry-After` header is honored.
 - A file edited in place no longer keeps the earlier people beside the new ones.
 - A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
 

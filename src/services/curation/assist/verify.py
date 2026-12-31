@@ -88,6 +88,7 @@ async def verify_chunk(
     boxes = await read_item_boxes([c.item_key for c in crops_by_id.values()])
     verdicts_by_key: dict[int, list[BoxVerdict]] = {}
     refusals: list[VlmRequestRejectedError] = []
+    endpoint_refusal: VlmRequestRejectedError | None = None
     for crop_id in ids:
         source = crops_by_id.get(crop_id)
         if source is None:
@@ -108,13 +109,17 @@ async def verify_chunk(
                 logger.warning('assist_verify_thumb_failed', crop_id=crop_id, box_id=box.box_id)
                 out.unreadable += 1
                 continue
+            if endpoint_refusal is not None:  # no further call: it would be refused too
+                out.failed += 1
+                continue
             try:
                 verdict = await labeler.verify_region(RegionCrop(crop_id=crop_id, jpeg_bytes=jpeg))
             except VlmRequestRejectedError as exc:
-                if not exc.may_be_the_picture:
-                    raise
                 logger.warning('assist_verify_refused', crop_id=crop_id, box_id=box.box_id)
-                refusals.append(exc)
+                if exc.may_be_the_picture:
+                    refusals.append(exc)
+                else:
+                    endpoint_refusal = exc
                 out.failed += 1
                 continue
             if verdict is None:
@@ -132,14 +137,14 @@ async def verify_chunk(
                     reason=verdict.reason,
                 )
             )
-    # One box's picture refused costs only that box; refused with no verdict at all, it may be
-    # the configuration, which must fail the run.
-    if (
-        refusals
-        and not out.verify_boxes
-        and not await labeler.refusal_is_of_the_picture(len(refusals))
-    ):
-        raise refusals[0]
+    # A refusal costs only the boxes it hit: the verdicts already given are written. With none
+    # given, a refusal of the endpoint, or of several pictures, or of one while the endpoint
+    # answers nothing, must fail the run.
+    if not out.verify_boxes:
+        if endpoint_refusal is not None:
+            raise endpoint_refusal
+        if refusals and (len(refusals) > 1 or not await labeler.endpoint_answers()):
+            raise refusals[0]
     if verdicts_by_key:
         _written, skipped = await write_verdicts(
             verdicts_by_key, model=labeler.identity.model, pack_stamp=pack_stamp
