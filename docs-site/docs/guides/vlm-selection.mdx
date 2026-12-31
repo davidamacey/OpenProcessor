@@ -315,6 +315,13 @@ doubles up to 60 seconds, and its heartbeat shows the message. The items stay pe
 goes on by itself once the endpoint is fixed. A 5xx, a timeout or no connection stays
 `vlm_unreachable` (`result.vlm_unreachable`).
 
+The region worker (`curation-detection-worker`) splits a refused call the same way. A picture
+refused alone counts as a reply without a verdict: after
+`OP_REGION_WORKER_MAX_NO_VERDICT_ATTEMPTS` tries (default 3) its boxes go to review. When the
+endpoint fails or refuses, the replies already given are written, the other items stay pending
+and, once a batch gets no reply at all, that project pauses (the same growing
+pause, up to 60 seconds), with the reason in the worker's heartbeat.
+
 ## Scope and budget
 
 The background worker, `curation-vlm-worker`, labels crops only under the project's policy. By

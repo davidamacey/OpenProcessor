@@ -20,7 +20,9 @@ from src.services.labeling.vlm_models import (
     CombinedParseFailureError,
     CombinedTransportError,
     VlmCombinedReply,
+    VlmRequestRejectedError,
 )
+from src.services.labeling.vlm_refusals import CombinedRefusals
 from src.services.labeling.vlm_reply_parse import (
     _align_batch_entries,
     _combined_reply_from_entry,
@@ -197,11 +199,14 @@ class CombinedOps(VlmLabelerCore):
 
         Returns ``{crop_id: VlmCombinedReply | None}``. A ``None`` value
         means the VLM answered but the per-crop entry could not be parsed
-        (missing in response, bad JSON) — a reply without a verdict.
+        (missing in response, bad JSON), or refused this crop's picture
+        alone -- a reply without a verdict. A crop left out was not sent: the
+        endpoint refused its call beside calls that were answered.
 
         Raises:
             CombinedTransportError: an upstream call failed (HTTP /
-                transport) -- no reply at all, for the whole batch.
+                transport) -- no reply at all, for the whole batch -- or
+                the batch was refused and not one crop of it was answered.
         """
 
         if not crops:
@@ -209,12 +214,14 @@ class CombinedOps(VlmLabelerCore):
 
         per_call = images_per_call if images_per_call is not None else self.max_images_per_call
         chunks = self._fit_chunks(crops, per_call)
+        refusals = CombinedRefusals()
         chunk_results = await asyncio.gather(
             *[
                 self._label_combined_chunk(
                     c,
                     class_names=class_names,
                     draw_overlay=draw_overlay,
+                    refusals=refusals,
                 )
                 for c in chunks
             ],
@@ -223,7 +230,11 @@ class CombinedOps(VlmLabelerCore):
         merged: dict[str, VlmCombinedReply | None] = {}
         for d in chunk_results:
             merged.update(d)
-        return merged
+        try:
+            return await refusals.settle(merged, len(crops), self.endpoint_answers)
+        except VlmRequestRejectedError as exc:
+            msg = f'http error: {describe_upstream_error(exc)}'
+            raise CombinedTransportError(msg) from exc
 
     async def _label_combined_chunk(
         self,
@@ -231,8 +242,16 @@ class CombinedOps(VlmLabelerCore):
         *,
         class_names: list[str] | None,
         draw_overlay: bool,
+        refusals: CombinedRefusals,
     ) -> dict[str, VlmCombinedReply | None]:
-        """Run one upstream combined call over a chunk of crops."""
+        """Run one upstream combined call over a chunk of crops.
+
+        A call of several refused with a status that may be about a picture
+        is sent again one picture at a time; a picture refused alone has no
+        verdict. A refusal of the endpoint leaves the chunk out of the result,
+        so that the calls beside it keep their replies. Both kinds go into
+        ``refusals``.
+        """
 
         if not chunk:
             return {}
@@ -240,20 +259,9 @@ class CombinedOps(VlmLabelerCore):
         # numbered-image prompt overhead for what is functionally just
         # ``label_combined``.
         if len(chunk) == 1:
-            crop = chunk[0]
-            try:
-                reply = await self.label_combined(
-                    img_id=crop.crop_id,
-                    jpeg_bytes=crop.jpeg_bytes,
-                    class_names=class_names if crop.classify else None,
-                    region_bboxes_norm=crop.region_bboxes_norm,
-                    draw_overlay=draw_overlay,
-                )
-                return {crop.crop_id: reply}
-            except CombinedTransportError:
-                raise
-            except CombinedParseFailureError:
-                return {crop.crop_id: None}
+            return await self._label_combined_alone(
+                chunk[0], class_names=class_names, draw_overlay=draw_overlay, refusals=refusals
+            )
 
         any_classify = any(c.classify for c in chunk)
         header = self._pack.combined_batch_rules
@@ -320,12 +328,25 @@ class CombinedOps(VlmLabelerCore):
         try:
             response = await self._post_chat(payload)
         except Exception as exc:
+            if isinstance(exc, VlmRequestRejectedError) and exc.may_be_the_picture:
+                alone: dict[str, VlmCombinedReply | None] = {}
+                for crop in chunk:
+                    alone |= await self._label_combined_chunk(
+                        [crop],
+                        class_names=class_names,
+                        draw_overlay=draw_overlay,
+                        refusals=refusals,
+                    )
+                return alone
             logger.error(
                 'vlm_labeler.label_combined_chunk_failed',
                 chunk_size=len(chunk),
                 error=str(exc),
                 error_type=type(exc).__name__,
             )
+            if isinstance(exc, VlmRequestRejectedError):
+                refusals.endpoint.append(exc)
+                return {}
             # No reply at all: raise, so the caller can tell an outage
             # (keep retrying) from a reply that gave no verdict.
             msg = f'http error: {describe_upstream_error(exc)}'
@@ -347,6 +368,37 @@ class CombinedOps(VlmLabelerCore):
         return self._parse_combined_batch_response(
             raw, chunk, class_names=class_names, pack_attributes=self._pack.attributes
         )
+
+    async def _label_combined_alone(
+        self,
+        crop: CombinedCrop,
+        *,
+        class_names: list[str] | None,
+        draw_overlay: bool,
+        refusals: CombinedRefusals,
+    ) -> dict[str, VlmCombinedReply | None]:
+        """The single-image call for one crop of a batch, with the chunk's refusal rules."""
+        try:
+            reply = await self.label_combined(
+                img_id=crop.crop_id,
+                jpeg_bytes=crop.jpeg_bytes,
+                class_names=class_names if crop.classify else None,
+                region_bboxes_norm=crop.region_bboxes_norm,
+                draw_overlay=draw_overlay,
+            )
+        except CombinedTransportError as exc:
+            refused = exc.__cause__
+            if not isinstance(refused, VlmRequestRejectedError):
+                raise
+            if not refused.may_be_the_picture:
+                refusals.endpoint.append(refused)
+                return {}
+            logger.warning('vlm_labeler.picture_refused', img_id=crop.crop_id)
+            refusals.pictures[crop.crop_id] = refused
+            return {crop.crop_id: None}
+        except CombinedParseFailureError:
+            return {crop.crop_id: None}
+        return {crop.crop_id: reply}
 
     @staticmethod
     def _parse_combined_batch_response(

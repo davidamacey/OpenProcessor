@@ -26,6 +26,7 @@ from scripts.curation.worker.pipeline import COMBINED_CHUNK, VISIBLE_CHUNK, Pipe
 from scripts.curation.worker.stage_a import stage_a_consumer, stage_a_vlm_visible
 from scripts.curation.worker.stage_b import stage_b_combined
 from scripts.curation.worker.stage_sam import stage_a_sam_consumer
+from scripts.curation.worker.vlm_outage import VlmOutage
 from src.clients.frame_engine import open_pool as open_engine_pool
 from src.core.logging import get_logger
 from src.services.curation.worker_liveness import heartbeat_loop
@@ -446,6 +447,7 @@ async def run(args: argparse.Namespace) -> int:
         visible_no_verdict=visible_no_verdict,
         combined_no_verdict=combined_no_verdict,
         crop_gate=crop_gate,
+        vlm_outage=VlmOutage(first_s=args.poll_interval),
     )
 
     logger.info(
@@ -511,6 +513,7 @@ async def run(args: argparse.Namespace) -> int:
                 'detection_worker',
                 lambda: {'producer': not prod_task.done(), 'writer': not writer_task.done()},
                 stop_event,
+                stall_fn=ctx.vlm_outage.reason,
             )
         )
         pipeline.extend((metrics_task, liveness_task, heartbeat_task))

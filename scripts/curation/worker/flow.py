@@ -133,10 +133,13 @@ async def _produce(
         # retried next cycle.
         for _record in mine.active_projects():
             await sync_project_runtime(_record)
+        # A project whose VLM call failed is not fetched until its pause ends (vlm_outage).
+        ready = [r for r in mine.active_projects() if not ctx.vlm_outage.waiting(r.slug)]
+        held_back = len(ready) < len(mine.active_projects())
 
         try:
             tasks = await fetch_pending_multi_project(
-                registry=mine,
+                registry=_ClaimedProjects(ready),
                 scheduler=fairness_scheduler,
                 fetch_n=fetch_n,
                 queue_max=pipeline_capacity,
@@ -162,7 +165,7 @@ async def _produce(
 
         if not fresh:
             metrics['consecutive_empty_polls'] += 1
-            if not args.continuous:
+            if not args.continuous and not held_back:
                 logger.info(
                     'producer_idle_exiting',
                     empty_polls=metrics['consecutive_empty_polls'],

@@ -54,7 +54,13 @@ class RefusingEndpoint:
         if not names:
             return self._reply('OK')
         entries = [
-            {'img': i, 'class': 'widget', 'confidence': 'high', 'bbox_correct': True}
+            {
+                'img': i,
+                'class': 'widget',
+                'confidence': 'high',
+                'region_visible': True,
+                'region_boxes': [],
+            }
             for i, _ in enumerate(names, start=1)
         ]
         return self._reply(json.dumps({'results': entries} if len(names) > 1 else entries[0]))

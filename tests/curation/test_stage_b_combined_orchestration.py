@@ -117,11 +117,8 @@ class Harness:
 
     async def _replies(self, crops: Any, **kw: Any) -> dict[str, Any]:
         self.label_calls.append((list(crops), kw))
-        return {
-            c.crop_id: self.replies_for.get(c.crop_id)
-            for c in crops
-            if c.crop_id in self.replies_for
-        }
+        # Like the real call: every crop sent has a key, ``None`` for no reply.
+        return {c.crop_id: self.replies_for.get(c.crop_id) for c in crops}
 
     async def _resolve(self, candidates: Any, reply: Any, **kw: Any) -> CombinedResolution:
         self.resolve_calls.append(

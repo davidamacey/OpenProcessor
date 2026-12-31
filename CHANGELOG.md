@@ -351,6 +351,11 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   seconds) with the provider's words as its reason instead of calling again at once.
 - **Used-up credit is reported as such.** A 429 for no credit or a spend limit was retried and then read as "the
   endpoint did not answer". It now fails at once with the provider's words, and a `Retry-After` header is honored.
+  credit or an unknown model still fails the batch, and the worker waits (up to 60 seconds) with the provider's words as
+  its reason instead of calling again at once.
+- **The region worker no longer sends a refused picture, or a refused key, without end.** A picture the VLM refuses is
+  tried alone and then goes to review like one with no verdict; a refusal of the endpoint pauses that project (up to
+  60 seconds) before its items are sent again.
 - A file edited in place no longer keeps the earlier people beside the new ones.
 - A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
 
