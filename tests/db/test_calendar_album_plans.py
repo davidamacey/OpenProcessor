@@ -53,6 +53,8 @@ ID = 'entry-album'
 def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
     project = uuid.UUID(handle['project'])
     keys = []
+    # every album holds the same photos: with one album a photo, the index on the photo alone (the erasure's) costs
+    # as much as the primary key and the plan depends on the order of the tests
     for n in range(ALBUMS):
         ((key,),) = conn.execute(
             'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, pinned, revision, '
@@ -67,8 +69,8 @@ def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
         conn.execute(
             'INSERT INTO smart_album_overrides (smart_album_key, photo_key, project_id, decision) '
             "SELECT %s, photo_key, project_id, 'added' FROM photo_state "
-            'WHERE project_id = %s AND photo_key %% %s = %s ORDER BY photo_key LIMIT %s',
-            (key, project, ALBUMS, n, PER_ALBUM),
+            'WHERE project_id = %s AND photo_key %% %s = 0 ORDER BY photo_key LIMIT %s',
+            (key, project, ALBUMS, PER_ALBUM),
         )
         keys.append(key)
     _albums(conn, project, 2_000)
