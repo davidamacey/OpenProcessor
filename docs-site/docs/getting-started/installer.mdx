@@ -103,7 +103,11 @@ hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`) and the source weight
 with no setting `DIR` is `./cache`, and an upgrade from 0.7.0 moves the old `./pytorch_models` into it once;
 installs that name the same folder share one copy, and it may sit on a NAS. The model files (`./models`)
 and the data (`./data`) stay per install. Models are pinned to a commit; with all of them cached,
-`--offline-models` starts the stack with no call to the Hugging Face hub. Details:
+`--offline-models` starts the stack with no call to the Hugging Face hub.
+
+`--model-store DIR` (or `OP_MODEL_STORE_DIR`) reads the downloaded files from a host folder that several installs
+share and none writes. It holds `pytorch_models/`, `huggingface/`, `vllm/` and `sam3/`, is mounted read-only, and
+must already hold what the install needs: a missing file is refused, never downloaded. Details:
 [INSTALLATION.md](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md).
 
 ## Unattended install
