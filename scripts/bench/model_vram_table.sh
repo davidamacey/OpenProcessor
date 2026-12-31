@@ -1,7 +1,7 @@
 #!/bin/bash
 # What each model holds on a card, on engines built the way an install of that card builds them.
 #
-#   scripts/bench/model_vram_table.sh --card N --tag TAG --models DIR --cache DIR --profile NAME --out DIR
+#   scripts/bench/model_vram_table.sh --card N --tag TAG --models DIR --cache DIR --profile NAME --out DIR [--sources DIR]
 #
 #   --card N         the card, by PCI bus order
 #   --tag TAG        the tag of the local images op-local/openprocessor, -frame-engine and -export
@@ -9,6 +9,7 @@
 #   --cache DIR      holds pytorch_models/ and tensorrt_timing/ (scripts/test/build_test_engines.sh)
 #   --profile NAME   the GPU profile of the card (config_templates/profiles)
 #   --out DIR        receives vram_table.json and vram_table.md
+#   --sources DIR    passed to build_test_engines.sh: the source checkpoints, read-only
 #   --help           this text
 #
 # Steps: the models the repository lacks (build_test_engines.sh --weights-only), the view
@@ -19,9 +20,10 @@
 # Exit code: model_vram_table.py's (0 measured, 1 the library ingest set was refused, 2 unusable).
 set -euo pipefail
 
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
 
 card='' tag='' models='' cache='' profile='' out=''
+sources=()
 while [[ $# -gt 0 ]]; do
     case $1 in
         --card)
@@ -41,6 +43,9 @@ while [[ $# -gt 0 ]]; do
             ;;
         --out)
             out=${2:?--out needs a folder}; shift 2
+            ;;
+        --sources)
+            sources=(--sources "${2:?--sources needs a folder}"); shift 2
             ;;
         --help | -h)
             usage; exit 0
@@ -65,9 +70,9 @@ view="$models-$profile"
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 
-"$root/scripts/test/build_test_engines.sh" --weights-only --tag "$tag" --models "$models" --cache "$cache" || exit 2
+"$root/scripts/test/build_test_engines.sh" --weights-only --tag "$tag" --models "$models" --cache "$cache" "${sources[@]}" || exit 2
 "$root/scripts/test/profile_test_models.sh" --from "$models" --to "$view" --profile "$profile" || exit 2
-"$root/scripts/test/build_test_engines.sh" --card "$card" --tag "$tag" --models "$view" --cache "$cache" || exit 2
+"$root/scripts/test/build_test_engines.sh" --card "$card" --tag "$tag" --models "$view" --cache "$cache" "${sources[@]}" || exit 2
 
 # The engine alone, sized as the profile's install is, with no preload list: the empty value is set on the engine's
 # own variable (OP_MODEL_PRELOAD empty would take the overlay's default list, `:-`), and the engine reads it as unset.

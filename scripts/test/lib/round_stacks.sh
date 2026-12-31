@@ -207,13 +207,14 @@ tier_py_live_burn() {
 # tracked one (the device tiers of GPU 0 keep that repository as it is). Exit 1 when a model of the library
 # ingest set is refused.
 tier_vram_table() {
-    local models cache
+    local models cache sources
     models=$(input_value OP_TRT_TEST_MODELS)
     cache=$(input_value OP_TRT_TEST_CACHE)
+    mapfile -t sources < <(_engine_source_args)
     stepn config-diff 600 scripts/test/profile_test_models.sh --from "${models:-<OP_TRT_TEST_MODELS>}" --diff
     stepn measure 3600 scripts/bench/model_vram_table.sh --card "$_GPU_STACK_CARD" --tag "$ROUND_IMAGE_TAG" \
         --models "${models:-<OP_TRT_TEST_MODELS>}" --cache "${cache:-$MAIN_ROOT/cache}" \
-        --profile "$_GPU_STACK_PROFILE" --out "$OUT/vram"
+        --profile "$_GPU_STACK_PROFILE" --out "$OUT/vram" "${sources[@]}"
     junit_steps
 }
 

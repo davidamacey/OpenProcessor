@@ -1,14 +1,16 @@
 #!/bin/bash
 # Build the TensorRT engines the device tests read (OP_TRT_TEST_MODELS) for one card, the way an install builds them.
 #
-#   scripts/test/build_test_engines.sh --card N --tag TAG --models DIR --cache DIR [--fp32-yolo MODEL] [--print-needed]
-#   scripts/test/build_test_engines.sh --weights-only --tag TAG --models DIR --cache DIR
+#   scripts/test/build_test_engines.sh --card N --tag TAG --models DIR --cache DIR [--sources DIR] [--fp32-yolo MODEL] [--print-needed]
+#   scripts/test/build_test_engines.sh --weights-only --tag TAG --models DIR --cache DIR [--sources DIR]
 #   scripts/test/build_test_engines.sh --print-models
 #
 #   --card N          the card, by PCI bus order (CUDA_DEVICE_ORDER=PCI_BUS_ID); engines are tied to the card's name
 #   --tag TAG         the tag of the local images op-local/openprocessor-frame-engine and op-local/openprocessor-export
 #   --models DIR      the model repository of the tests (<model>/<version>/model.json + model.safetensors, config.pbtxt)
 #   --cache DIR       holds pytorch_models/ (the source checkpoints); receives tensorrt_timing/, prepared/, engines/
+#   --sources DIR     read the source checkpoints from DIR instead of <cache>/pytorch_models, mounted read-only (a
+#                     model store's pytorch_models/); a file it lacks is refused, never downloaded
 #   --fp32-yolo MODEL ask for MODEL's FP32 engine as well (repeatable; a model of family yolo): under `auto` an
 #                     install builds the FP16 one, and a row that compares the two precisions needs both
 #   --print-needed    print the request lines and stop (no build)
@@ -18,7 +20,7 @@
 #
 # The repository holds every model an install can have (the groups of scripts/lib/model_groups.sh). One it lacks is
 # put there first, as `models install` does it: the tracked config, then export/install_weights.py in the export image
-# on the checkpoints of --cache (a missing one is downloaded). A model that is there is never touched.
+# on the source checkpoints (a missing one of --cache is downloaded). A model that is there is never touched.
 # A profile view is made from the repository, so its caller runs --weights-only on the repository before the view.
 #
 # The request lines are the frame engine's own (`op-frame-engine engines needed --all`, plan 09 section 4.3), made
@@ -32,9 +34,9 @@
 # Containers run as the calling user, memory-capped; one card per run.
 set -euo pipefail
 
-usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; }
 
-card='' tag='' models='' cache='' print_needed=0 weights_only=0 print_models=0
+card='' tag='' models='' cache='' sources='' print_needed=0 weights_only=0 print_models=0
 fp32_yolo=()
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -49,6 +51,9 @@ while [[ $# -gt 0 ]]; do
             ;;
         --cache)
             cache=${2:?--cache needs a folder}; shift 2
+            ;;
+        --sources)
+            sources=${2:?--sources needs a folder}; shift 2
             ;;
         --fp32-yolo)
             fp32_yolo+=("${2:?--fp32-yolo needs a model name}"); shift 2
@@ -91,9 +96,17 @@ fi
 [[ -d $models ]] || {
     echo "--models: no folder $models" >&2; exit 2
 }
-[[ $print_needed -eq 1 || -d $cache/pytorch_models ]] || {
-    echo "--cache: no folder $cache/pytorch_models" >&2; exit 2
-}
+if [[ -n $sources ]]; then
+    [[ -d $sources ]] || {
+        echo "--sources: no folder $sources" >&2; exit 2
+    }
+    sources_mount="type=bind,src=$(cd "$sources" && pwd),dst=/app/pytorch_models,readonly"
+else
+    [[ $print_needed -eq 1 || -d $cache/pytorch_models ]] || {
+        echo "--cache: no folder $cache/pytorch_models" >&2; exit 2
+    }
+    sources_mount="type=bind,src=$cache/pytorch_models,dst=/app/pytorch_models"
+fi
 command -v docker > /dev/null || {
     echo "docker is not installed" >&2; exit 2
 }
@@ -118,7 +131,7 @@ install_missing() {
     if [[ ${#missing[@]} -gt 0 ]]; then
         docker run --rm --memory 96g --memory-swap 96g --user "$(id -u):$(id -g)" \
             --mount "type=bind,src=$models,dst=/app/models" \
-            --mount "type=bind,src=$cache/pytorch_models,dst=/app/pytorch_models" \
+            --mount "$sources_mount" \
             "op-local/openprocessor-export:$tag" python /app/export/install_weights.py --models-dir /app/models \
             "${missing[@]}" < /dev/null || rc=$?
     fi
@@ -182,5 +195,5 @@ printf '%s\n' "$lines" | docker run --rm -i --memory 96g --memory-swap 96g --gpu
     --mount "type=bind,src=$cache/tensorrt_timing,dst=/app/cache/tensorrt_timing" \
     --mount "type=bind,src=$cache/prepared,dst=/app/cache/prepared" \
     --mount "type=bind,src=$cache/engines,dst=/app/cache/engines" \
-    --mount "type=bind,src=$cache/pytorch_models,dst=/app/pytorch_models" \
+    --mount "$sources_mount" \
     "op-local/openprocessor-export:$tag" python /app/export/trt/build_engines.py --needed - --models-dir /app/models

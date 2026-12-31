@@ -719,6 +719,37 @@ def test_the_store_is_linked_and_a_second_copy_is_refused_not_removed(tmp_path: 
     assert (cache / 'vllm' / 'model').read_text() == 'a copy'
 
 
+def test_the_engine_builds_read_the_sources_of_the_store(sandbox: Path, tmp_path: Path) -> None:
+    inputs = tmp_path / 'inputs.env'
+    store = _store(tmp_path)
+    inputs.write_text(f'OP_R3_MODEL_STORE={store}\n')
+    plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
+    calls = [
+        ln.replace('\\', '')
+        for ln in command_lines(plan)
+        if 'build_test_engines.sh' in ln or 'model_vram_table.sh' in ln
+    ]
+    assert calls
+    for call in calls:
+        assert f'--sources {store}/pytorch_models' in call, call
+
+
+@pytest.mark.parametrize(('store_held', 'passes'), [(True, True), (False, False)])
+def test_the_preflight_of_the_engine_build_looks_in_the_store(
+    tmp_path: Path, store_held: bool, passes: bool
+) -> None:
+    store = tmp_path / 'store'
+    if store_held:
+        (store / 'pytorch_models').mkdir(parents=True)
+    done = lib_shell(
+        'source scripts/test/lib/round_preflight.sh; pf_needed() { return 0; }; '
+        f'input_value() {{ [[ $1 != OP_R3_MODEL_STORE ]] || echo {store}; }}; '
+        f'MAIN_ROOT={tmp_path}/none; pf_fail() {{ echo "$*"; exit 1; }}; pf_engine_cache'
+    )
+    assert (done.returncode == 0) is passes, done.stdout + done.stderr
+    assert passes or f'{store}/pytorch_models' in done.stdout
+
+
 def test_the_two_fresh_installs_keep_separate_model_caches(sandbox: Path, tmp_path: Path) -> None:
     """They run side by side, and the engine builds of one cache folder would take each other's scratch folders."""
     cache = tmp_path / 'cache'
