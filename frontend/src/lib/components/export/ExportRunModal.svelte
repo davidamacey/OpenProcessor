@@ -19,7 +19,11 @@
 {#if run.exportModalOpen}
   <Modal label="Export progress" onclose={run.closeExportModal}>
     <h3 class="mb-3 text-title font-semibold">YOLO export</h3>
-    {#if run.exportState?.status === 'running' || run.exportRunning}
+    {#if run.noAnswer}
+      <p class="text-body text-warn-text" data-testid="export-no-answer">
+        {run.noAnswer}
+      </p>
+    {:else if run.exportState?.status === 'running' || run.exportRunning}
       <p class="mb-3 text-meta text-fg-2">
         Running… polling every 5s. Safe to leave the page open.
       </p>

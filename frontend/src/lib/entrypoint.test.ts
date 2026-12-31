@@ -78,9 +78,9 @@ describe('docker-entrypoint.sh input validation', () => {
     const blocks = [...conf.matchAll(/location ([^{]+)\{([^}]*)\}/g)].filter((m) =>
       m[2]!.includes('proxy_pass $api_upstream'),
     );
-    // ingest, label ops, dataset uploads, video bytes, the video fallback stream, general API,
+    // ingest, label ops, export builds, dataset uploads, video bytes, the video fallback stream, general API,
     // five docs paths, chapter 15's three share API locations (a link visitor's and a recipient's), and the core /models paths of the Add a detector page
-    expect(blocks.length).toBe(15);
+    expect(blocks.length).toBe(16);
     for (const [, loc, body] of blocks) {
       for (const h of headers) expect(body, `${loc} lacks ${h}`).toContain(h);
     }

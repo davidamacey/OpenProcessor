@@ -6,6 +6,7 @@
  */
 import { apiErrorText } from '$lib/api_errors';
 import { exportStatus, exportYolo, previewExportYolo } from '$lib/api_export';
+import { EXPORT_NO_ANSWER_TEXT, exportMayStillRun } from '$lib/export/exportNoAnswer';
 import { splitExportClasses } from '$lib/export/exportDatasetRows';
 import { ItemFilterState } from '$lib/itemFilter/itemFilterState.svelte';
 import { nearDupStaleLevels } from '$lib/nearDup/staleRefusal';
@@ -59,6 +60,8 @@ export function createExportRunController(loadAll: () => Promise<void>) {
   let exportState = $state<ExportStatus | null>(null);
   let pollHandle: ReturnType<typeof setInterval> | null = null;
   let exportModalOpen = $state<boolean>(false);
+  // Set when the build's request was not answered: the dialog says so instead of a result.
+  let noAnswer = $state<string | null>(null);
   let preview = $state<ExportPreview | null>(null);
   let previewError = $state<string | null>(null);
   let previewSeq = 0;
@@ -110,6 +113,7 @@ export function createExportRunController(loadAll: () => Promise<void>) {
   async function runExport(): Promise<void> {
     exportRunning = true;
     exportModalOpen = true;
+    noAnswer = null;
     nearDup.clear();
     try {
       const res = await exportYolo({
@@ -149,6 +153,13 @@ export function createExportRunController(loadAll: () => Promise<void>) {
         nearDup.show(levels);
         return;
       }
+      if (exportMayStillRun(e)) {
+        noAnswer = EXPORT_NO_ANSWER_TEXT;
+        toastStore.warn('The export has not answered yet.');
+        return;
+      }
+      // Closed: the dialog would show the earlier export's status as this run's result.
+      exportModalOpen = false;
       // 422 "nothing to export: <reason>" (e.g. require_fully_labeled_images
       // dropped every candidate image) surfaces via ApiError's detail text.
       toastStore.error(`Export failed: ${apiErrorText(e)}`);
@@ -231,6 +242,9 @@ export function createExportRunController(loadAll: () => Promise<void>) {
     },
     get exportModalOpen() {
       return exportModalOpen;
+    },
+    get noAnswer() {
+      return noAnswer;
     },
     get exportClassSplit() {
       return exportClassSplit;

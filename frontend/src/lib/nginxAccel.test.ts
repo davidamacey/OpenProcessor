@@ -54,8 +54,8 @@ describe('nginx.conf X-Accel-Redirect', () => {
       (l) =>
         l.head.includes('/curation') && l.head !== VIDEO && l.body.includes('proxy_pass'),
     );
-    // the ingest, label operations, dataset upload and general locations, and the three share ones
-    expect(api.length).toBe(7);
+    // the ingest, label operations, export, dataset upload and general locations, and the three share ones
+    expect(api.length).toBe(8);
     for (const { head, body } of api) {
       expect(directives(body), head).toContain('proxy_set_header X-Accel-Support "";');
     }

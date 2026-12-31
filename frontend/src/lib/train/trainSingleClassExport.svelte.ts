@@ -5,6 +5,7 @@
  */
 import { apiErrorText } from '$lib/api_errors';
 import { exportSingleClass, exportSingleClassStatus } from '$lib/api_export';
+import { EXPORT_NO_ANSWER_TEXT, exportMayStillRun } from '$lib/export/exportNoAnswer';
 import { toastStore } from '$stores/toast.svelte';
 import type { TrainDatasetController } from './trainDatasetController.svelte';
 
@@ -89,8 +90,13 @@ export function createTrainSingleClassExport(dataset: TrainDatasetController) {
       }
       toastStore.success(`${spec.label} complete`);
     } catch (e) {
-      singleClassExportMessage = `${spec.label} failed: ${apiErrorText(e)}`;
-      toastStore.error(`${spec.label} failed`);
+      if (exportMayStillRun(e)) {
+        singleClassExportMessage = EXPORT_NO_ANSWER_TEXT;
+        toastStore.warn(`${spec.label} has not answered yet.`);
+      } else {
+        singleClassExportMessage = `${spec.label} failed: ${apiErrorText(e)}`;
+        toastStore.error(`${spec.label} failed`);
+      }
     } finally {
       singleClassExporting = false;
     }
