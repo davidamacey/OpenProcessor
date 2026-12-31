@@ -346,7 +346,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 - A file edited in place no longer keeps the earlier people beside the new ones.
 - A few photos the caption model cannot describe no longer stop the captions for all the others; they are tried again
-  once the rest of the library has had its turn.
+  once the rest of the library has had its turn. A model that can describe nothing (one that does not read pictures) stops after 25 photos in a row instead of
+  going through the whole library every hour.
 - **Transcripts switched on later reach your older videos.** Only the newest few hundred videos were ever looked at.
   Refreshing the transcript of an analyzed video that was never sent now sends it, instead of saying it is busy.
 - **A message broker that is away no longer loses what follows a video's analysis.** Subtitles, face tracks and the

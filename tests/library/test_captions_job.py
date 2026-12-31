@@ -243,11 +243,11 @@ def test_a_cancelled_job_stops_between_photos(monkeypatch: pytest.MonkeyPatch) -
 def test_a_model_that_answers_nothing_usable_writes_nothing_and_counts_each_photo(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    world = _World(monkeypatch, photos=30, labeler=_Labeler(None))
+    world = _World(monkeypatch, photos=20, labeler=_Labeler(None))
     result = _run()
     assert world.stored == []
-    assert len(world.labeler.asked) == 30
-    assert result['failed'] == 30
+    assert len(world.labeler.asked) == 20
+    assert result['failed'] == 20
     assert 'stopped' not in result
 
 
@@ -333,6 +333,42 @@ def test_the_next_run_goes_on_where_this_one_stopped_and_starts_again_at_the_end
     _run()  # finds the end of the list
     _run()  # and the failed photos are tried again, once per pass
     assert asked == [f'img{k}' for k in range(1, 6)]
+
+
+@pytest.mark.parametrize(
+    'answer',
+    [
+        lambda _i: httpx.Response(400, json={'error': {'message': 'this model takes no image'}}),
+        lambda _i: _says('I cannot tell'),
+    ],
+    ids=['400_to_everything', 'never_json'],
+)
+def test_a_run_ends_after_25_photos_in_a_row_with_nothing_usable_and_keeps_its_place(
+    monkeypatch: pytest.MonkeyPatch, answer: Any
+) -> None:
+    labeler, asked = _endpoint(monkeypatch, answer)
+    world = _World(monkeypatch, photos=40, labeler=labeler)
+
+    first = _run()
+
+    assert (first['stopped'], first['failed'], len(asked)) == ('no_usable_answers', 25, 25)
+    assert world.values.captions_after == 25
+    second = _run()
+    assert asked[25:] == [f'img{k}' for k in range(26, 41)]
+    assert 'stopped' not in second
+
+
+def test_one_usable_answer_starts_the_count_of_unusable_ones_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    good = {'img25', 'img50'}
+    labeler, _asked = _endpoint(monkeypatch, lambda i: _GOOD if i in good else _says('no'))
+    world = _World(monkeypatch, photos=60, labeler=labeler)
+
+    result = _run()
+
+    assert [c.photo_key for c in world.stored] == [25, 50]
+    assert 'stopped' not in result
 
 
 def _down(_image_id: str) -> httpx.Response:

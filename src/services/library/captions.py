@@ -21,7 +21,8 @@ pass and never holds the others back. It asks the question of :data:`CAPTION_QUE
 (:meth:`~src.services.labeling.vlm_labeler_lookup.LookUpOps.answer_about`), and stores the captions in batches of
 :data:`SAVE_EVERY` with the search documents of those photos in the same transaction. An endpoint that fails
 :data:`FAILURES_BEFORE_STOP` times in a row ends the run (``endpoint_failing``); a photo that cannot be rendered or
-gets no usable answer is counted under ``failed`` and does not end it.
+gets no usable answer is counted under ``failed``, and :data:`UNUSABLE_BEFORE_STOP` of them in a row end the run
+(``no_usable_answers``; the next run goes on after them).
 
 :func:`served_caption` is what the photo detail reads: nothing while the switch is off.
 """
@@ -68,6 +69,9 @@ WANTS_PAGES: Final = 5
 INDEX_PAGE: Final = 500
 SAVE_EVERY: Final = 10
 FAILURES_BEFORE_STOP: Final = 5
+UNUSABLE_BEFORE_STOP: Final = 25
+"""Photos in a row with nothing usable: the endpoint answers but cannot do the task (a text-only model, a wrong
+setting), and every hour's run would otherwise ask about the whole library to no end."""
 CAPTION_MAX: Final = 300
 """The longest caption stored, in characters (the table allows more)."""
 
@@ -226,9 +230,12 @@ async def _flush(
     await ctx.progress(totals['captioned'], None, 'captions', totals)
 
 
-def _stop_reason(ctx: JobContext, deadline: float, written: int) -> str | None:
+def _stop_reason(ctx: JobContext, deadline: float, written: int, unusable: int) -> str | None:
+    """Why no further photo is asked about; ``unusable`` is the photos in a row with nothing usable."""
     if ctx.cancelled():
         return 'cancelled'
+    if unusable >= UNUSABLE_BEFORE_STOP:
+        return 'no_usable_answers'
     if written >= RUN_MAX_PHOTOS or time.monotonic() >= deadline:
         return 'run_bound'
     return None
@@ -240,7 +247,7 @@ async def _caption_photos(
     deadline = time.monotonic() + RUN_MAX_SECONDS
     rows: list[MachineCaption] = []
     start = after = (await _values(project)).captions_after
-    failures = 0
+    failures = unusable = 0
     for _ in range(MAX_PAGES):
         if not (await _values(project)).machine_captions:
             totals['stopped'] = 'switch_off'
@@ -255,7 +262,7 @@ async def _caption_photos(
             if key not in visible:
                 after = key
                 continue
-            stop = _stop_reason(ctx, deadline, totals['captioned'] + len(rows))
+            stop = _stop_reason(ctx, deadline, totals['captioned'] + len(rows), unusable)
             if stop is not None:
                 totals['stopped'] = stop
                 break
@@ -274,12 +281,14 @@ async def _caption_photos(
                 continue
             except (RequestRejectedError, DerivedRenderError, OSError) as exc:
                 logger.warning('library_captions.photo_failed', error_type=type(exc).__name__)
-                totals['failed'] += 1
-                continue
-            failures = 0
+                text = None
+            else:
+                failures = 0
             if text is None:
                 totals['failed'] += 1
+                unusable += 1
                 continue
+            unusable = 0
             rows.append(MachineCaption(key, text, label))
             if len(rows) >= SAVE_EVERY:
                 await _flush(ctx, project, rows, totals)
@@ -294,7 +303,7 @@ async def run_captions_job(ctx: JobContext) -> dict[str, Any]:
     """``library_captions``: the documents agree with the switch, then, switch on and the endpoint on this host, up to
     :data:`RUN_MAX_PHOTOS` captions or :data:`RUN_MAX_SECONDS` seconds. The result counts ``indexed``, ``captioned``,
     ``skipped`` and ``failed`` photos and names why a run ended early under ``stopped``: ``switch_off``,
-    ``endpoint_unavailable``, ``endpoint_failing``, ``run_bound`` or ``cancelled``."""
+    ``endpoint_unavailable``, ``endpoint_failing``, ``no_usable_answers``, ``run_bound`` or ``cancelled``."""
     totals: dict[str, Any] = {'indexed': 0, 'captioned': 0, 'skipped': 0, 'failed': 0}
     async with bound_job_project(ctx) as project:
         values = await _values(project)
