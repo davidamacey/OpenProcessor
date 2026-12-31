@@ -194,6 +194,20 @@ def test_an_install_starts_from_nothing_without_the_input_and_in_a_true_fresh_ro
         assert word not in plan, word
 
 
+def test_only_the_round_before_a_publish_downloads_a_model_as_a_new_user_does(
+    sandbox: Path, inputs: Path
+) -> None:
+    """Every install reads the model store, so without this step no round would prove that a download works."""
+    args = ('--dry-run', '--inputs', str(inputs))
+    assert '] model-download:' not in run_round(sandbox, *args, check_returncode=True).stdout
+    plan = run_round(sandbox, *args, '--true-fresh', check_returncode=True).stdout
+    lines = [ln.replace('\\', '') for ln in plan_lines(plan, 'installs-small')]
+    (step,) = [ln for ln in lines if '] model-download:' in ln]
+    assert 'install_weights.py --models-dir /work/models --source-dir /work/sources' in step
+    assert 'mktemp -d' in step, 'an empty folder, never the store'
+    assert 'rm -rf' in step
+
+
 # -- one run of the supervision checks, faster polls, the browser sweep ---------------------------------------------
 
 

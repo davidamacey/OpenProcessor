@@ -9,6 +9,7 @@ clean CI runner has none.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import signal
 import stat
@@ -1227,6 +1228,8 @@ def test_the_output_of_a_finished_round_closes_with_it(rnd: Round) -> None:
     try:
         assert proc.wait(timeout=110) == 0
         assert (rnd.out / 'load.tsv').is_file(), 'the sampler ran'
+        disk = (rnd.out / 'disk.txt').read_text()
+        assert re.fullmatch(r'disk: \d+ GB free before the round, \d+ GB after\n', disk), disk
         proc.communicate(timeout=15)
     finally:
         if proc.poll() is None:

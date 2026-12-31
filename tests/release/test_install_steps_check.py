@@ -227,7 +227,7 @@ def test_the_preload_starts_the_engine_image_with_one_model(
     started = [c for c in calls(env) if c.startswith('run -d')]
     assert len(started) == 1
     assert 'OP_FRAME_ENGINE_PRELOAD=m_two' in started[0]
-    assert any(c.startswith('rm -f opcheck-') for c in calls(env))
+    assert any(c.startswith('rm -fv opcheck-') for c in calls(env))
 
 
 def test_skip_preload_leaves_the_step_out(env: dict[str, str], tmp_path: Path) -> None:

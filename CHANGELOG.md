@@ -171,7 +171,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - `scripts/test/round.sh` starts only on a host with a load below five sixths of its cores and 200 GB of memory available, and holds the shared lock `~/host-coord/heavy.lock` where that folder exists. A round that is stopped removes its archives, installs, build folder and temporary files; the next round does it for one that was killed.
 - Tests write temporary files to `.claude/tmp` of the main checkout where it exists, not to `/tmp`, and keep the folders of failed tests only, until the next run.
 - `scripts/test/round.sh` gives every install it tests the published model files from one read-only folder (`OP_R3_MODEL_STORE`, passed as `--model-store`) instead of downloading or copying them again.
-- `scripts/test/round.sh` gives every install it tests the converted models and TensorRT engines that `OP_TRT_TEST_MODELS` holds for its card, and saves there an engine an install had to build, so no engine is built twice. `OP_R3_MODEL_CACHE` and `scripts/release/owner_stack.sh --model-cache` are gone; `--true-fresh` still converts and builds everything.
+- `scripts/test/round.sh` gives every install it tests the converted models and TensorRT engines that `OP_TRT_TEST_MODELS` holds for its card, and saves there an engine an install had to build, so no engine is built twice. `OP_R3_MODEL_CACHE` and `scripts/release/owner_stack.sh --model-cache` are gone; `--true-fresh` still converts and builds everything, and downloads one small model as a new user does. The round reports the free disk space before and after it (`disk.txt`).
 
 ### Removed
 

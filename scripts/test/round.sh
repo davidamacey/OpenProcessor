@@ -10,7 +10,8 @@
 #
 #   --out DIR         the round's folder (default artifacts_local/rounds/<utc>/): <tier>.xml (JUnit), <tier>.log (its
 #                     steps; the exit code on the last line), build-*.log and stack-*.log, status.tsv, head.txt,
-#                     load.tsv (1-minute load, used RAM, GPU memory, every 60 s), verdict.txt, tiers.txt (the
+#                     load.tsv (1-minute load, used RAM, GPU memory, every 60 s), disk.txt (free space before and
+#                     after), verdict.txt, tiers.txt (the
 #                     round's own tier list). An --out that already holds finished builds (.built/) keeps them: a
 #                     resumed round does not rebuild. A later call on it with neither --only nor --set
 #                     (--phase 4, --ui-stage apply) takes its tiers from tiers.txt, so it judges what ran.
@@ -778,6 +779,7 @@ preflight || exit 3
 [[ -f $OUT/tiers.txt ]] || remove_round_images earlier
 record_tiers
 restore_reused
+[[ -s $OUT/disk_before.txt ]] || free_gb > "$OUT/disk_before.txt"
 if [[ ! -e $OUT/head.txt ]]; then
     {
         git -C "$ROOT" log -1 --format='%H %s'
@@ -797,6 +799,7 @@ run_phases
 wait_detached
 end_running
 
+echo "disk: $(< "$OUT/disk_before.txt") GB free before the round, $(free_gb) GB after" | tee "$OUT/disk.txt"
 echo "round finished: $OUT (verdict exit $VERDICT_RC)"
 [[ -n $PHASE && $PHASE != 4 ]] && exit 0
 exit "$VERDICT_RC"

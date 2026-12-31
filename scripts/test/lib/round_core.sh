@@ -781,6 +781,9 @@ keys_dir() { printf '%s/keys/%s' "$OUT" "$1"; }
 
 # -- load sampler ---------------------------------------------------------------------------------------
 
+# free_gb: the free space of the disk that holds the round's folder, in GB.
+free_gb() { df --output=avail -BG "$OUT" | tail -1 | tr -dc '0-9'; }
+
 # One line a minute: epoch, 1-minute load, used RAM (MB), used GPU memory per card (MB, comma separated).
 # Bounded by the round's own timeout; stopped by round.sh's exit trap.
 sample_load() {

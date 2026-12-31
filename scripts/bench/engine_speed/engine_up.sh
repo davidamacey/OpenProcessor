@@ -88,7 +88,7 @@ if [[ $action == down ]]; then
     if docker container inspect "$ENGINE_NAME" > /dev/null 2>&1; then
         owner=$(docker container inspect --format '{{index .Config.Labels "op.bench.kit"}}' "$ENGINE_NAME")
         [[ $owner == "${KIT_LABEL#*=}" ]] || die "$ENGINE_NAME was not started by this kit: not removed"
-        docker rm -f "$ENGINE_NAME" > /dev/null
+        docker rm -fv "$ENGINE_NAME" > /dev/null
     fi
     if docker volume inspect "$volume" > /dev/null 2>&1; then
         docker volume rm "$volume" > /dev/null

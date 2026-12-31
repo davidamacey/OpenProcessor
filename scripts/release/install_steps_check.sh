@@ -258,7 +258,7 @@ dc() {
     local rc=0
     timeout --signal=TERM "$STEP_TIMEOUT" docker run "${opts[@]}" "$image" "$@" || rc=$?
     if ((rc == 124)); then
-        docker rm -f "$STEP_CONTAINER" > /dev/null 2>&1 || true
+        docker rm -fv "$STEP_CONTAINER" > /dev/null 2>&1 || true
         echo "install_steps_check: $STEP_CONTAINER passed the ${STEP_TIMEOUT}s step bound" >&2
     fi
     return "$rc"
@@ -421,7 +421,7 @@ preload_step() {
         [[ $running == true ]] || break
         sleep "$SAMPLE_INTERVAL"
     done
-    docker rm -f "$STEP_CONTAINER" > /dev/null 2>&1 || true
+    docker rm -fv "$STEP_CONTAINER" > /dev/null 2>&1 || true
     return "$rc"
 }
 

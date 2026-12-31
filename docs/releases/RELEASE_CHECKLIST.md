@@ -184,7 +184,8 @@ repository of the device tests (`OP_TRT_TEST_MODELS` and its `-small` view; it m
 checks them as it checks its own, builds what is missing or does not fit, and the round saves a new engine there, so no
 engine is built twice. The plate detector of the 0.7.0 install is the exception: the upgrade converts and builds it. The
 last round before a publish runs with `--true-fresh`, so its installs convert and build everything as a new user's do,
-and nothing of it is saved. The published model files never
+and nothing of it is saved; it also downloads one small model from its publisher into an empty folder, since every install
+reads the model store. The published model files never
 change: the input `OP_R3_MODEL_STORE` names one folder (it may be on a network disk) that every install is given as its
 read-only model store (`--model-store`) and the engine builds read their source checkpoints from, so no round downloads
 or copies them again. Nothing writes the store and a file it lacks is refused: fill it before the round (a model cache

@@ -502,11 +502,20 @@ _setup_small() {
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(small_url)/ready"
 }
 
+# What a new user's install does and no install of a round does, since each reads the model store: one small model comes
+# from its publisher into an empty folder, is checked against its digest and converted. The true fresh round only.
+_download_one_model() {
+    [[ -n ${ROUND_TRUE_FRESH:-} ]] || return 0
+    step_sh model-download 1800 "dir=\$(mktemp -d) && trap 'rm -rf -- \"\$dir\"' EXIT && mkdir \"\$dir/models\" \"\$dir/sources\" && docker run --rm --user \"\$(id -u):\$(id -g)\" --mount \"type=bind,src=\$dir,dst=/work\" $(_words \
+        "$(round_image export)" python /app/export/install_weights.py --models-dir /work/models --source-dir /work/sources plate_reader)&& [[ -s \$dir/models/plate_reader/1/model.safetensors ]]"
+}
+
 tier_installs_small() {
     _setup_small
     ((TIER_RC != 0)) || mark_up op-r3-small
     # after the marker: a wrong profile fails this tier, and the walk on the install still runs and says more
     _cell_check "$(INST_DIR small)" 'small small auto'
+    _download_one_model
     junit_steps
 }
 
