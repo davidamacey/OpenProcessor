@@ -4,6 +4,8 @@ read from the copy put in the library's place."""
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import uuid
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
@@ -15,11 +17,20 @@ from _share_world import BASE, Shared, album_scope, all_photos, make_share
 from backup.test_restore_accounts import Pair
 from backup.test_restore_shares import _used_owner
 from psycopg.types.json import Jsonb
+from test_share_upload_reservations import (
+    _body,
+    _guest,
+    _ingest,
+    _refused,
+    _stop_sharing,
+    _upload_link,
+)
 
+from src.core.exceptions import RequestRejectedError
 from src.db.repos.claim_rows import draft_row
 from src.domain.claim_builders import withdraw_claim
 from src.domain.claim_builders_library_advanced import exclusion_released
-from src.services.sharing import views
+from src.services.sharing import uploads, views
 
 
 if TYPE_CHECKING:
@@ -352,3 +363,103 @@ async def test_the_undo_does_not_bring_back_a_photo_added_again_and_erased_since
 
     assert undone.photos_in_trash == 1
     assert list(await _served(shared)) == list(everything)[1:]
+
+
+@pytest.mark.asyncio
+async def test_an_upload_in_progress_at_the_dump_never_lets_a_link_pass_its_limit_after_a_restore(
+    pg: Any, pair: Pair, world: dict[str, Any], served_real: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        shared = make_share(world, conn)
+        _used_owner(conn)
+        up = await _upload_link(shared, max_files=3)
+
+    async def dump() -> None:
+        with _server(pg) as conn:
+            _alone(conn, pair.live_name)
+        pair.snapshot()
+
+    async with _guest(up) as (scope, who):
+        monkeypatch.setattr(
+            uploads, 'ingest_uploaded', _ingest(up, 'success', 'success', meanwhile=dump)
+        )
+        await uploads.commit(scope, who, _body(100, 200), registry=None)
+    pair.carry()
+    _switch(pg, pair)
+
+    held = 'SELECT count(*) FROM share_upload_reservations WHERE link_key = %s'
+    counted = 'SELECT uploaded_files FROM share_links WHERE link_key = %s'
+    # the live count came back with the link, and the dump's reservation of the same upload still holds
+    assert _sql(pg, counted, up.link_key) == [(2,)]
+    assert _sql(pg, held, up.link_key) == [(1,)]
+    async with _guest(up) as (scope, who):
+        monkeypatch.setattr(uploads, 'ingest_uploaded', _ingest(up, 'success'))
+        await _refused(uploads.commit(scope, who, _body(100), registry=None))
+        _sql(pg, "UPDATE share_upload_reservations SET created_at = now() - interval '3 hours'")
+        await _refused(uploads.commit(scope, who, _body(100, 100), registry=None))
+        assert await uploads.commit(scope, who, _body(100), registry=None) == [True]
+    assert _sql(pg, counted, up.link_key) == [(3,)]
+
+
+STOP_PAUSE = 7_081
+"""An advisory lock of this test's own: the delete of a share waits for it between the share's row and its links."""
+
+
+async def _until(shared: Any, waiting: str) -> None:
+    async with asyncio.timeout(10):
+        while shared.conn.execute(waiting).fetchone() is None:
+            await asyncio.sleep(0.005)
+
+
+@pytest.mark.asyncio
+async def test_stopping_the_share_is_no_deadlock_where_a_contribution_locks_its_link_first(
+    shared: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outside = contextvars.copy_context()
+    # a dump creates the foreign keys by name, the link's before the share's: the triggers fire in that order
+    fk = 'fk_share_contributions_share_key_album_shares'
+    shared.sql(f'ALTER TABLE share_contributions DROP CONSTRAINT {fk}')
+    shared.sql(
+        f'ALTER TABLE share_contributions ADD CONSTRAINT {fk} FOREIGN KEY (share_key) '
+        'REFERENCES album_shares (share_key) ON DELETE CASCADE'
+    )
+    shared.sql(
+        'CREATE FUNCTION pause_stop() RETURNS trigger LANGUAGE plpgsql AS '
+        f'$$ BEGIN PERFORM pg_advisory_xact_lock({STOP_PAUSE}); RETURN NULL; END $$'
+    )
+    shared.sql(
+        'CREATE TRIGGER pause_stop BEFORE DELETE ON share_links '
+        'FOR EACH STATEMENT EXECUTE FUNCTION pause_stop()'
+    )
+    shared.sql('SELECT pg_advisory_lock(%s)', STOP_PAUSE)
+    up = await _upload_link(shared)
+    stopping: list[asyncio.Task[None]] = []
+    resuming: list[asyncio.Task[None]] = []
+
+    async def resume() -> None:
+        try:  # once the upload waits for the delete
+            await _until(
+                shared,
+                'SELECT 1 FROM pg_stat_activity d, pg_stat_activity w '
+                "WHERE d.datname = current_database() AND d.query LIKE 'DELETE FROM album_shares%' "
+                'AND d.pid = ANY(pg_blocking_pids(w.pid))',
+            )
+        finally:
+            shared.sql('SELECT pg_advisory_unlock(%s)', STOP_PAUSE)
+
+    async def stop() -> None:
+        stopping.append(asyncio.create_task(_stop_sharing(shared), context=outside.copy()))
+        await _until(
+            shared,
+            'SELECT 1 FROM pg_stat_activity WHERE datname = current_database() '
+            "AND query LIKE 'DELETE FROM album_shares%' AND wait_event = 'advisory'",
+        )
+        resuming.append(asyncio.create_task(resume()))
+
+    async with _guest(up) as (scope, who):
+        monkeypatch.setattr(uploads, 'ingest_uploaded', _ingest(up, 'success', meanwhile=stop))
+        with pytest.raises(RequestRejectedError) as gone:
+            await uploads.commit(scope, who, _body(100), registry=None)
+    await resuming[0]
+    await stopping[0]
+    assert (gone.value.status_code, gone.value.detail['error']) == (404, 'share_not_found')

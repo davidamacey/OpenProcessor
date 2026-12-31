@@ -27,7 +27,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from src.db.repos import share_links
+from src.db.repos import share_links, share_uploads
 from src.db.repos.project_members import owner_key_of
 from src.db.repos.share_directory import LinkSessionRecord
 from src.domain.date_words import day_words
@@ -231,16 +231,21 @@ def _until(moment: dt.datetime) -> str:
 async def link_view(scope: ShareScope, found: LinkSessionRecord) -> LinkView:
     """``GET {V}/{link_id}``: what the visitor's page needs to draw itself, every count under the share rule."""
     link = found.link
+    allow = scope.allow_upload
     async with views.share_read(scope) as session:
         row = await share_links.link_by_id(session, scope.project_id, link.link_id)
         owner = await owner_key_of(session, scope.project_id)
+        counts = (
+            await share_uploads.counters(session, scope.project_id, link.link_key)
+            if allow
+            else None
+        )
     if row is None:
         raise not_found('link_gone')
     names = await credentials.display_names([owner]) if owner is not None else {}
     total = await views.shared_count(scope)
     shared_by = names.get(owner) if owner is not None else None
     await credentials.touch_link(link.link_key)
-    allow = scope.allow_upload
     return LinkView(
         link_id=str(link.link_id),
         title=row.title,
@@ -252,8 +257,8 @@ async def link_view(scope: ShareScope, found: LinkSessionRecord) -> LinkView:
         n_photos=total.n,
         expires_at=link.expires_at.astimezone(dt.UTC).isoformat().replace('+00:00', 'Z'),
         guest_name=found.guest_name,
-        upload_files_left=max(row.upload_max_files - row.uploaded_files, 0) if allow else None,
-        upload_bytes_left=max(row.upload_max_bytes - row.uploaded_bytes, 0) if allow else None,
+        upload_files_left=None if counts is None else max(counts.max_files - counts.taken_files, 0),
+        upload_bytes_left=None if counts is None else max(counts.max_bytes - counts.taken_bytes, 0),
         sentence=(
             LINK_VIEW_SENTENCE.format(name=shared_by, until=_until(link.expires_at))
             if shared_by

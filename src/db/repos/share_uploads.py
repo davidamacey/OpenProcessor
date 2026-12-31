@@ -2,9 +2,19 @@
 
 Every function takes a session inside a transaction the caller opened and never commits.
 
-* The link's counters: :func:`reserve` is the counted ``UPDATE ... RETURNING`` that two uploads at once cannot both
-  pass (a row lock on the link's primary key serialises them, and the second one re-reads the first one's counts);
-  :func:`refund` gives back what an upload did not use.
+* What a link holds: ``share_links`` counts finished uploads only, an upload in progress holds its place with a row
+  of ``share_upload_reservations``, which counts while it is younger than :data:`RESERVATION_MAX_S`, so a server
+  that dies in between leaves nothing that lasts. :func:`reserve` locks the link's row (``FOR NO KEY UPDATE``) and
+  then sums the live rows in a statement of its own, which in ``READ COMMITTED`` sees what was committed before it
+  began: the second of two uploads at once waits for the first and sees its row
+  (https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED). :func:`settle` counts what was
+  stored and removes the row; :func:`delete_stale_reservations` removes what a dead server left.
+* Locks are taken in the order of a share's delete (the share, its links, their rows), so an upload and that delete
+  may wait for one another, never both at once (no deadlock,
+  https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS). Before it writes a contribution an
+  upload takes the share's row itself (:func:`keep_share`): the row's foreign keys lock the share and the link in
+  the order of their triggers' names, which is the order the constraints were created in and, after a restore from
+  a dump, the link's first (https://www.postgresql.org/docs/18/trigger-definition.html).
 * Who added a photo: :func:`add_contributions` writes ``share_contributions`` (the primary key of the table makes a
   second write of one photo a no-op); S16 is :func:`guests_of_link` (``ix_share_contributions_link``) and
   :func:`photo_keys_of_link`, the photos one link's guests added, a keyset page at a time.
@@ -14,23 +24,39 @@ Every function takes a session inside a transaction the caller opened and never 
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, func, select, text, update
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    and_,
+    bindparam,
+    delete,
+    func,
+    insert,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from src.db.models.sharing import AlbumShare, ShareContribution, ShareLink
+from src.db.models.sharing import AlbumShare, ShareContribution, ShareLink, ShareUploadReservation
+from src.db.rowcount import rows_affected
 
 
 if TYPE_CHECKING:
-    import datetime as dt
     from collections.abc import Collection, Mapping, Sequence
 
     from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
 _KEYS = ARRAY(BigInteger())
+
+RESERVATION_MAX_S: Final = 7200
+"""How long an upload in progress holds its places on a link: longer than any ingest of one request, so only a
+server that died leaves a row this old."""
 
 
 class LinkAlbum(NamedTuple):
@@ -50,12 +76,12 @@ class Guest(NamedTuple):
 
 
 class Counters(NamedTuple):
-    """What a link may still take: its limits and what it holds now."""
+    """What a link may still take: its limits, and what finished uploads and uploads in progress hold."""
 
     max_files: int
     max_bytes: int
-    uploaded_files: int
-    uploaded_bytes: int
+    taken_files: int
+    taken_bytes: int
 
 
 def album_of_link_stmt(project: uuid.UUID, link_key: int) -> Select[*tuple[Any, ...]]:
@@ -74,67 +100,155 @@ async def album_of_link(
     return None if row is None else LinkAlbum(*row)
 
 
+def _live(project: uuid.UUID, link_key: int) -> tuple[Any, ...]:
+    """The rows of a link's uploads in progress (``ix_share_upload_reservations_link``)."""
+    return (
+        ShareUploadReservation.link_key == link_key,
+        ShareUploadReservation.project_id == project,
+        ShareUploadReservation.created_at > _stale_at(),
+    )
+
+
+def _stale_at() -> Any:
+    """A row made at or before this moment, by the database's clock, holds nothing."""
+    return func.now() - dt.timedelta(seconds=RESERVATION_MAX_S)
+
+
+def _held(column: Any) -> Any:
+    return func.coalesce(func.sum(column), 0)
+
+
 def counters_stmt(project: uuid.UUID, link_key: int) -> Select[*tuple[Any, ...]]:
-    return select(
-        ShareLink.upload_max_files,
-        ShareLink.upload_max_bytes,
-        ShareLink.uploaded_files,
-        ShareLink.uploaded_bytes,
-    ).where(ShareLink.link_key == link_key, ShareLink.project_id == project)
+    return (
+        select(
+            ShareLink.upload_max_files,
+            ShareLink.upload_max_bytes,
+            ShareLink.uploaded_files + _held(ShareUploadReservation.files),
+            ShareLink.uploaded_bytes + _held(ShareUploadReservation.bytes),
+        )
+        .outerjoin(ShareUploadReservation, and_(*_live(project, link_key)))
+        .where(ShareLink.link_key == link_key, ShareLink.project_id == project)
+        .group_by(ShareLink.link_key)
+    )
 
 
 async def counters(session: AsyncSession, project: uuid.UUID, link_key: int) -> Counters | None:
-    """The limits and the counts of a link (its primary key), or ``None`` when it has none."""
+    """The limits of a link and what is taken of them, or ``None`` when there is no such link."""
     row = (await session.execute(counters_stmt(project, link_key))).one_or_none()
-    return None if row is None else Counters(*row)
+    return None if row is None else Counters(*(int(value) for value in row))
 
 
-def reserve_stmt(project: uuid.UUID, link_key: int, files: int, nbytes: int) -> Any:
-    """Add ``files`` and ``nbytes`` to the link's counts only while the link takes uploads, is not revoked and
-    both stay within its limits: one statement, so the check and the write cannot be separated."""
+def lock_link_stmt(project: uuid.UUID, link_key: int) -> Select[*tuple[Any, ...]]:
+    """The link's limits and finished counts, its row locked, only while it takes uploads and is not revoked."""
     return (
-        update(ShareLink)
+        select(
+            ShareLink.upload_max_files,
+            ShareLink.upload_max_bytes,
+            ShareLink.uploaded_files,
+            ShareLink.uploaded_bytes,
+        )
         .where(
             ShareLink.link_key == link_key,
             ShareLink.project_id == project,
             ShareLink.allow_upload,
             ShareLink.revoked_at.is_(None),
-            ShareLink.uploaded_files + files <= ShareLink.upload_max_files,
-            ShareLink.uploaded_bytes + nbytes <= ShareLink.upload_max_bytes,
         )
-        .values(
-            uploaded_files=ShareLink.uploaded_files + files,
-            uploaded_bytes=ShareLink.uploaded_bytes + nbytes,
-        )
-        .returning(ShareLink.link_key)
+        .with_for_update(key_share=True)
+    )
+
+
+def held_stmt(project: uuid.UUID, link_key: int) -> Select[*tuple[Any, ...]]:
+    return select(_held(ShareUploadReservation.files), _held(ShareUploadReservation.bytes)).where(
+        *_live(project, link_key)
     )
 
 
 async def reserve(
     session: AsyncSession, project: uuid.UUID, link_key: int, files: int, nbytes: int
-) -> bool:
-    """Count ``files`` and ``nbytes`` against the link; ``False`` when they do not fit and nothing was counted."""
-    stmt = reserve_stmt(project, link_key, files, nbytes)
-    return (await session.execute(stmt)).scalar_one_or_none() is not None
+) -> int | None:
+    """Hold ``files`` and ``nbytes`` on the link for an upload in progress: the reservation's key, or ``None``
+    when they do not fit (or the link takes no uploads) and nothing was held."""
+    link = (await session.execute(lock_link_stmt(project, link_key))).one_or_none()
+    if link is None:
+        return None
+    # a statement of its own, after the lock: it sees the row of an upload that held the lock before this one
+    held_files, held_bytes = (await session.execute(held_stmt(project, link_key))).one()
+    max_files, max_bytes, done_files, done_bytes = link
+    if done_files + held_files + files > max_files or done_bytes + held_bytes + nbytes > max_bytes:
+        return None
+    made = await session.execute(
+        insert(ShareUploadReservation)
+        .values(project_id=project, link_key=link_key, files=files, bytes=nbytes)
+        .returning(ShareUploadReservation.reservation_key)
+    )
+    return int(made.scalar_one())
 
 
-def refund_stmt(project: uuid.UUID, link_key: int, files: int, nbytes: int) -> Any:
+def add_uploaded_stmt(project: uuid.UUID, link_key: int, files: int, nbytes: int) -> Any:
     return (
         update(ShareLink)
         .where(ShareLink.link_key == link_key, ShareLink.project_id == project)
         .values(
-            uploaded_files=func.greatest(ShareLink.uploaded_files - files, 0),
-            uploaded_bytes=func.greatest(ShareLink.uploaded_bytes - nbytes, 0),
+            uploaded_files=ShareLink.uploaded_files + files,
+            uploaded_bytes=ShareLink.uploaded_bytes + nbytes,
         )
     )
 
 
-async def refund(
-    session: AsyncSession, project: uuid.UUID, link_key: int, files: int, nbytes: int
+def release_stmt(project: uuid.UUID, reservation_key: int) -> Any:
+    return delete(ShareUploadReservation).where(
+        ShareUploadReservation.reservation_key == reservation_key,
+        ShareUploadReservation.project_id == project,
+    )
+
+
+async def release(session: AsyncSession, project: uuid.UUID, reservation_key: int) -> None:
+    await session.execute(release_stmt(project, reservation_key))
+
+
+async def settle(
+    session: AsyncSession,
+    project: uuid.UUID,
+    link_key: int,
+    reservation_key: int,
+    files: int,
+    nbytes: int,
 ) -> None:
-    """Give back what an upload counted and did not use (a photo the ingest refused, an upload that failed)."""
-    if files or nbytes:
-        await session.execute(refund_stmt(project, link_key, files, nbytes))
+    """End an upload in progress: count the ``files`` and ``nbytes`` it stored (none for one that failed) and
+    remove its reservation. The link's row first, as a delete of the share takes them."""
+    if files:
+        await session.execute(add_uploaded_stmt(project, link_key, files, nbytes))
+    await release(session, project, reservation_key)
+
+
+async def delete_stale_reservations(session: AsyncSession, limit: int) -> int:
+    """Up to ``limit`` reservations that hold nothing any more (``ix_share_upload_reservations_created_at``)."""
+    stale = (
+        select(ShareUploadReservation.reservation_key)
+        .where(ShareUploadReservation.created_at <= _stale_at())
+        .order_by(ShareUploadReservation.created_at)
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    result = await session.execute(
+        delete(ShareUploadReservation).where(ShareUploadReservation.reservation_key.in_(stale))
+    )
+    return rows_affected(result)
+
+
+def keep_share_stmt(project: uuid.UUID, share_key: int) -> Select[*tuple[Any, ...]]:
+    return (
+        select(AlbumShare.share_key)
+        .where(AlbumShare.share_key == share_key, AlbumShare.project_id == project)
+        .with_for_update(read=True, key_share=True)
+    )
+
+
+async def keep_share(session: AsyncSession, project: uuid.UUID, share_key: int) -> bool:
+    """Whether the album is still shared. If it is, the share stays until this transaction ends: a delete of it
+    waits."""
+    row = await session.execute(keep_share_stmt(project, share_key))
+    return row.one_or_none() is not None
 
 
 async def add_contributions(

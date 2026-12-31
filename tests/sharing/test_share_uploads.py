@@ -1,14 +1,14 @@
 """Uploads into a shared album (chapter 15 INTERFACE section 8, lane L-GU).
 
 The first group is offline: the service's decisions with its statements replaced by recorders (what the target
-answers, the order of reserve, ingest and refund in a commit, the sender's two-valued answer). The second group
-(``-m db``) runs the statements against PostgreSQL: the counted update that two uploads at once cannot pass, who
-added what, which photos pass the share rule, and the owner's removal of a link's uploads.
+answers, the order of reserve, ingest and settle in a commit, the sender's two-valued answer). The second group
+(``-m db``) runs the statements against PostgreSQL: what a reservation holds of a link, who added what, which
+photos pass the share rule, and the owner's removal of a link's uploads. The places of a whole commit, a dead
+server and two commits at once are in ``test_share_upload_reservations.py``.
 """
 
 from __future__ import annotations
 
-import asyncio
 import datetime as dt
 import types
 import uuid
@@ -95,18 +95,19 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def owner(_scope: Any) -> int:
         return 4
 
-    async def reserve(_scope: Any, link_key: int, files: int, nbytes: int) -> None:
+    async def reserve(_scope: Any, link_key: int, files: int, nbytes: int) -> int:
         state['seen'].append(('reserve', files, nbytes))
         if not state['reserve']:
             raise uploads._limit()
+        return 31
 
-    async def refund(_scope: Any, link_key: int, files: int, nbytes: int) -> None:
-        state['seen'].append(('refund', files, nbytes))
-
-    async def record(
-        _scope: Any, _who: Any, _owner: int, _result: Any, *, refund: tuple[int, int]
+    async def settle(
+        _scope: Any, link_key: int, reservation_key: int, *, files: int, nbytes: int
     ) -> None:
-        state['seen'].append(('record', *refund))
+        state['seen'].append(('settle', files, nbytes))
+
+    async def record(*_a: Any) -> None:
+        state['seen'].append(('record',))
 
     monkeypatch.setattr(uploads.views, 'share_read', _read)
     monkeypatch.setattr(uploads.repo, 'counters', counters)
@@ -114,7 +115,7 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(uploads, 'current_project_key', lambda: KEY)
     monkeypatch.setattr(uploads, '_owner', owner)
     monkeypatch.setattr(uploads, '_reserve', reserve)
-    monkeypatch.setattr(uploads, '_refund', refund)
+    monkeypatch.setattr(uploads, '_settle', settle)
     monkeypatch.setattr(uploads, '_record', record)
     return state
 
@@ -213,7 +214,7 @@ async def test_a_commit_past_the_links_limits_is_refused_before_anything_is_kept
 
 
 @pytest.mark.asyncio
-async def test_what_the_ingest_refused_is_given_back_and_the_answer_is_accepted_or_refused(
+async def test_only_what_was_stored_is_counted_and_the_answer_is_accepted_or_refused(
     offline: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def ingest(*_a: Any, **_k: Any) -> BatchIngestResult:
@@ -222,7 +223,7 @@ async def test_what_the_ingest_refused_is_given_back_and_the_answer_is_accepted_
     monkeypatch.setattr(uploads, 'ingest_uploaded', ingest)
     body = _body(100, 200, 300)
     accepted = await uploads.commit(_scope(), _who(), body, registry=None)
-    assert offline['seen'] == [('reserve', 3, 600), ('record', 1, 300)]
+    assert offline['seen'] == [('reserve', 3, 600), ('settle', 2, 300), ('record',)]
     assert accepted == [True, True, False]
     answer = ingest_router.share_upload_answer(body, accepted)
     assert [r.status for r in answer.results] == ['success', 'success', 'failed']
@@ -259,7 +260,7 @@ async def test_a_service_factory_of_the_caller_reaches_the_ingest(
 
 
 @pytest.mark.asyncio
-async def test_an_upload_that_fails_gives_back_everything_it_counted(
+async def test_an_upload_that_fails_counts_nothing_and_holds_no_place(
     offline: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def ingest(*_a: Any, **_k: Any) -> Any:
@@ -268,11 +269,11 @@ async def test_an_upload_that_fails_gives_back_everything_it_counted(
     monkeypatch.setattr(uploads, 'ingest_uploaded', ingest)
     with pytest.raises(RuntimeError):
         await uploads.commit(_scope(), _who(), _body(100, 200), registry=None)
-    assert offline['seen'] == [('reserve', 2, 300), ('refund', 2, 300)]
+    assert offline['seen'] == [('reserve', 2, 300), ('settle', 0, 0)]
 
 
 @pytest.mark.asyncio
-async def test_photos_that_were_kept_are_not_given_back_when_the_album_write_fails(
+async def test_photos_that_were_kept_stay_counted_when_the_album_write_fails(
     offline: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def ingest(*_a: Any, **_k: Any) -> BatchIngestResult:
@@ -285,7 +286,7 @@ async def test_photos_that_were_kept_are_not_given_back_when_the_album_write_fai
     monkeypatch.setattr(uploads, '_record', record)
     with pytest.raises(RuntimeError):
         await uploads.commit(_scope(), _who(), _body(100, 200), registry=None)
-    assert offline['seen'] == [('reserve', 2, 300)]
+    assert offline['seen'] == [('reserve', 2, 300), ('settle', 2, 300)]
 
 
 @pytest.mark.asyncio
@@ -298,7 +299,7 @@ async def test_a_contributor_counts_nothing_against_a_link(
     monkeypatch.setattr(uploads, 'ingest_uploaded', ingest)
     who = uploads.Uploader(9, uuid.uuid4(), 3, None, 12, None)
     await uploads.commit(_scope(kind='user'), who, _body(100), registry=None)
-    assert offline['seen'] == [('record', 0, 0)]
+    assert offline['seen'] == [('record',)]
 
 
 def test_the_owners_line_names_how_many_photos_guests_added() -> None:
@@ -324,9 +325,14 @@ def _album_link(s: Shared, *, max_files: int = 5, max_bytes: int = 1_000) -> int
     return key
 
 
-async def _reserve(s: Shared, key: int, files: int, nbytes: int) -> bool:
+async def _reserve(s: Shared, key: int, files: int, nbytes: int) -> int | None:
     async with async_session_factory()() as session, project_tx(session, s.lib.project):
         return await repo.reserve(session, s.lib.project, key, files, nbytes)
+
+
+async def _counters(s: Shared, key: int) -> repo.Counters | None:
+    async with async_session_factory()() as session, project_tx(session, s.lib.project):
+        return await repo.counters(session, s.lib.project, key)
 
 
 def _counts(s: Shared, key: int) -> tuple[int, int]:
@@ -339,24 +345,7 @@ def _counts(s: Shared, key: int) -> tuple[int, int]:
 
 @db
 @pytest.mark.asyncio
-async def test_two_uploads_at_once_cannot_pass_the_links_limit_together(
-    world: dict[str, Any], served_real: None, super_conn: Any
-) -> None:
-    s = make_share(world, super_conn)
-    key = _album_link(s, max_files=5)
-    from src.db.session import bind_user_actor
-
-    with bind_user_actor(s.lib.owner):
-        async with asyncio.TaskGroup() as group:
-            first = group.create_task(_reserve(s, key, 3, 300))
-            second = group.create_task(_reserve(s, key, 3, 300))
-    assert sorted([first.result(), second.result()]) == [False, True]
-    assert _counts(s, key) == (3, 300)
-
-
-@db
-@pytest.mark.asyncio
-async def test_bytes_past_the_limit_and_a_revoked_link_are_not_counted(
+async def test_a_reservation_takes_what_the_link_has_left_and_a_revoked_link_gives_none(
     world: dict[str, Any], served_real: None, super_conn: Any
 ) -> None:
     s = make_share(world, super_conn)
@@ -364,20 +353,19 @@ async def test_bytes_past_the_limit_and_a_revoked_link_are_not_counted(
     from src.db.session import bind_user_actor
 
     with bind_user_actor(s.lib.owner):
-        assert not await _reserve(s, key, 1, 501)
-        assert await _reserve(s, key, 1, 500)
-        assert not await _reserve(s, key, 1, 1)
-        s.sql(
-            'UPDATE share_links SET revoked_at = now(), uploaded_files = 0, uploaded_bytes = 0 WHERE link_key = %s',
-            key,
-        )
-        assert not await _reserve(s, key, 1, 1)
+        assert await _reserve(s, key, 1, 501) is None
+        assert await _reserve(s, key, 1, 500) is not None
+        assert await _reserve(s, key, 1, 1) is None
+        assert await _counters(s, key) == repo.Counters(5, 500, 1, 500)
+        s.sql('DELETE FROM share_upload_reservations WHERE link_key = %s', key)
+        s.sql('UPDATE share_links SET revoked_at = now() WHERE link_key = %s', key)
+        assert await _reserve(s, key, 1, 1) is None
     assert _counts(s, key) == (0, 0)
 
 
 @db
 @pytest.mark.asyncio
-async def test_a_refund_gives_back_what_was_counted_and_never_goes_below_zero(
+async def test_settle_counts_what_was_stored_and_removes_its_own_reservation_only(
     world: dict[str, Any], served_real: None, super_conn: Any
 ) -> None:
     s = make_share(world, super_conn)
@@ -385,11 +373,17 @@ async def test_a_refund_gives_back_what_was_counted_and_never_goes_below_zero(
     from src.db.session import bind_user_actor
 
     with bind_user_actor(s.lib.owner):
-        assert await _reserve(s, key, 3, 300)
+        first = await _reserve(s, key, 3, 300)
+        second = await _reserve(s, key, 1, 100)
+        assert first is not None
+        assert second is not None
         async with async_session_factory()() as session, project_tx(session, s.lib.project):
-            await repo.refund(session, s.lib.project, key, 1, 100)
-            await repo.refund(session, s.lib.project, key, 9, 9_999)
-    assert _counts(s, key) == (0, 0)
+            await repo.settle(session, s.lib.project, key, first, 2, 200)
+        assert _counts(s, key) == (2, 200)
+        assert await _counters(s, key) == repo.Counters(5, 1_000, 3, 300)
+        async with async_session_factory()() as session, project_tx(session, s.lib.project):
+            await repo.settle(session, s.lib.project, key, second, 0, 0)
+        assert await _counters(s, key) == repo.Counters(5, 1_000, 2, 200)
 
 
 @db

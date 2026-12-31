@@ -1434,14 +1434,12 @@ def test_s16_the_guests_of_a_link_and_its_photos_read_the_link_index(upload_worl
     _no_scan(page, 'share_contributions')
 
 
-def test_the_counted_update_of_a_links_uploads_and_its_reads_use_the_primary_key(
-    upload_world,
-) -> None:
+def test_the_statements_on_a_links_row_and_its_album_use_the_primary_key(upload_world) -> None:
     lib: Library = upload_world['lib']
     key = upload_world['link']
     for statement in (
-        share_uploads.reserve_stmt(lib.project, key, 3, 300),
-        share_uploads.refund_stmt(lib.project, key, 3, 300),
+        share_uploads.lock_link_stmt(lib.project, key),
+        share_uploads.add_uploaded_stmt(lib.project, key, 3, 300),
         share_uploads.counters_stmt(lib.project, key),
         share_uploads.album_of_link_stmt(lib.project, key),
     ):

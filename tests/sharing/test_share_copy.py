@@ -565,9 +565,13 @@ def album_world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def contributions(*_a: Any, **_k: Any) -> None:
         return None
 
+    async def kept(*_a: Any) -> bool:
+        return True
+
     monkeypatch.setattr(uploads, '_owner', owner)
     monkeypatch.setattr(uploads, 'photo_keys_by_image_id', by_id)
     monkeypatch.setattr(uploads.repo, 'passing', passing)
+    monkeypatch.setattr(uploads.repo, 'keep_share', kept)
     monkeypatch.setattr(uploads.repo, 'add_contributions', contributions)
     monkeypatch.setattr(uploads, '_tell_owner', tell)
     monkeypatch.setattr(uploads, '_album_wire_id', wire_id)
@@ -601,7 +605,7 @@ async def test_a_duplicate_video_of_an_upload_is_added_to_the_album_like_a_dupli
     ids = [f'{n:032x}' for n in range(1, 6)]
     results = [types.SimpleNamespace(status='duplicate', image_id=i) for i in ids]
     answer: Any = types.SimpleNamespace(results=results)
-    await uploads._record(_album_scope(), who, 9, answer, refund=(0, 0))
+    await uploads._record(_album_scope(), who, 9, answer)
     assert album_world['album_added'] == [ids]
 
 

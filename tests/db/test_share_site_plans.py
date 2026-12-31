@@ -13,8 +13,9 @@ import os
 
 import pytest
 import test_sharing_plans as sharing
-from _sharing_rows import Library, bulk_photos
-from _site_plan import assert_plan, reads_by_index, run
+from _plan_seed import analyse
+from _sharing_rows import Library, bulk_photos, link
+from _site_plan import assert_plan, plan_of, reads_by_index, run
 
 from src.db.repos import share_directory, share_links, share_uploads
 
@@ -157,6 +158,114 @@ def test_every_session_is_deleted_by_a_restore(world) -> None:
     found, plans = run(world['conn'], None, share_links.delete_all_sessions_sync, sync=True)
     assert found >= 1
     assert 'Delete on share_link_sessions' in plans[0], plans[0]
+
+
+def test_an_upload_holds_its_places_and_settles_them_by_keys(world) -> None:
+    lib: Library = world['lib']
+    link_key = link(world['conn'], lib, target='album')
+    world['conn'].execute(
+        'UPDATE share_links SET allow_upload = true, upload_max_files = 5, upload_max_bytes = 500 '
+        'WHERE link_key = %s',
+        (link_key,),
+    )
+
+    async def read(s):
+        held = await share_uploads.reserve(s, lib.project, link_key, 2, 200)
+        assert held is not None
+        counts = await share_uploads.counters(s, lib.project, link_key)
+        await share_uploads.settle(s, lib.project, link_key, held, 2, 200)
+        return counts
+
+    counts, plans = _plans(world, read)
+    assert counts == share_uploads.Counters(5, 500, 2, 200)
+    # the locked link row, the sum, the insert, the counts, the link's counts and the delete
+    assert len(plans) == 6
+    reads_by_index(plans[0], 'share_links')
+    reads_by_index(plans[4], 'share_links')
+
+
+HELD_ELSEWHERE = 50_000
+HELD_STALE = 100
+"""Reservations are few (uploads in progress and what dead servers left until the hourly sweep); the plans are
+read at far more, so a sequential scan would show."""
+
+
+@pytest.fixture(scope='module')
+def held_world(world):
+    """Uploads in progress on neighbour links and on other links of the library, a few on the link, and a few
+    stale ones."""
+    conn, lib = world['conn'], world['lib']
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO share_upload_reservations (project_id, link_key, files, bytes, created_at) '
+        'SELECT l.project_id, l.link_key, 1, 100, now() FROM share_links l WHERE l.link_key <> %s '
+        'ORDER BY l.link_key LIMIT %s',
+        (world['link'], HELD_ELSEWHERE),
+    )
+    conn.execute(
+        'INSERT INTO share_upload_reservations (project_id, link_key, files, bytes) '
+        'SELECT %s, 700000000 + n, 1, 100 FROM generate_series(1, 5000) n',
+        (lib.project,),
+    )
+    conn.execute(
+        'INSERT INTO share_upload_reservations (project_id, link_key, files, bytes, created_at) '
+        "SELECT %s, %s, 1, 100, now() - CASE WHEN n <= 4 THEN interval '0' ELSE interval '3 hours' END "
+        'FROM generate_series(1, %s) n',
+        (lib.project, world['link'], HELD_STALE + 4),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'share_upload_reservations')
+    return world
+
+
+def test_a_links_reservations_are_summed_by_the_link_index(held_world) -> None:
+    lib: Library = held_world['lib']
+    for statement in (
+        share_uploads.held_stmt(lib.project, held_world['link']),
+        share_uploads.counters_stmt(lib.project, held_world['link']),
+    ):
+        found = plan_of(held_world['conn'], statement, project=lib.project)
+        assert 'ix_share_upload_reservations_link' in found, found
+        reads_by_index(found, 'share_upload_reservations')
+
+
+def test_a_reservation_is_removed_by_its_key(held_world) -> None:
+    lib: Library = held_world['lib']
+    found = plan_of(
+        held_world['conn'], share_uploads.release_stmt(lib.project, 1), project=lib.project
+    )
+    assert 'pk_share_upload_reservations' in found, found
+    reads_by_index(found, 'share_upload_reservations')
+
+
+def test_the_sweep_deletes_the_stale_places_by_the_time_index(held_world) -> None:
+    removed, plans = run(
+        held_world['conn'],
+        None,
+        lambda s: share_uploads.delete_stale_reservations(s, 500),
+    )
+    assert removed == HELD_STALE
+    assert len(plans) == 1
+    assert 'ix_share_upload_reservations_created_at' in plans[0], plans[0]
+    reads_by_index(plans[0], 'share_upload_reservations')
+
+
+def test_an_upload_keeps_its_albums_share_by_the_primary_key(world) -> None:
+    conn, lib = world['conn'], world['lib']
+    # a library that shares many albums, so reading all its shares is no tie with reading the one
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO album_shares (project_id, album_entity_key, details) '
+        "SELECT %s, 600000000 + n, 'keep' FROM generate_series(1, 2000) n",
+        (lib.project,),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'album_shares')
+    found = plan_of(
+        conn, share_uploads.keep_share_stmt(lib.project, lib.share), project=lib.project
+    )
+    assert 'pk_album_shares' in found, found
+    reads_by_index(found, 'album_shares')
 
 
 def test_contributions_are_one_insert_that_skips_a_known_photo(world) -> None:

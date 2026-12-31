@@ -35,6 +35,7 @@ import _prints_plan as prints
 import _privacy_reads_plan as privacy_reads
 import _region_text_plan as region_text
 import _research_plan as research
+import _share_reservation_plan as reservations
 import _sharing_plan as sharing
 import _storage_plan as storage
 import _unused_schema_plan as unused
@@ -354,6 +355,12 @@ PARTIAL_INDEXES |= former_names.PARTIAL_INDEXES
 NAMED_CHECKS |= former_names.NAMED_CHECKS
 POLICIES |= former_names.POLICIES
 FOREIGN_KEYS |= former_names.FOREIGN_KEYS
+# 0115: the places an upload holds on a share link
+TABLES |= reservations.TABLES
+PLAIN_INDEXES |= reservations.PLAIN_INDEXES
+NAMED_CHECKS |= reservations.NAMED_CHECKS
+POLICIES |= reservations.POLICIES
+FOREIGN_KEYS |= reservations.FOREIGN_KEYS
 # 0087: the camera clocks and the digest index of the photos' cameras
 TABLES |= camera_clock.TABLES
 PARTIAL_INDEXES |= camera_clock.PARTIAL_INDEXES

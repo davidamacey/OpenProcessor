@@ -7,10 +7,11 @@ session, the share's liveness in the database, the route's least role):
 * :func:`target` before a byte of the body is read: the library's key and how much the share may still take (the
   smaller of the link's remaining files and bytes and the library owner's quota), or a refusal.
 * :func:`commit` once the photos have landed: the library comes from the guard only (a body that names another
-  library is the one 404), the link's counters are counted in one conditional ``UPDATE`` before anything is kept so
-  two uploads at once cannot pass the limit together, the photos go through the ordinary ingest
-  (:func:`~src.services.curation.uploaded_ingest.ingest_uploaded`, which keeps the owner's quota check), and the new
-  photos are added to the album with who sent them.
+  library is the one 404), their places on the link are held before anything is kept so two uploads at once cannot
+  pass the limit together, the photos go through the ordinary ingest
+  (:func:`~src.services.curation.uploaded_ingest.ingest_uploaded`, which keeps the owner's quota check), what was
+  stored is counted on the link, and the new photos are added to the album with who sent them. The places held by a
+  server that dies in between are free again after :data:`~src.db.repos.share_uploads.RESERVATION_MAX_S`.
 
 The ingest and the album writes run as the library's owner, as an upload by the owner would: the share actor is
 the guard's proof that the request is allowed, it is not the writer of the library's rows. A link revoked while a
@@ -119,8 +120,8 @@ async def target(scope: ShareScope, *, declared_bytes: int | None) -> ShareTarge
             counts = await repo.counters(session, scope.project_id, link_key)
         if counts is None:
             raise not_found('link_gone')
-        files_left = max(counts.max_files - counts.uploaded_files, 0)
-        link_bytes = max(counts.max_bytes - counts.uploaded_bytes, 0)
+        files_left = max(counts.max_files - counts.taken_files, 0)
+        link_bytes = max(counts.max_bytes - counts.taken_bytes, 0)
         if files_left == 0 or link_bytes == 0:
             raise _limit()
     quota_left = await quota.project_bytes_left(scope.project_id)
@@ -197,43 +198,46 @@ async def commit(
     owner = await _owner(scope)
     files, nbytes = len(body.photos), sum(p.size for p in body.photos)
     with bind_user_actor(owner):
+        hold = None  # (link key, reservation key) of the places held while the photos are ingested
         if who.link_key is not None:
-            await _reserve(scope, who.link_key, files, nbytes)
+            hold = (who.link_key, await _reserve(scope, who.link_key, files, nbytes))
         try:
             result = await ingest_uploaded(body, registry=registry, service_factory=service_factory)
         except BaseException:
-            if who.link_key is not None:
-                await _refund(scope, who.link_key, files, nbytes)
+            if hold is not None:
+                await _settle(scope, *hold, files=0, nbytes=0)
             raise
-        refused = [
-            p.size for p, r in zip(body.photos, result.results, strict=True) if r.status == 'failed'
-        ]
-        await _record(scope, who, owner, result, refund=(len(refused), sum(refused)))
+        if hold is not None:
+            stored = [
+                p.size
+                for p, r in zip(body.photos, result.results, strict=True)
+                if r.status != 'failed'
+            ]
+            # a transaction of its own: what was stored stays counted whatever becomes of the album below
+            await _settle(scope, *hold, files=len(stored), nbytes=sum(stored))
+        await _record(scope, who, owner, result)
     return [r.status != 'failed' for r in result.results]
 
 
-async def _reserve(scope: ShareScope, link_key: int, files: int, nbytes: int) -> None:
+async def _reserve(scope: ShareScope, link_key: int, files: int, nbytes: int) -> int:
     async with async_session_factory()() as session, project_tx(session, scope.project_id):
-        counted = await repo.reserve(session, scope.project_id, link_key, files, nbytes)
-    if not counted:
+        held = await repo.reserve(session, scope.project_id, link_key, files, nbytes)
+    if held is None:
         raise _limit()
+    return held
 
 
-async def _refund(scope: ShareScope, link_key: int, files: int, nbytes: int) -> None:
-    async with async_session_factory()() as session, project_tx(session, scope.project_id):
-        await repo.refund(session, scope.project_id, link_key, files, nbytes)
-
-
-async def _record(
-    scope: ShareScope,
-    who: Uploader,
-    owner: int,
-    result: BatchIngestResult,
-    *,
-    refund: tuple[int, int],
+async def _settle(
+    scope: ShareScope, link_key: int, reservation_key: int, files: int, nbytes: int
 ) -> None:
-    """Give back what the ingest refused, record who sent the new photos, tell the owner, and add the photos to
-    the album: the new ones, and the duplicates that pass the share rule now."""
+    async with async_session_factory()() as session, project_tx(session, scope.project_id):
+        await repo.settle(session, scope.project_id, link_key, reservation_key, files, nbytes)
+
+
+async def _record(scope: ShareScope, who: Uploader, owner: int, result: BatchIngestResult) -> None:
+    """Record who sent the new photos, tell the owner, and add the photos to the album: the new ones, and the
+    duplicates that pass the share rule now. The link's row is not written here: with the contributions that
+    would be the other order of a share's delete."""
     new = [r.image_id for r in result.results if r.status == 'success' and r.image_id]
     repeats = [r.image_id for r in result.results if r.status == 'duplicate' and r.image_id]
     async with async_session_factory()() as session, project_tx(session, scope.project_id):
@@ -246,8 +250,9 @@ async def _record(
             scope.rule.params,
         )
         added = [i for i in new if i in keys] + [i for i in repeats if keys.get(i) in shown]
-        if who.link_key is not None:
-            await repo.refund(session, scope.project_id, who.link_key, *refund)
+        # before any row that names the share: a stop waits for this, or has won and there is nothing to name
+        if not await repo.keep_share(session, scope.project_id, who.share_key):
+            raise not_found('album_gone')
         await repo.add_contributions(
             session,
             scope.project_id,
