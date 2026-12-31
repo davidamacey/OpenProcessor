@@ -1045,7 +1045,8 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - *engine-client-secret
       - openprocessor-state:/var/lib/openprocessor
-      - openprocessor-store:/data/store:ro
+      # Read-write: a project delete (a job) removes the project's export folders.
+      - openprocessor-store:/data/store
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data

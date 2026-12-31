@@ -190,7 +190,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
-- Deleting a project could leave its folders on disk and still report success. A folder that cannot be removed now stops the delete before any record is removed, the log names it, and a retry after the cause is gone completes.
+- Deleting a project could leave its folders on disk and still report success. A folder that cannot be removed now stops the delete before any record is removed, the log names it, and a retry after the cause is gone completes. The jobs worker now mounts the file store read-write, so it can remove a project's export folders (they stayed behind before).
 - A person's deletion could be canceled after its days were over, or while one of their libraries was already being deleted, which brought back an account with libraries missing. Cancel now answers 409 `delete_grace_over`, and it cannot race with the run that starts the deletes.
 - With direct upload on, the web app's content security policy blocked the browser from sending files to the bucket. The bucket's address is now in `connect-src` (compose and Helm pass the settings to the web server).
 - An export whose pictures could not all be found or copied said nothing and became the current one, with label files that had no image. Such images are now left out and counted (`images_not_copied`), and the export is not made current.

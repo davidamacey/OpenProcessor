@@ -20,6 +20,8 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='project_delete',
         exclusive_scope='slug',
         auto_resume=True,
+        # it removes the project's folders in the store; the front's erasure leaves them (empty)
+        writes_store=True,
     ),
     JobKind(
         name='open_vocab_drain',

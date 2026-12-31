@@ -127,3 +127,15 @@ def test_a_file_that_vanishes_while_the_folder_is_removed_is_not_an_error(
     finish.run()
     assert not finish.folder.exists()
     assert finish.done == ['mlflow', 'rows', 'finish a project delete']
+
+
+def test_a_delete_removes_an_export_as_the_front_leaves_it(finish: Any) -> None:
+    """The front's erasure removes files only: the export's folders and the `current` link stay.
+    The worker that finishes the delete removes them, so it must be able to write the store
+    (``tests/compose/test_store_write_policy.py``)."""
+    (finish.folder / 'yolo_1' / 'labels' / 'train').mkdir(parents=True)
+    (finish.folder / 'current').symlink_to('yolo_1')
+    (finish.folder / 'data.yaml').unlink()
+    finish.run()
+    assert not finish.folder.exists()
+    assert finish.done == ['mlflow', 'rows', 'finish a project delete']
