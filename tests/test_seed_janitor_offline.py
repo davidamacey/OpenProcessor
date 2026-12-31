@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import os
 import socket
+import subprocess
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from fixtures import seed_cache
-from fixtures.seed_janitor import CacheJanitor
+from fixtures.seed_janitor import CacheJanitor, pid_alive
 
 
 if TYPE_CHECKING:
@@ -204,3 +205,12 @@ def test_a_server_start_prune_applies_the_cap_when_no_run_is_live() -> None:
 def test_a_blank_cap_variable_falls_back_to_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_TEST_SEED_CACHE_GB', '')
     assert _over_cap([])._cap_bytes() == 1.0 * 2**30
+
+
+def test_a_process_that_ended_is_not_alive_before_its_parent_has_taken_its_exit_code() -> None:
+    """A stopped round leaves its test workers so for a moment, and the seed server must go with it all the same."""
+    with subprocess.Popen(['sleep', '60']) as child:
+        assert pid_alive(child.pid)
+        child.kill()
+        os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)  # ended, and still in the table
+        assert not pid_alive(child.pid)

@@ -12,6 +12,7 @@ import os
 import socket
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -126,7 +127,13 @@ def pid_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
-    return True
+    # an ended process keeps its number until its parent takes its exit code: state Z, the first field after the name
+    # (https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html); no such file where the host has no /proc
+    try:
+        stat = Path(f'/proc/{pid}/stat').read_text()
+    except OSError:
+        return True
+    return stat.rpartition(')')[2].split()[0] != 'Z'
 
 
 def seed_lock_name(recipe_id: str, key: str) -> str:
