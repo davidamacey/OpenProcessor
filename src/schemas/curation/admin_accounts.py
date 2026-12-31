@@ -109,7 +109,7 @@ class AdminUserView(LibraryResponse):
     )
     blocked_reason: str | None = Field(
         description='A sentence naming the libraries a delete is waiting on, once the day has passed and '
-        'a library is still there (a model it shares with another library, or a running job); '
+        'a library is still there (a model it shares with a library that is not theirs, or a running job); '
         'null otherwise.'
     )
 

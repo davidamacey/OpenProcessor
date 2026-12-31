@@ -24,6 +24,7 @@ from src.services.accounts import AccountRefusalError, admin, audit, sessions
 from src.services.accounts.credentials import credential_tx
 from src.services.projects import delete as project_delete
 from src.services.sharing.forget import forget_user
+from src.services.training import model_registry
 
 
 if TYPE_CHECKING:
@@ -145,8 +146,15 @@ async def _start_deletes(
     """Ask for the delete of each library the person still owns. A library the guard refuses (a shared model,
     a running job) is reported by name and left for a later tick; a ``building`` one is waited for.
 
-    Each delete is asked with the person's row locked and read again, so a cancel comes either wholly
-    before (nothing is asked) or after (and is refused: the grace is over)."""
+    The guard refuses a library whose model is shared, so the shares among these libraries, which all go,
+    are stopped first: two that share with each other would wait on each other for good.
+
+    Each step runs with the person's row locked and read again, so a cancel comes either wholly
+    before (nothing is done) or after (and is refused: the grace is over)."""
+    async with credential_tx('stop shares between libraries') as session:
+        if not await _still_due(session, person, moment):
+            return
+        await model_registry.stop_shares_among(session, {ref.id for ref in refs})
     for ref in refs:
         if ref.status not in DELETABLE_PROJECT_STATUSES:
             continue

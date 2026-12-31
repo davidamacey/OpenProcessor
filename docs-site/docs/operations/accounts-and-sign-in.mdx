@@ -48,8 +48,9 @@ An administrator sees **Administration** in the same settings menu.
 - **Edit** a user to change the role, disable or restore them (a disabled user is signed out now), set the
   space limit, grant **Source folders** (server folders they may read in place), make a **New setup link**,
   and see or end their sessions. Deleting a user has a cancel window of seven days; once it is over, the
-  deletion can no longer be canceled. If a library cannot be deleted yet (a running job, or a model it
-  shares with another of their libraries), the Users screen says which, and the server tries again every
+  deletion can no longer be canceled. Models their libraries share with each other stop being shared, so
+  that does not hold the deletion up. If a library cannot be deleted yet (a running job, or a model it
+  shares with a library that is not theirs), the Users screen says which, and the server tries again every
   hour.
 <Screenshot name="app/admin-add-user-1440.webp" alt="The Add a user dialog" caption="Add a user: name, email, role, space limit" width={1440} height={900} />
 

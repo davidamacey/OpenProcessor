@@ -12,9 +12,12 @@ from __future__ import annotations
 
 import asyncio
 
+import psycopg
 import pytest
+from _accounts_rows import person
 
 from src.core.exceptions import RequestRejectedError
+from src.services.accounts import deletion
 from src.services.projects import delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 from tests._project_factory import create_project
@@ -272,5 +275,101 @@ def test_a_retry_of_a_deleting_project_passes_the_guard(tmp_path) -> None:
         await promoted_seed.seed()
         record = await delete_mod.delete_project(slug='cars', confirm='cars')
         assert record.status == 'deleting'
+
+    asyncio.run(_run())
+
+
+async def _share(owner: str, name: str, *consumers: str) -> None:
+    from src.db.repos import projects as projects_repo
+    from src.db.session import async_session_factory, deployment_tx
+    from src.services.training import model_registry
+
+    async with async_session_factory()() as session, deployment_tx(session, 'test'):
+        ids = {}
+        for slug in (owner, *consumers):
+            row = await projects_repo.get_by_slug(session, slug)
+            assert row is not None, slug
+            ids[slug] = row.id
+    await model_registry.set_sharing(
+        ids[owner],
+        name,
+        shared=True,
+        expected_revision=1,
+        consumers=[ids[slug] for slug in consumers],
+        requested_by='test',
+    )
+
+
+def _shares(pg) -> tuple[set[tuple[str, str]], dict[str, int]]:
+    """Every share as (model, consumer), and each model's sharing revision."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        rows = conn.execute(
+            'SELECT m.name, p.slug FROM model_shares s JOIN models m ON m.id = s.model_id '
+            'JOIN projects p ON p.id = s.consumer_project_id'
+        ).fetchall()
+        revisions = conn.execute('SELECT name, sharing_revision FROM models').fetchall()
+    return set(rows), dict(revisions)
+
+
+def test_a_deleted_persons_libraries_that_share_with_each_other_are_deleted(
+    pg, tmp_path, monkeypatch
+) -> None:
+    """The guard refuses a library whose trained model is shared, so two libraries of one person that
+    share with each other would wait on each other forever. A share with somebody else's library
+    stays and still refuses."""
+    queued: list[str] = []
+
+    async def queue(_db: object, slug: str) -> None:
+        queued.append(slug)
+
+    monkeypatch.setattr(delete_mod, 'start_project_delete', queue)
+
+    async def _run() -> None:
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        for slug in ('alpha', 'beta', 'gamma', 'theirs'):
+            await create_project(slug=slug, display_name=slug.title())
+        for slug in ('alpha', 'beta', 'gamma'):
+            _write_promote_json(tmp_path, f'{slug}__detector_v1', project=slug, shared=False)
+        await promoted_seed.seed()
+        await _share('alpha', 'alpha__detector_v1', 'beta')
+        await _share('beta', 'beta__detector_v1', 'alpha')
+        await _share('gamma', 'gamma__detector_v1', 'alpha', 'theirs')
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            leaving = person(conn, state='deleting')
+            public_id = conn.execute(
+                "UPDATE users SET delete_after = now() - interval '1 minute' "
+                'WHERE user_key = %s RETURNING id',
+                (leaving,),
+            ).fetchall()[0][0]
+            staying = person(conn)
+            for slug, key in (
+                ('alpha', leaving),
+                ('beta', leaving),
+                ('gamma', leaving),
+                ('theirs', staying),
+            ):
+                # a create gives the library to the install owner; hand it over
+                conn.execute(
+                    'UPDATE project_members SET user_key = %s '
+                    'WHERE project_id = (SELECT id FROM projects WHERE slug = %s)',
+                    (key, slug),
+                )
+
+        report = await deletion.run_due()
+
+        assert report.started.get(public_id) == ['alpha', 'beta'], report.blocked
+        assert queued == ['alpha', 'beta']
+        assert report.blocked[public_id] == ['gamma']
+        shares, revisions = _shares(pg)
+        assert shares == {('gamma__detector_v1', 'theirs')}
+        with pytest.raises(RequestRejectedError) as exc_info:
+            await delete_mod.delete_project(slug='gamma', confirm='gamma')
+        assert 'is shared with theirs. Stop sharing it first.' in exc_info.value.detail['message']
+
+        again = await deletion.run_due()
+
+        assert again.blocked[public_id] == ['gamma']
+        assert _shares(pg) == (shares, revisions)
 
     asyncio.run(_run())

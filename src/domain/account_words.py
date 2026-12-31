@@ -255,8 +255,8 @@ PERSON_NOT_FOUND: Final[str] = 'There is no such person.'
 
 DELETE_BLOCKED: Final[str] = (
     'Deleting this person is waiting on {libraries}. A job still running, or a model one of their libraries '
-    'shares with another, holds it up; the server tries again every hour. If it stays, the server log names '
-    'the reason (user_delete_blocked).'
+    'shares with a library that is not theirs, holds it up; the server tries again every hour. If it stays, '
+    'the server log names the reason (user_delete_blocked).'
 )
 """Served on an admin's view of a person whose grace has ended while libraries are still there
 (``{libraries}`` is their names, comma separated)."""

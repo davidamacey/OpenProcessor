@@ -21,6 +21,7 @@ from src.domain.account_words import DELETE_BLOCKED
 from src.services.accounts import AccountRefusalError, audit, deletion
 from src.services.periodic import accounts as accounts_tick
 from src.services.projects import delete as project_delete
+from src.services.training import model_registry
 
 
 if TYPE_CHECKING:
@@ -264,8 +265,12 @@ class _Projects:
         async def held(_cls: int, _obj: int = 0) -> AsyncIterator[bool]:
             yield True
 
+        async def stop_shares_among(_session: object, _project_ids: set[uuid.UUID]) -> None:
+            return None
+
         monkeypatch.setattr(project_delete, 'delete_project', delete_project)
         monkeypatch.setattr(project_delete, 'start_project_delete', start_project_delete)
+        monkeypatch.setattr(model_registry, 'stop_shares_among', stop_shares_among)
         monkeypatch.setattr(deletion, 'async_session_factory', lambda: Factory())
         monkeypatch.setattr(accounts_tick, 'tick_lock', held)
 
