@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from src.services.curation.assist.box_attributes import box_attributes_chunk
 from src.services.curation.assist.chunk import ChunkOutcome, process_chunk
 from src.services.curation.assist.verify import verify_chunk
+from src.services.labeling.vlm_models import VlmRequestRejectedError
 
 
 if TYPE_CHECKING:
@@ -80,16 +81,23 @@ async def ask_sample(
 
     ``should_stop`` is checked as each chunk gets its turn on ``semaphore``; a chunk
     that has not started then is skipped, one in flight finishes. ``on_chunk`` gets the
-    size of each chunk that completed (a coroutine function is awaited). A failing chunk
-    cancels the others and its error is the one raised."""
+    size of each chunk that completed (a coroutine function is awaited). A refusal by the
+    provider stops the taking of new chunks and is raised once the chunks in flight have been
+    written: they are paid for. Any other failing chunk cancels the others and its error is the
+    one raised."""
     size = max(1, images_per_call)
     chunks = [ids[i : i + size] for i in range(0, len(ids), size)]
+    refusals: list[VlmRequestRejectedError] = []
 
     async def gated(chunk: list[str]) -> ChunkOutcome | None:
         async with semaphore:
-            if should_stop():
+            if refusals or should_stop():
                 return None
-            out = await _chunk(ctx, chunk, actions=actions, box_ids=box_ids, meta=meta)
+            try:
+                out = await _chunk(ctx, chunk, actions=actions, box_ids=box_ids, meta=meta)
+            except VlmRequestRejectedError as exc:
+                refusals.append(exc)
+                return None
             if on_chunk is not None:
                 reported = on_chunk(len(chunk))
                 if inspect.isawaitable(reported):
@@ -101,6 +109,8 @@ async def ask_sample(
             tasks = [group.create_task(gated(c)) for c in chunks]
     except ExceptionGroup as failed:
         raise failed.exceptions[0] from failed
+    if refusals:
+        raise refusals[0]
     return _sum([r for t in tasks if (r := t.result()) is not None])
 
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock
@@ -19,6 +20,8 @@ from curation.vlm_record_world import VlmWorld, item
 from curation.vlm_refusing_endpoint import RefusingEndpoint, jpeg
 from src.domain.job_failure import JobFailedError
 from src.services.labeling.vlm_attributes import AttributeSpec
+from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError
+from src.services.labeling.vlm_models import ItemCrop, VlmRequestRejectedError
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
@@ -103,6 +106,83 @@ async def test_a_rerun_over_only_refused_pictures_completes(
     assert len(endpoint.calls) == 4  # together, alone, alone, one probe
 
 
+class _RefusesFirst(RefusingEndpoint):
+    """The call holding ``a`` is refused at once; the others are answered a little later."""
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        response = super().__call__(request)
+        if 'a' not in self.calls[-1]:
+            await asyncio.sleep(0.05)
+        return response
+
+
+@pytest.mark.asyncio
+async def test_an_assist_run_keeps_the_chunks_in_flight_when_one_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.curation.assist import chunk, runner
+
+    ids = list('abcdefghij')
+    written: list[str] = []
+    endpoint = _RefusesFirst(failing={'a': 402})
+    prepared = SimpleNamespace(
+        vlm=SimpleNamespace(endpoint=None),
+        pack_name=None,
+        pack_revision=None,
+        pack=GENERIC_ITEM_PACK,
+        scope=SimpleNamespace(sampled_ids=ids, box_ids=None),
+        images_per_call=2,
+    )
+
+    async def read_crops(wanted: list[str]) -> dict[str, str]:
+        return {cid: cid for cid in wanted}
+
+    async def chunk_crops(found: dict[str, str], _ctx: Any) -> list[Any]:
+        return [ItemCrop(img_id=cid, jpeg_bytes=jpeg(cid)) for cid in found]
+
+    async def nothing_locked(wanted: list[str]) -> tuple[list[str], list[str]]:
+        return wanted, []
+
+    async def write(_meta: Any, rows: Any, _crops: Any) -> int:
+        written.extend(rows)
+        return len(rows)
+
+    async def prepare(request: Any, *_a: Any, **_k: Any) -> SimpleNamespace:
+        prepared.request = request
+        return prepared
+
+    monkeypatch.setattr(runner, 'prepare_queued', prepare)
+    monkeypatch.setattr(runner, 'ResolvedScope', SimpleNamespace(model_validate=lambda _s: None))
+    monkeypatch.setattr(runner, 'get_vlm_labeler', lambda *_a, **_k: endpoint.labeler())
+    monkeypatch.setattr(chunk, 'read_crops', read_crops)
+    monkeypatch.setattr(chunk, 'chunk_crops', chunk_crops)
+    monkeypatch.setattr(chunk, 'split_by_class_lock', nothing_locked)
+    monkeypatch.setattr(chunk, 'write_vlm_opinions', AsyncMock(return_value=0))
+    monkeypatch.setattr(chunk, 'write_assist_answers', write)
+    registry = InMemoryRegistry()
+    registry.seed_rows([{'class_id': 7, 'class_name': 'widget'}])
+    use_registry(registry)
+    ctx = SimpleNamespace(
+        job_id=uuid.UUID(int=1),
+        params={
+            'request': {
+                'target': {'kind': 'cluster', 'cluster_uid': str(uuid.UUID(int=2))},
+                'actions': ['classify'],
+            },
+            'resolved': {},
+            'sampled_ids': ids,
+        },
+        progress=AsyncMock(),
+        cancelled=lambda: False,
+    )
+
+    with pytest.raises(VlmRequestRejectedError, match='HTTP 402'):
+        await runner.run_assist(cast('Any', ctx))
+
+    assert sorted(written) == list('cdefgh')
+    assert len(endpoint.calls) == 4  # the chunks in flight; the fifth is not asked
+
+
 PACK = dataclasses.replace(
     GENERIC_ITEM_PACK,
     attributes=[
@@ -138,7 +218,6 @@ async def test_an_attribute_only_run_counts_the_refused_items(
         return {cid: cid for cid in ids}
 
     async def chunk_crops(found: dict[str, str], _ctx: Any) -> list[Any]:
-        from src.services.labeling.vlm_models import ItemCrop
 
         return [ItemCrop(img_id=cid, jpeg_bytes=jpeg(cid)) for cid in found]
 
@@ -193,3 +272,38 @@ async def test_a_box_attribute_run_counts_the_refused_boxes(
     )
 
     assert (out.predicted, out.failed) == (2, 1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('call', ['assist_batch', 'attributes_batch'])
+async def test_an_endpoint_that_goes_away_mid_batch_costs_only_the_calls_not_sent(
+    call: str,
+) -> None:
+    checks = 0
+
+    async def egress_check() -> None:
+        nonlocal checks
+        checks += 1
+        if checks == 2:
+            msg = 'gone'
+            raise VlmEndpointUnavailableError(msg)
+
+    endpoint = _Attributes()
+    labeler = endpoint.labeler(
+        pack=dataclasses.replace(
+            PACK, assist_system='s', assist_user_template='{class_list}{attribute_block}{n_images}'
+        ),
+        max_images_per_call=1,
+        egress_check=egress_check,
+    )
+    crops = [ItemCrop(img_id=c, jpeg_bytes=jpeg(c)) for c in ('a', 'b', 'c')]
+    args = (['widget'],) if call == 'assist_batch' else ()
+
+    preds = await getattr(labeler, call)(crops, *args)
+
+    assert [(p.img_id, p.failure) for p in preds] == [
+        ('a', None),
+        ('b', 'request_failed'),
+        ('c', None),
+    ]
+    assert len(endpoint.calls) == 2

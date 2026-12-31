@@ -11,8 +11,6 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-import httpx
-
 from src.core.logging import get_logger
 from src.services.labeling.vlm_attributes import (
     AppliesTo,
@@ -23,7 +21,11 @@ from src.services.labeling.vlm_attributes import (
 )
 from src.services.labeling.vlm_client import extract_message_content, extract_reasoning_content
 from src.services.labeling.vlm_labeler_classify import ClassifyOps
-from src.services.labeling.vlm_labeler_core import _RESULTS_ENVELOPE, class_call_content
+from src.services.labeling.vlm_labeler_core import (
+    _RESULTS_ENVELOPE,
+    CHAT_CALL_ERRORS,
+    class_call_content,
+)
 from src.services.labeling.vlm_models import ItemCrop, VlmAttributesPrediction, VlmClassPrediction
 from src.services.labeling.vlm_refusals import PictureSplit, refused_attributes, refused_class
 from src.services.labeling.vlm_reply_parse import (
@@ -125,7 +127,7 @@ class AssistOps(ClassifyOps):
         }
         try:
             response = await self._post_chat(payload)
-        except (httpx.HTTPError, ValueError) as exc:
+        except CHAT_CALL_ERRORS as exc:
             logger.error(
                 'vlm_labeler.assist_chunk_failed',
                 chunk_size=len(chunk),
@@ -178,7 +180,7 @@ class AssistOps(ClassifyOps):
         }
         try:
             response = await self._post_chat(payload)
-        except (httpx.HTTPError, ValueError) as exc:
+        except CHAT_CALL_ERRORS as exc:
             logger.error(
                 'vlm_labeler.attributes_chunk_failed',
                 chunk_size=len(chunk),
