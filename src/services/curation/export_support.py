@@ -554,10 +554,12 @@ def allocate_export_dir(parent_key: str, now: datetime) -> str:
 
 
 class ExportNameTakenError(Exception):
-    """The name a person chose already holds an export."""
+    """The name a person chose holds an export, or what an unfinished one left."""
 
     def __init__(self, name: str) -> None:
-        super().__init__(f'an export named {name!r} already exists; choose another name')
+        super().__init__(
+            f'an export named {name!r} already exists or was left unfinished; choose another name'
+        )
 
 
 def claim_export_dir(parent_key: str, custom_key: str | None, now: datetime) -> str:

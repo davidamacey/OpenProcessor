@@ -215,7 +215,7 @@ async def test_an_export_name_in_use_is_refused_and_the_export_is_left_whole(
 
     assert refused.value.status_code == 409
     assert cast('dict[str, str]', refused.value.detail)['error'] == 'export_name_taken'
-    assert 'choose another name' in str(refused.value.detail)
+    assert 'already exists or was left unfinished; choose another name' in str(refused.value.detail)
     assert resolve_current_export_dir() == first
     assert _contents(first) == before
 
