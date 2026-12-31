@@ -255,13 +255,13 @@ class VlmRequestRejectedError(Exception):
     calling the endpoint unreachable would both be false. 5xx and timeouts are not this."""
 
     def __init__(
-        self, status: int, upstream_message: str, request_params: Mapping[str, Any] | None = None
+        self, status: int, upstream_message: str, request: Mapping[str, Any] | None = None
     ) -> None:
         super().__init__(f'HTTP {status}: {upstream_message}')
         self.status = status
         self.upstream_message = upstream_message
-        #: The refused request without its messages: what a picture probe sends again.
-        self.request_params = dict(request_params or {})
+        #: The refused request: what a picture probe sends again, with other pictures.
+        self.request = dict(request or {})
 
     @property
     def may_be_the_picture(self) -> bool:

@@ -75,15 +75,27 @@ CHAT_CALL_ERRORS: tuple[type[Exception], ...] = (
 CHAT_ERRORS_AND_REFUSAL: tuple[type[Exception], ...] = (*CHAT_CALL_ERRORS, VlmRequestRejectedError)
 
 
-#: ``response_format: json_object`` needs the word "JSON" in the messages
-#: (https://developers.openai.com/api/docs/guides/structured-outputs, JSON mode).
-_PICTURE_PROBE_ASK = 'Reply with this JSON object: {"ok": true}'
-
-
 @cache
 def _neutral_picture_url() -> str:
     """A 64 px gray JPEG, made once: what the picture probe sends instead of a crop."""
     return f'data:image/jpeg;base64,{_b64_jpeg(solid_jpeg((128, 128, 128)))}'
+
+
+def _with_neutral_pictures(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """``payload``, a chat request, with every picture in it replaced by the neutral one."""
+
+    def neutral(part: dict[str, Any]) -> dict[str, Any]:
+        if part.get('type') != 'image_url':
+            return part
+        return {**part, 'image_url': {**part['image_url'], 'url': _neutral_picture_url()}}
+
+    messages = [
+        {**m, 'content': [neutral(part) for part in m['content']]}
+        if isinstance(m['content'], list)
+        else m
+        for m in payload['messages']
+    ]
+    return {**payload, 'messages': messages}
 
 
 # vLLM's ``json_object`` grammar only admits an object, so every batched
@@ -343,16 +355,11 @@ class VlmLabelerCore:
 
     # ----- public API -----
 
-    async def accepts_a_picture(self, request_params: Mapping[str, Any]) -> bool:
-        """Whether the refused call gets through with a neutral picture in place of the crops:
-        ``request_params`` is that call without its messages, so a rejected parameter, a model
-        without vision, a bad key and a used-up limit all fail here too. Only then is the refusal
-        held against the pictures. One try."""
-        content = [
-            {'type': 'text', 'text': _PICTURE_PROBE_ASK},
-            {'type': 'image_url', 'image_url': {'url': _neutral_picture_url()}},
-        ]
-        payload = {**request_params, 'messages': [{'role': 'user', 'content': content}]}
+    async def accepts_a_picture(self, refused: Mapping[str, Any]) -> bool:
+        """Whether ``refused``, a refused call, gets through with only its pictures replaced by a
+        neutral one. A refusal of its words, a parameter, the model, the key or the account fails
+        here too; only otherwise is it held against the pictures. One try."""
+        payload = _with_neutral_pictures(refused)
         with capture_chat():  # the probe is not part of an exchange a caller is recording
             try:
                 await self._post_chat(payload, attempts=1, record_usage=False)

@@ -118,13 +118,14 @@ async def test_the_probe_is_the_refused_call_with_a_neutral_picture(
     await vlm_batch.run_label_batch(endpoint.labeler(), ['c1'])
 
     call, probe = endpoint.payloads
-    assert {k: v for k, v in probe.items() if k != 'messages'} == {
-        k: v for k, v in call.items() if k != 'messages'
-    }
+    text, picture = probe['messages'][-1]['content'][0], probe['messages'][-1]['content'][-1]
+    url = picture['image_url']['url']
+    sent = call['messages'][-1]['content'][-1]['image_url']['url']
+    assert url != sent
+    assert json.loads(json.dumps(probe).replace(url, sent)) == call  # nothing else differs
     assert probe['response_format'] == {'type': 'json_object'}
-    text, picture = probe['messages'][0]['content']
-    assert 'JSON' in text['text']  # json_object needs the word (OpenAI, JSON mode)
-    image = Image.open(io.BytesIO(base64.b64decode(picture['image_url']['url'].partition(',')[2])))
+    assert text['type'] == 'text'
+    image = Image.open(io.BytesIO(base64.b64decode(url.partition(',')[2])))
     assert (image.format, image.size, image.getpixel((0, 0))) == ('JPEG', (64, 64), (128, 128, 128))
 
 

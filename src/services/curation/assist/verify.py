@@ -143,7 +143,7 @@ async def verify_chunk(
     if not out.verify_boxes:
         if endpoint_refusal is not None:
             raise endpoint_refusal
-        if refusals and not await labeler.accepts_a_picture(refusals[0].request_params):
+        if refusals and not await labeler.accepts_a_picture(refusals[0].request):
             raise refusals[0]
     if verdicts_by_key:
         _written, skipped = await write_verdicts(

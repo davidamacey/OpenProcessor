@@ -222,8 +222,12 @@ _RETRYABLE_4XX = frozenset({408, 429})
 _UPSTREAM_MESSAGE_CHARS = 500
 
 #: The codes of a 429 that waiting does not end, used-up credit or a spend limit, as ``error.code``
-#: or ``error.type`` (https://developers.openai.com/api/docs/guides/error-codes) or as
-#: ``error.details.error_code`` (https://platform.claude.com/docs/en/api/errors).
+#: or ``error.type`` (https://developers.openai.com/api/docs/guides/error-codes).
+#: ``error.details.error_code`` is documented for Claude's Messages API only
+#: (https://platform.claude.com/docs/en/api/errors). Its OpenAI compatibility endpoint, the one
+#: called here, keeps OpenAI's error format
+#: (https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk), so a Claude spend
+#: cap may carry no code there and is then retried like any 429.
 _FINAL_429_CODES = frozenset(
     {
         'credit_balance_exhausted',
@@ -380,8 +384,7 @@ async def post_chat_with_retry(
         resp = _as_status(await client.post(url, headers=headers, json=payload))
         if _is_refusal(resp):
             # The provider refused this request: say so, and do not retry it.
-            params = {k: v for k, v in payload.items() if k != 'messages'}
-            raise VlmRequestRejectedError(resp.status_code, _upstream_message(resp), params)
+            raise VlmRequestRejectedError(resp.status_code, _upstream_message(resp), payload)
         # 5xx, 408 and 429 raise HTTPStatusError, which the retry below picks up.
         resp.raise_for_status()
         typed: dict[str, Any] = resp.json()

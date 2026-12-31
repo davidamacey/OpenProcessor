@@ -1,5 +1,6 @@
 """Which refused or failed chat calls are sent again, as the providers document it: a 429 for used-up
-credit or a spend limit never is (https://developers.openai.com/api/docs/guides/error-codes,
+credit or a spend limit never is (https://developers.openai.com/api/docs/guides/error-codes; the
+``details.error_code`` case is the form of Claude's Messages API,
 https://platform.claude.com/docs/en/api/errors), and a 429 or 503 that names a wait is waited for."""
 
 from __future__ import annotations

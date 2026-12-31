@@ -36,6 +36,14 @@ class RefusingEndpoint:
     """Any request with this parameter is refused with 400 (a ``response_format`` it lacks)."""
     no_pictures: bool = False
     """Any request holding a picture is refused with 400 (a model without vision)."""
+    refuses_text: str | None = None
+    """A request whose prompt holds these words is refused with ``picture_status``, whatever its
+    pictures (a flagged class name, a class list longer than the context)."""
+    refuses_above: tuple[int, int] | None = None
+    """``(max_tokens, status)``: a request asking for more than that gets ``status`` (a balance
+    or a rate limit that holds a small call and not a large one)."""
+    visible: bool = True
+    """What the replies say about a region being visible."""
     error_in_200: dict[str, Any] | None = None
     """Every request is answered 200 with this ``error`` object and no ``choices``."""
     payloads: list[dict[str, Any]] = field(default_factory=list)
@@ -52,20 +60,9 @@ class RefusingEndpoint:
             if part['type'] == 'image_url'
         ]
         self.calls.append(names)
-        if self.status is not None:
-            return self._error(self.status, 'the provider says no')
-        if self.runs_out is not None and self.answered >= self.runs_out[0]:
-            status = self.runs_out[1]
-            extra = self.body_429 if status == 429 else {}
-            return self._error(status, 'the provider says no', **extra)
-        if self.down & set(names):
-            raise httpx.ConnectError('down', request=request)
-        if (self.no_pictures and names) or (self.refuses_param in payload):
-            return self._error(400, 'the provider does not take this')
-        if self.error_in_200 is not None:
-            return httpx.Response(200, json={'error': self.error_in_200})
-        if self.bad & set(names):
-            return self._error(self.picture_status, 'the provider refuses this image')
+        refusal = self._refusal(payload, names, request)
+        if refusal is not None:
+            return refusal
         for name, failure in self.failing.items():
             if name in names:
                 if isinstance(failure, int):
@@ -79,12 +76,36 @@ class RefusingEndpoint:
                 'img': i,
                 'class': 'widget',
                 'confidence': 'high',
-                'region_visible': True,
+                'region_visible': self.visible,
                 'region_boxes': [],
             }
             for i, _ in enumerate(names, start=1)
         ]
         return self._reply(json.dumps({'results': entries} if len(names) > 1 else entries[0]))
+
+    def _refusal(
+        self, payload: dict[str, Any], names: list[str], request: httpx.Request
+    ) -> httpx.Response | None:
+        """The answer of a request that is not served, else ``None``."""
+        if self.status is not None:
+            return self._error(self.status, 'the provider says no')
+        if self.runs_out is not None and self.answered >= self.runs_out[0]:
+            status = self.runs_out[1]
+            extra = self.body_429 if status == 429 else {}
+            return self._error(status, 'the provider says no', **extra)
+        if self.down & set(names):
+            raise httpx.ConnectError('down', request=request)
+        if (self.no_pictures and names) or (self.refuses_param in payload):
+            return self._error(400, 'the provider does not take this')
+        if self.refuses_text is not None and self.refuses_text in _prompt(payload):
+            return self._error(self.picture_status, 'the provider refuses this text')
+        if self.refuses_above is not None and payload['max_tokens'] > self.refuses_above[0]:
+            return self._error(self.refuses_above[1], 'the provider says no')
+        if self.error_in_200 is not None:
+            return httpx.Response(200, json={'error': self.error_in_200})
+        if self.bad & set(names):
+            return self._error(self.picture_status, 'the provider refuses this image')
+        return None
 
     @staticmethod
     def _error(status: int, message: str, **extra: Any) -> httpx.Response:
@@ -109,6 +130,16 @@ class RefusingEndpoint:
 def _name(data_url: str) -> str:
     raw = base64.b64decode(data_url.partition(',')[2])
     return 'neutral' if raw.startswith(b'\xff\xd8') else raw.decode()[len('jpeg-') :]
+
+
+def _prompt(payload: dict[str, Any]) -> str:
+    """Every word of the request's text parts."""
+    texts: list[str] = []
+    for message in payload['messages']:
+        content = message['content']
+        parts = content if isinstance(content, list) else [{'type': 'text', 'text': content}]
+        texts += [part['text'] for part in parts if part['type'] == 'text']
+    return '\n'.join(texts)
 
 
 def jpeg(name: str) -> bytes:

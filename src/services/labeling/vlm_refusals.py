@@ -5,7 +5,7 @@ A call of several pictures refused with a status that may be about a picture
 otherwise (a refusal of the endpoint, a timeout, a 5xx, a 429) is not raised while calls beside it
 run, or their paid answers would be lost: its pictures read as not sent, and the failure is raised
 only when the batch got no answer at all. A refusal is held against its pictures only when the same
-request with a neutral picture gets through (one probe per batch), however many pictures it hit.
+request with neutral pictures gets through (one probe per batch), however many pictures it hit.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ async def _pictures_are_to_blame(
         raise endpoint[0]
     if not pictures:
         return False
-    if not endpoint and await accepts_a_picture(pictures[0].request_params):
+    if not endpoint and await accepts_a_picture(pictures[0].request):
         return True
     if not answered:
         raise pictures[0]
