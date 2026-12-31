@@ -590,22 +590,6 @@ async def test_the_result_names_the_media_seconds_the_jobs_page_rates_by() -> No
     assert result.result['media_s'] == 90.0
 
 
-@pytest.fixture
-def no_database(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The transaction the follow-ups are written in, for a test that fakes the start itself."""
-
-    @contextlib.asynccontextmanager
-    async def session() -> Any:
-        yield object()
-
-    @contextlib.asynccontextmanager
-    async def tx(_session: Any, _project: uuid.UUID) -> Any:
-        yield
-
-    monkeypatch.setattr(analyse_ports, 'async_session_factory', lambda: session)
-    monkeypatch.setattr(analyse_ports, 'project_tx', tx)
-
-
 class _Starts:
     """Records what the follow-up start helper was asked, and answers busy for the kinds it is told."""
 
@@ -623,7 +607,6 @@ IMAGE = uuid.UUID(int=2)
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures('no_database')
 async def test_a_second_run_of_one_video_at_one_version_queues_its_own_follow_ups(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -639,7 +622,6 @@ async def test_a_second_run_of_one_video_at_one_version_queues_its_own_follow_up
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures('no_database')
 async def test_the_storyboard_follows_the_analysis_with_the_same_scope_as_the_daily_catch_up(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -654,7 +636,6 @@ async def test_the_storyboard_follows_the_analysis_with_the_same_scope_as_the_da
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures('no_database')
 async def test_the_prompt_job_follows_the_analysis_only_when_the_choice_runs_prompts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -674,7 +655,6 @@ async def test_the_prompt_job_follows_the_analysis_only_when_the_choice_runs_pro
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures('no_database')
 async def test_a_refused_video_is_not_followed_by_the_prompt_job(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -687,7 +667,6 @@ async def test_a_refused_video_is_not_followed_by_the_prompt_job(
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures('no_database')
 async def test_a_follow_up_met_by_a_live_job_is_named_busy_and_any_other_refusal_is_raised(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -706,7 +685,6 @@ async def test_a_follow_up_met_by_a_live_job_is_named_busy_and_any_other_refusal
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures('no_database')
 async def test_a_refused_video_is_followed_by_its_captions_job_alone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -974,11 +952,9 @@ class _AwayBroker:
     """The jobs service over a fake transaction, with a message broker that refuses every message."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.inserted: list[tuple[str, int]] = []
-        """``(kind, number of the transaction it was inserted in)``."""
+        self.inserted: list[str] = []
         self.refused: list[tuple[str, bool]] = []
         """``(kind, whether a transaction was still open when the message was tried)``."""
-        self.transactions = 0
         self.open = False
 
         @contextlib.asynccontextmanager
@@ -987,7 +963,6 @@ class _AwayBroker:
 
         @contextlib.asynccontextmanager
         async def tx(_session: Any, _project: uuid.UUID) -> Any:
-            self.transactions += 1
             self.open = True
             try:
                 yield
@@ -995,7 +970,7 @@ class _AwayBroker:
                 self.open = False
 
         async def insert(_session: Any, kind: str, _project: Any, **_fields: Any) -> Any:
-            self.inserted.append((kind, self.transactions))
+            self.inserted.append(kind)
             job: Any = SimpleNamespace(id=uuid.uuid4(), kind=kind)
             return jobs_service.StartResult(job, True)
 
@@ -1003,10 +978,9 @@ class _AwayBroker:
             self.refused.append((kind, self.open))
             raise task_queue.QueueUnavailableError('the broker does not answer')
 
-        for module in (analyse_ports, runner):
-            monkeypatch.setattr(module, 'async_session_factory', lambda: session)
-        for module in (analyse_ports, jobs_service):
-            monkeypatch.setattr(module, 'project_tx', tx, raising=False)
+        monkeypatch.setattr(runner, 'async_session_factory', lambda: session)
+        for module in (runner, jobs_service):
+            monkeypatch.setattr(module, 'project_tx', tx)
         monkeypatch.setattr(jobs_service, '_insert', insert)
         monkeypatch.setattr(jobs_service, 'wake', lambda _project: None)
         monkeypatch.setattr(jobs_service.dispatching, 'dispatch', dispatch_message)
@@ -1034,6 +1008,5 @@ async def test_a_broker_that_is_away_leaves_the_follow_up_jobs_queued_and_the_an
     assert result.result is not None
     queued = result.result['follow_ups']['queued']
     assert {storyboard_job.KIND, 'library_video_captions'} <= set(queued)
-    assert [kind for kind, _tx in broker.inserted] == queued
-    assert len({tx for _kind, tx in broker.inserted}) == 1, 'all in one transaction'
+    assert broker.inserted == queued
     assert broker.refused == [(kind, False) for kind in queued], 'sent only after the commit'

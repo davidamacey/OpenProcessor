@@ -30,8 +30,8 @@ from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.engine import current_async_engine, get_sync_engine, run_with_tick_engine
 from src.db.repos import projects as projects_repo, tick_locks
-from src.db.session import async_session_factory, sync_deployment_tx, system_actor
-from src.services.jobs.service import start_job
+from src.db.session import async_session_factory, project_tx, sync_deployment_tx, system_actor
+from src.services.jobs.service import Outbox, start_job
 from src.services.projects.records import record_from_row
 from src.utils.maintenance_state import tick_held
 
@@ -40,10 +40,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 
-    from sqlalchemy.ext.asyncio import AsyncSession
-
     from src.config.projects import ProjectRecord
-    from src.services.jobs.service import Outbox
 
 logger = get_logger(__name__)
 
@@ -130,33 +127,39 @@ async def start_job_or_busy(
     params: Mapping[str, Any] | None = None,
     requested_by: str = BEAT_REQUESTER,
     parent_job_id: uuid.UUID | None = None,
-    within: tuple[AsyncSession, Outbox] | None = None,
+    new_only: bool = False,
 ) -> bool:
     """Start ``kind`` as the beat (or as a job's follow-up: ``requested_by`` and ``parent_job_id``);
     ``False`` when a job of its exclusive group is already live.
 
     The idempotency ``key`` carries the tick's time slot (or the parent job's id), so a message
-    delivered twice starts one job. With ``within``, a session inside the project's transaction and that
-    transaction's outbox, the row is inserted there and the caller sends it after the commit.
+    delivered twice starts one job; with ``new_only`` such a repeat answers ``False`` too.
+
+    A project job's row is committed before its message is sent (:class:`~src.services.jobs.service.Outbox`):
+    with the broker away it stays ``queued`` for the reaper, so work that has no other start is not
+    lost. A deployment-wide job has no outbox: its start answers 503 ``queue_unavailable``.
     """
-    session_of = async_session_factory()() if within is None else nullcontext(within[0])
-    async with session_of as session:
+    outbox = None if project_id is None else Outbox()
+    async with async_session_factory()() as session:
         try:
-            await start_job(
-                session,
-                kind,
-                project_id,
-                params=params or {},
-                parent_job_id=parent_job_id,
-                requested_by=requested_by,
-                idempotency_key=key,
-                outbox=None if within is None else within[1],
-            )
+            async with nullcontext() if project_id is None else project_tx(session, project_id):
+                started = await start_job(
+                    session,
+                    kind,
+                    project_id,
+                    params=params or {},
+                    parent_job_id=parent_job_id,
+                    requested_by=requested_by,
+                    idempotency_key=key,
+                    outbox=outbox,
+                )
         except RequestRejectedError as exc:
             if isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy':
                 return False
             raise
-    return True
+        if outbox is not None and project_id is not None:
+            await outbox.send(session, project_id)
+    return started.created if new_only else True
 
 
 def run_periodic[T](name: str, body: Awaitable[T]) -> T | None:
