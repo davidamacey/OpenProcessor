@@ -107,15 +107,18 @@ def test_an_engine_an_install_had_to_build_is_saved_once(store: Path, tmp_path: 
     half = models / 'det/1/trt/half'
     half.mkdir()
     (half / 'engine.json').write_text('{}')
-    before = set(files(store))
+    before = files(store)
     done = lib_shell(STORE_LIB + f'engine_store_save {store} {models} here')
     assert done.returncode == 0, done.stderr
-    assert set(files(store)) - before == {
-        'det/1/trt/new/engine.json',
-        'det/1/trt/new/engine.plan',
-    }
-    assert (store / 'det/1/trt/k1/engine.plan').read_text() == 'k1 plan'
-    assert not list(store.rglob('.new-*'))
+    assert files(store) == before, 'a device test reads every engine of the store'
+    kept = store.with_name('store-installs')
+    assert files(kept) == ['det/1/trt/new/engine.json', 'det/1/trt/new/engine.plan']
+    # the next install gets it, and a second save changes nothing
+    target = tmp_path / 'next' / 'models'
+    assert seed(store, target, 'det').returncode == 0
+    assert (target / 'det/1/trt/new/engine.plan').read_text() == 'new plan'
+    again = lib_shell(STORE_LIB + f'engine_store_save {store} {target} here')
+    assert '0 new engines' in again.stdout, again.stderr
 
 
 def test_a_store_that_is_not_there_stops_the_step(tmp_path: Path) -> None:

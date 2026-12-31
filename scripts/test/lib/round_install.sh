@@ -78,20 +78,17 @@ _engine_store() { [[ -n ${ROUND_TRUE_FRESH:-} ]] || input_value OP_TRT_TEST_MODE
 
 # _engines_step seed DIR GPU TIERS [LEFT_OUT] | save DIR: the step before and after an installer run of the install in
 # DIR; an install that runs the installer again has the step again, since `--prune` took the engines of other batch sizes
-# away. LEFT_OUT is a model the install makes itself. The view of the 12 GB card's profile
-# (_card_models, round_stacks.sh) is read second: its batch sizes need engines of their own.
+# away. LEFT_OUT is a model the install makes itself.
 _engines_step() {
-    local store view lib='source scripts/test/lib/engine_store.sh'
+    local store lib='source scripts/test/lib/engine_store.sh'
     store=$(_engine_store)
     [[ -n $store ]] || return 0
     if [[ $1 == save ]]; then
         step_sh engines-save 1800 "$lib && engine_store_save $(_words "$store" "$2/models" "$CUR_TIER")"
         return 0
     fi
-    view=$(_card_models)
-    step_sh engines-seed 1800 "$lib && names=\$(engine_store_models $(_words "$4")) && mapfile -t names < <(grep -vx $(_words -- "${5:-none}")<<< \"\$names\") && for store in $(_words \
-        "$store" "$view"); do [[ -d \$store || \$store != $(_words "$view")]] || continue; engine_store_seed \"\$store\" $(_words \
-            "$2/models" "$3")\"\${names[@]}\" || exit 1; done; echo $(_words "seeded for $CUR_TIER")"
+    step_sh engines-seed 1800 "$lib && names=\$(engine_store_models $(_words "$4")) && mapfile -t names < <(grep -vx $(_words -- "${5:-none}")<<< \"\$names\") && engine_store_seed $(_words \
+        "$store" "$2/models" "$3")\"\${names[@]}\" && echo $(_words "seeded for $CUR_TIER")"
 }
 
 # _seed_faces_args: the face set the seed folder takes its person from, as words, one per line (none when unset:

@@ -181,8 +181,8 @@ Tier `py-gpu` runs the real segmenter beside the engine of card 1, on card `OP_R
 
 Every install of a round starts with the converted models and the TensorRT engines of its card, copied from the model
 repository of the device tests (`OP_TRT_TEST_MODELS` and its `-small` view; it may be on a network disk). The installer
-checks them as it checks its own, builds what is missing or does not fit, and the round saves a new engine there, so no
-engine is built twice. The plate detector of the 0.7.0 install is the exception: the upgrade converts and builds it. The
+checks them as it checks its own, builds what is missing or does not fit, and the round keeps a new engine beside it (the
+folder's name with `-installs`), so no engine is built twice. The plate detector of the 0.7.0 install is the exception: the upgrade converts and builds it. The
 last round before a publish runs with `--true-fresh`, so its installs convert and build everything as a new user's do,
 and nothing of it is saved; it also downloads one small model from its publisher into an empty folder, since every install
 reads the model store. The published model files never

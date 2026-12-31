@@ -2,8 +2,9 @@
 # The converted models and the TensorRT engines of our cards, one copy for every round: the model repository the
 # device tests read (input OP_TRT_TEST_MODELS, usually on a network disk). Before an installer run a test install gets
 # the models it would convert and the engines of its own card in its models/ folder; after it, an engine the install had
-# to build is added to the store, so no engine is built twice. The installer still decides: export/install_weights.py
-# keeps a pair only when its manifest names the pinned source and the file's hash is right, and
+# to build is kept in STORE-installs, so no engine is built twice. Not in STORE itself: a device test reads every engine
+# of a model there, and an install of another profile needs other batch sizes. The installer still decides:
+# export/install_weights.py keeps a pair only when its manifest names the pinned source and the file's hash is right, and
 # export/trt/build_engines.py keeps an engine only when it fits the model, the card, TensorRT and the settings
 # (engine_key.check_engine). Whatever does not fit is made again.
 #
@@ -37,8 +38,9 @@ _engine_store_copy() {
     return 2
 }
 
-# engine_store_seed STORE MODELS GPU NAME...: each NAME's converted pair and the engines made on the card GPU, from
-# STORE into the model folder MODELS of an install. Copied, not linked: an install owns its files and the engine refuses
+# engine_store_seed STORE MODELS GPU NAME...: each NAME's converted pair from STORE, and the engines made on the card GPU
+# from STORE and the folders beside it (STORE-small: the view of the 12 GB card's profile, STORE-installs), into the
+# model folder MODELS of an install. Copied, not linked: an install owns its files and the engine refuses
 # a symbolic link. Nothing that is there is replaced; an install's own conversion that differs gets no engine.
 engine_store_seed() {
     local store=$1 models=$2 gpu=$3 card name pair to engine rc pairs=0 engines=0
@@ -62,7 +64,7 @@ engine_store_seed() {
             echo "engine_store: the install's own $name differs; it builds its engines"
             continue
         fi
-        for engine in "$pair"/trt/*/engine.json; do
+        for engine in "$store"{,-*}/"$name"/1/trt/*/engine.json; do
             [[ -f $engine && $(jq -r '.card.name' "$engine") == "$card" ]] || continue
             engine=${engine%/engine.json} rc=0
             _engine_store_copy "$engine" "$to/trt/${engine##*/}" || rc=$?
@@ -72,18 +74,20 @@ engine_store_seed() {
     echo "engine_store: $pairs models and $engines engines for $card copied to $models"
 }
 
-# engine_store_save STORE MODELS AFTER: the engines of an install that STORE does not have, of the models both hold. AFTER names the
+# engine_store_save STORE MODELS AFTER: the engines of an install that STORE and the folders beside it do not have, of the
+# models both hold, into STORE-installs. AFTER names the
 # installer run in the log.
 engine_store_save() {
-    local store=$1 models=$2 engine model rc engines=0
+    local store=$1 models=$2 engine model key rc engines=0
     for engine in "$models"/*/1/trt/*/engine.json; do
         [[ -f $engine && -f ${engine%/*}/engine.plan ]] || continue
         engine=${engine%/engine.json}
         model=${engine#"$models"/} model=${model%%/*}
         _engine_store_same "$store/$model/1" "$models/$model/1" || continue
-        rc=0
-        _engine_store_copy "$engine" "$store/$model/1/trt/${engine##*/}" || rc=$?
+        key=$model/1/trt/${engine##*/} rc=0
+        [[ -z $(compgen -G "$store/$key") && -z $(compgen -G "$store-*/$key") ]] || continue
+        _engine_store_copy "$engine" "$store-installs/$key" || rc=$?
         case $rc in 0) engines=$((engines + 1)) ;; 1) ;; *) return 1 ;; esac
     done
-    echo "engine_store: $engines new engines of $3 saved in $store"
+    echo "engine_store: $engines new engines of $3 saved in $store-installs"
 }
