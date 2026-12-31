@@ -44,6 +44,7 @@ from src.services.curation.export_readiness import (
     images_not_copied_warning,
 )
 from src.services.curation.export_source import DbExportSource
+from src.services.curation.export_support import ExportNameTakenError
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.curation.training_set import UnknownDetectorError
 from src.services.near_duplicates.collapse import NoCurrentRunError
@@ -198,6 +199,8 @@ async def export_yolo(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except UnknownDetectorError as exc:
         raise api_error(422, 'invalid_request', str(exc), valid_ids=exc.valid_ids) from exc
+    except ExportNameTakenError as exc:
+        raise api_error(409, 'export_name_taken', str(exc)) from exc
     except NothingToExportError as exc:
         # Nothing exportable is the caller's data state, not a server
         # fault; nothing was written and `current` still points at the

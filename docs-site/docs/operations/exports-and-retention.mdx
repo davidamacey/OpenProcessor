@@ -66,6 +66,9 @@ curl -s -H "$AUTH" "$API/curation/projects/$P/export/status"
   available and export again, or pick the export by name on the Train page. An
   export with no picture at all is refused with a `422`. The same holds for
   `/export/single_class`.
+- **An export name is used once.** A new export under the name of an existing one is refused (`409
+  export_name_taken`), so a training that reads it keeps its files. Choose another name, or send none and
+  the export is named by the time.
 - The export's `current` symlink flips atomically on success, and
   training defaults to it. With the store on a bucket (`OP_STORAGE_URL=s3://...`) an export is
   built in the scratch folder (`OP_STORAGE_SCRATCH_ROOT`), sent to the bucket once as a whole

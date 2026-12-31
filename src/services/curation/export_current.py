@@ -88,19 +88,6 @@ def read_current(store: RootedStore, link_key: str) -> str | None:
     return link.resolve().name
 
 
-def settle_current(store: RootedStore, link_key: str, target_name: str, *, complete: bool) -> None:
-    """The last act of an export. A complete one becomes current. One with missing pictures never
-    does: built under the current export's own name (whose files it has just replaced), it takes
-    the pointer away instead, so a training never reads it by default."""
-    if complete:
-        flip_current(store, link_key, target_name)
-    elif read_current(store, link_key) == target_name:
-        if store.remote(STORE_ROOT):
-            store.delete_prefix(_pointer_key(link_key))
-        else:
-            store.local_path_for(link_key, write=True).unlink()
-
-
 def current_folder(link_key: str) -> Path:
     """The folder of the current export of ``link_key``: its place in a local store (links
     resolved), with a bucket the logical scratch path ``<export root>/<name>`` that a reader
@@ -142,8 +129,9 @@ def current_artifact_key(artifact: str) -> str:
 
 def publish_export(folder: Path, key: str, *, replace: bool) -> None:
     """With a bucket, send the finished ``folder`` under ``key``, manifest last. ``replace`` (a
-    name the person chose) first deletes what the bucket already holds under it, so the bucket copy
-    equals the folder. A failed upload deletes what was sent, best effort, and raises. A local
+    name the person chose) first deletes what the bucket already holds under it (what a crashed
+    upload left, since a finished export keeps its name), so the bucket copy equals the folder. A
+    failed upload deletes what was sent, best effort, and raises. A local
     store has nothing to send: the folder is already where it lives."""
     store = export_store()
     if not store.remote(STORE_ROOT):
@@ -173,5 +161,4 @@ __all__ = [
     'flip_current',
     'publish_export',
     'read_current',
-    'settle_current',
 ]

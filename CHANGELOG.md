@@ -190,6 +190,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- An export made again under an existing name removed its pictures before copying new ones, under a training that could be reading them, and could leave old files among the new. A name in use is now refused (`409 export_name_taken`).
 - Deleting a project could leave its folders on disk and still report success. A folder that cannot be removed now stops the delete before any record is removed, the log names it, and a retry after the cause is gone completes. The jobs worker now mounts the file store read-write, so it can remove a project's export folders (they stayed behind before).
 - A person's deletion could be canceled after its days were over, which brought back an account with libraries missing. Cancel now answers 409 `delete_grace_over`, and it cannot race with the run that starts the deletes. The Users screen says what a deletion that has not finished is waiting on.
 - With direct upload on, the web app's content security policy blocked the browser from sending files to the bucket. The bucket's address is now in `connect-src` (compose and Helm pass the settings to the web server).

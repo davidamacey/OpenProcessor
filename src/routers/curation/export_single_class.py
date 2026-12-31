@@ -43,6 +43,7 @@ from src.services.curation.export_single_class import (
     resolve_current_single_class_dir,
 )
 from src.services.curation.export_source import DbExportSource
+from src.services.curation.export_support import ExportNameTakenError
 from src.services.curation.plate_text_mode import PlateTextOffError
 from src.services.curation.training_set import UnknownDetectorError
 from src.services.near_duplicates.collapse import NoCurrentRunError
@@ -108,6 +109,8 @@ async def export_single_class(
         )
     except PlateTextOffError as exc:
         raise plate_text_off_error(exc) from exc
+    except ExportNameTakenError as exc:
+        raise api_error(409, 'export_name_taken', str(exc)) from exc
     except NothingToExportError as exc:
         # Nothing matched: refused before any directory or symlink is written.
         logger.warning('single_class_export_refused_empty', reason=str(exc))

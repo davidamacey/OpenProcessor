@@ -274,7 +274,7 @@ async def test_the_file_does_not_change_the_dataset_sha(tmp_path: Path) -> None:
         copy_images=False, empty_bg_ratio=0.0, export_name='e'
     )
     with_text = await _service(tmp_path / 'b', docs).export(
-        copy_images=False, empty_bg_ratio=0.0, export_name='e', include_plate_text=True
+        copy_images=False, empty_bg_ratio=0.0, export_name='e2', include_plate_text=True
     )
 
     assert plain.dataset_sha == with_text.dataset_sha

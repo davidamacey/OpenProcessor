@@ -25,7 +25,6 @@ from src.routers.curation.export import export_yolo
 from src.routers.curation.export_single_class import export_single_class
 from src.services.classes.registry import get_class_registry
 from src.services.curation.export import resolve_current_export_dir
-from src.services.curation.export_current import flip_current, read_current, settle_current
 from src.services.curation.export_models import SingleClassExportProfile
 from src.services.curation.export_single_class import resolve_current_single_class_dir
 from src.services.curation.export_support import export_store, exports_key
@@ -194,32 +193,61 @@ async def test_multi_class_with_no_picture_at_all_is_refused_and_current_stays(
     assert resolve_current_export_dir().name == 'first'
 
 
-async def test_the_current_exports_own_name_built_again_incomplete_is_not_left_current(
-    monkeypatch: pytest.MonkeyPatch, photo_front: Any, car: int
+def _contents(export_dir: Path) -> dict[str, bytes]:
+    return {
+        str(p.relative_to(export_dir)): p.read_bytes() for p in export_dir.rglob('*') if p.is_file()
+    }
+
+
+@pytest.mark.parametrize('missing', [1, 2], ids=['one picture gone', 'every picture gone'])
+async def test_an_export_name_in_use_is_refused_and_the_export_is_left_whole(
+    monkeypatch: pytest.MonkeyPatch, photo_front: Any, car: int, missing: int
 ) -> None:
     keys = _present(photo_front, 2)
     _serve(monkeypatch, _docs(car, keys))
     await _multi(export_name='first')
-    _serve(monkeypatch, _docs(car, {**keys, 1: GONE}))
+    first = resolve_current_export_dir()
+    before = _contents(first)
+    _serve(monkeypatch, _docs(car, {i: GONE if i < missing else k for i, k in keys.items()}))
+
+    with pytest.raises(HTTPException) as refused:
+        await _multi(export_name='first')
+
+    assert refused.value.status_code == 409
+    assert cast('dict[str, str]', refused.value.detail)['error'] == 'export_name_taken'
+    assert 'choose another name' in str(refused.value.detail)
+    assert resolve_current_export_dir() == first
+    assert _contents(first) == before
+
+
+async def test_a_refused_export_leaves_its_name_free(
+    monkeypatch: pytest.MonkeyPatch, photo_front: Any, car: int
+) -> None:
+    _serve(monkeypatch, _docs(car, {0: GONE}))
+    with pytest.raises(HTTPException) as refused:
+        await _multi(export_name='first')
+    assert refused.value.status_code == 422
+    _serve(monkeypatch, _docs(car, _present(photo_front, 1)))
 
     response = await _multi(export_name='first')
 
-    assert response['images_not_copied'] == 1
-    with pytest.raises(FileNotFoundError):
-        resolve_current_export_dir()
+    assert (response['image_count'], response['images_not_copied']) == (1, 0)
 
 
-async def test_on_a_bucket_an_incomplete_export_takes_away_a_pointer_that_named_it(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+async def test_on_a_bucket_an_export_name_in_use_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, car: int
 ) -> None:
     use_bucket_store(monkeypatch, tmp_path)
-    link = exports_key('current')
-    flip_current(export_store(), link, 'first')
+    export_store().write_atomic(exports_key('first', 'manifest.json'), b'{}')
+    _serve(monkeypatch, _docs(car, {0: GONE}))
 
-    settle_current(export_store(), link, 'second', complete=False)
-    assert read_current(export_store(), link) == 'first'
-    settle_current(export_store(), link, 'first', complete=False)
-    assert read_current(export_store(), link) is None
+    with pytest.raises(HTTPException) as refused:
+        await _multi(export_name='first')
+
+    assert refused.value.status_code == 409
+    assert export_store().list_prefix(exports_key('first')) == [
+        exports_key('first', 'manifest.json')
+    ]
 
 
 async def test_single_class_missing_picture_is_not_exported_and_current_stays(
@@ -256,6 +284,26 @@ async def test_single_class_missing_picture_is_not_exported_and_current_stays(
     assert manifest['positive_images'] == 2
     assert sum(sum(splits.values()) for splits in manifest['stratum_distribution'].values()) == 2
     assert len(json.loads((second / 'stratum_map.json').read_text())) == 2
+
+
+async def test_a_single_class_export_name_in_use_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any, car: int
+) -> None:
+    install_cutting_engine(tmp_path, monkeypatch)
+    docs = [{**d, 'image_id': f'{0:032x}'} for d in _docs(car, _present(photo_front, 1))]
+    request = ExportSingleClassRequest(export_name='first', class_ids=[car], empty_bg_ratio=0.0)
+    _serve(monkeypatch, docs)
+    await export_single_class(request, MagicMock())
+    profile = SingleClassExportProfile(name='single_class')
+    first = resolve_current_single_class_dir(profile)
+    before = _contents(first)
+    docs[0]['image_path'] = GONE
+
+    with pytest.raises(HTTPException) as refused:
+        await export_single_class(request, MagicMock())
+
+    assert refused.value.status_code == 409
+    assert _contents(first) == before
 
 
 async def test_single_class_with_no_picture_at_all_is_refused(

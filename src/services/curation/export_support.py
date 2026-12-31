@@ -38,7 +38,7 @@ from src.services.curation.derived_files import (
     crop_store_keys,
     derived_bytes,
 )
-from src.services.curation.export_models import ARTIFACT_FILENAMES
+from src.services.curation.export_models import ARTIFACT_FILENAMES, MANIFEST_FILENAME
 from src.utils.task_group import run_all
 
 
@@ -553,14 +553,36 @@ def allocate_export_dir(parent_key: str, now: datetime) -> str:
         return key
 
 
+class ExportNameTakenError(Exception):
+    """The name a person chose already holds an export."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f'an export named {name!r} already exists; choose another name')
+
+
 def claim_export_dir(parent_key: str, custom_key: str | None, now: datetime) -> str:
-    """The key of the folder a new export is built in: ``custom_key`` (a name the person chose; with
-    a bucket a scratch folder a crashed run left under it is removed, a local folder is reused as
-    it always was), else a fresh timestamped one under ``parent_key`` (:func:`allocate_export_dir`)."""
+    """The key of the folder a new export is built in: ``custom_key`` (a name the person chose), else
+    a fresh timestamped one under ``parent_key`` (:func:`allocate_export_dir`).
+
+    A name already in use is refused (:class:`ExportNameTakenError`): building over an export takes
+    the pictures from under a training that reads it. A local folder of that name takes it. With a
+    bucket a finished export (its manifest, sent last) takes it; what a crashed run left there or in
+    the scratch folder is cleared."""
     if custom_key is None:
         return allocate_export_dir(parent_key, now)
-    if export_store().remote(STORE_ROOT):
-        remove_inside(export_path(custom_key, write=True))
+    store = export_store()
+    folder = export_path(custom_key, write=True)
+    name = custom_key.rsplit('/', 1)[-1]
+    if store.remote(STORE_ROOT):
+        if store.exists(f'{custom_key}/{MANIFEST_FILENAME}'):
+            raise ExportNameTakenError(name)
+        remove_inside(folder)
+        return custom_key
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        folder.mkdir()
+    except FileExistsError:
+        raise ExportNameTakenError(name) from None
     return custom_key
 
 

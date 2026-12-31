@@ -115,6 +115,7 @@ ErrorCode = Literal[
     'export_not_found',
     'empty_val_split',
     'export_class_map_missing',
+    'export_name_taken',
     'model_not_found',
     'project_owned_model',
     'class_hotkey_conflict',

@@ -72,8 +72,8 @@ from src.services.classes.registry import ClassRegistry, get_class_registry
 from src.services.curation.export_current import (
     current_folder,
     discard_build,
+    flip_current,
     publish_export,
-    settle_current,
 )
 from src.services.curation.export_images import (
     copy_export_images,
@@ -365,8 +365,7 @@ class GenericYoloExportService:
                 negatives = [n for n in negatives if has_picture(image_jobs[n[0].image_id])]
             images_not_copied = selected_count - len(images) - len(negatives)
             if selected_images and not images:
-                if export_name is None:
-                    await asyncio.to_thread(shutil.rmtree, resolved_export_dir)
+                await asyncio.to_thread(shutil.rmtree, resolved_export_dir)
                 raise NothingToExportError(no_pictures_reason(selected_images))
 
             written = write_image_labels(images, item_split, names=names, labels_root=labels_root)
@@ -466,13 +465,11 @@ class GenericYoloExportService:
                 photo_keys=kept_photo_keys,
             )
 
-            await asyncio.to_thread(
-                settle_current,
-                export_store(),
-                exports_key('current'),
-                resolved_export_dir.name,
-                complete=not images_not_copied,
-            )
+            # An export with pictures missing never becomes the one a training reads by default.
+            if not images_not_copied:
+                await asyncio.to_thread(
+                    flip_current, export_store(), exports_key('current'), resolved_export_dir.name
+                )
             await self._prune_old_exports()
 
             return ExportResult(

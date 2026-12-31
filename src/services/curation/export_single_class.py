@@ -59,8 +59,8 @@ from src.services.classes.registry import ClassRegistry, get_class_registry
 from src.services.curation.export_current import (
     current_folder,
     discard_build,
+    flip_current,
     publish_export,
-    settle_current,
 )
 from src.services.curation.export_models import (
     DATA_YAML_FILENAME,
@@ -265,8 +265,7 @@ class SingleClassExportService:
                 rows = [r for r in rows if has_picture(image_jobs[r.item_id])]
             images_not_copied = selected_count - len(rows)
             if selected_count and not rows:
-                if export_name is None:
-                    await asyncio.to_thread(shutil.rmtree, resolved_dir)
+                await asyncio.to_thread(shutil.rmtree, resolved_dir)
                 raise NothingToExportError(no_pictures_reason(selected_count))
 
             n_pos = sum(1 for r in rows if r.is_positive)
@@ -365,13 +364,14 @@ class SingleClassExportService:
                 photo_keys={r.photo_key for r in rows if r.photo_key is not None},
             )
 
-            await asyncio.to_thread(
-                settle_current,
-                export_store(),
-                self._exports_key(self.profile.current_link_name),
-                resolved_dir.name,
-                complete=not images_not_copied,
-            )
+            # An export with pictures missing never becomes the one a training reads by default.
+            if not images_not_copied:
+                await asyncio.to_thread(
+                    flip_current,
+                    export_store(),
+                    self._exports_key(self.profile.current_link_name),
+                    resolved_dir.name,
+                )
 
             logger.info(
                 'single_class_export_done',
