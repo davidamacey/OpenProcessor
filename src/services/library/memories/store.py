@@ -73,11 +73,13 @@ class MemoryPlan:
     """What the memory is about (:mod:`~src.services.library.memories.about`): its ``about`` relations."""
     reason_terms: Mapping[str, float] = field(default_factory=dict)
     """The graph terms that lifted the memory's event over the standout bar, with their values."""
+    new_hosted_title: bool = False
+    """A hosted model gave ``title`` in this build (it is not the stored one handed through)."""
 
 
 def refreshed_title(plan: MemoryPlan) -> str | None:
-    """The base title a rebuild writes over the stored one; ``None`` keeps it (a hosted model's)."""
-    return None if plan.title_source == 'vlm' else plan.title
+    """The base title a rebuild writes over the stored one; ``None`` keeps it (a hosted model's, given before)."""
+    return None if plan.title_source == 'vlm' and not plan.new_hosted_title else plan.title
 
 
 def _items(pairs: tuple[tuple[str, str], ...]) -> list[dict[str, str]]:

@@ -1653,7 +1653,8 @@ hosted text model (only when the library setting `vlm_titles` is `hosted_text_on
 the shipped table. The hosted model is asked with text only, never a picture: the dates, the place, how many people
 there are (never their names), the event words and up to three scene words; a private calendar entry's text is
 never sent. Its answer is checked and asked for once more if it is not a title and a subtitle of the right length,
-then the table answers. A chapter's caption is the table's line for what at least two of its photos are (a hike, a
+then the table answers. A memory that has a hosted title keeps it and the model is not asked about it again; one
+the table titled (no usable answer) is asked about again on a later build. A chapter's caption is the table's line for what at least two of its photos are (a hike, a
 picnic), when the library has things on.
 
 ## Albums from the calendar

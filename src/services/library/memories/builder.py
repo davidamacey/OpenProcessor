@@ -368,6 +368,20 @@ async def _pool(
     return await shots.shots_of(session, project, keys, e, profile, look), spans
 
 
+async def _hosted_title(
+    session: AsyncSession, project: uuid.UUID, existing: writes.StoredMemory | None
+) -> str | None:
+    """The base title a hosted model gave the stored memory, ``None`` when it has none."""
+    if existing is None:
+        return None
+    # the first of the machine titles after the key before it is this memory's own, when it has one
+    found = await writes.machine_titles(session, project, existing.entity_key - 1, 1)
+    return next(
+        (m.title for m in found if m.entity_key == existing.entity_key and m.title_source == 'vlm'),
+        None,
+    )
+
+
 @dataclass(frozen=True)
 class Draft:
     """A memory read and chosen, before it is titled: everything that needed a database session."""
@@ -448,14 +462,17 @@ async def _plan(
     view = await _meaning_view(session, loaded, c, language, profile.theme_evidence)
     meanings = await read_meanings(session, ctx.project, chosen, loaded)
     facts = title_facts(c, pool, chosen, view.event_kind, templates, language)
-    if vlm_titles == HOSTED and loaded is not None:
-        sheet = fact_sheet(
-            c,
-            n_people=len({k for p in chosen.picks for k in p.shot.people}),
-            event_words=view.event_words,
-            scene_words=scene_words_of(meanings, _labels(loaded, meanings, language)),
-        )
-        facts = replace(facts, vlm_titles=vlm_titles, sheet=sheet)
+    if vlm_titles == HOSTED:
+        kept = await _hosted_title(session, ctx.project, existing)
+        facts = replace(facts, vlm_titles=vlm_titles, kept=kept)
+        if loaded is not None:
+            sheet = fact_sheet(
+                c,
+                n_people=len({k for p in chosen.picks for k in p.shot.people}),
+                event_words=view.event_words,
+                scene_words=scene_words_of(meanings, _labels(loaded, meanings, language)),
+            )
+            facts = replace(facts, sheet=sheet)
     terms = _terms(_scoring_facts(c, history, now, pool), profile)
     subjects = await about.subjects_of(session, ctx.project, c, pool)
     return Draft(
@@ -554,6 +571,7 @@ async def finish(
         reasons=made_reasons(c, templates),
         about=d.about,
         reason_terms={} if c.graph is None else c.graph.terms(),
+        new_hosted_title=source == 'vlm' and d.facts.kept is None,
     )
 
 

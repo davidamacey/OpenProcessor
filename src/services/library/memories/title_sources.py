@@ -25,7 +25,8 @@ class TitleFacts:
     """What a source may use: the facts the title table fills from (``month``, ``year``, ``days``, ``n``,
     ``place``, ``person``, ``people``), the chosen variant, the event kind the meanings found, the title
     table and its language. ``vlm_titles`` is the library setting; ``sheet`` is the text-only fact sheet of
-    a hosted request, present only when the library chose the hosted option (``titles.fact_sheet``)."""
+    a hosted request, present only when the library chose the hosted option (``titles.fact_sheet``);
+    ``kept`` is the title a hosted model already gave this stored memory."""
 
     facts: Mapping[str, Any]
     variant: str
@@ -34,6 +35,7 @@ class TitleFacts:
     language: str
     vlm_titles: str = 'off'
     sheet: Mapping[str, str] | None = None
+    kept: str | None = None
 
 
 type TitleSource = Callable[[Candidate, TitleFacts], Awaitable[tuple[str, str] | None]]

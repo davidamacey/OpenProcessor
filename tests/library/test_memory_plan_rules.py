@@ -4,7 +4,9 @@ reused), the days at home of a trip, the single routine day. The build is read t
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
+import uuid
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -16,7 +18,7 @@ from src.domain.memory_selection import Shot
 from src.domain.memory_titles import load_templates
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library.event_graph_facts import GraphFacts
-from src.services.library.memories import builder, shots
+from src.services.library.memories import builder, shots, store, titles
 from src.services.library.memories.candidate_types import BuildContext
 from src.services.library.memories.candidates import Candidate
 from src.services.library.memories.eligibility import Eligibility
@@ -199,3 +201,114 @@ def test_every_other_kind_keeps_the_period_its_candidate_has(
 ) -> None:
     c = _candidate('event')
     assert _plan(monkeypatch, c, POOL).candidate.period_start == c.period_start
+
+
+# --- a hosted title is bought once ----------------------------------------------------------------
+
+
+class _Session:
+    async def __aenter__(self) -> Any:
+        return fake_session()
+
+    async def __aexit__(self, *_a: Any) -> None:
+        return None
+
+
+def _rebuild(
+    monkeypatch: pytest.MonkeyPatch, stored: tuple[str, str] | None
+) -> tuple[list[str], Any]:
+    """One night's write of a memory in a library that chose hosted titles: the requests the model got and the plan
+    written. ``stored`` is the ``(title_source, title)`` the memory has, ``None`` for a new one."""
+    asked: list[str] = []
+    written: list[store.MemoryPlan] = []
+
+    class Model:
+        async def ask_json(self, _system: str, user: str) -> dict[str, str]:
+            asked.append(user)
+            return {'title': 'A new answer', 'subtitle': ''}
+
+    async def active() -> Model:
+        return Model()
+
+    async def pool_of(*_a: Any) -> tuple[shots.Pool, dict[int, Any]]:
+        return shots.Pool(tuple(POOL), {}), {}
+
+    async def nothing(*_a: Any, **_k: Any) -> dict[int, list[Any]]:
+        return {}
+
+    async def empty(*_a: Any, **_k: Any) -> list[Any]:
+        return []
+
+    async def none(*_a: Any) -> None:
+        return None
+
+    async def meaning_view(*_a: Any) -> Any:
+        return SimpleNamespace(event_kind=None, event_words=(), moods={})
+
+    async def titles_of(_s: Any, _p: Any, after: int, _n: int) -> list[writes.MachineTitle]:
+        assert after == 6
+        assert stored is not None
+        return [writes.MachineTitle(7, 'event', stored[0], dt.date(2026, 5, 1), stored[1])]
+
+    async def write(_project: Any, plan: store.MemoryPlan, *_a: Any) -> int:
+        written.append(plan)
+        return 7
+
+    monkeypatch.setattr(titles, 'active_labeler', active)
+    monkeypatch.setattr(builder, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(builder, 'project_tx', lambda *_a: contextlib.nullcontext())
+    monkeypatch.setattr(builder, '_pool', pool_of)
+    monkeypatch.setattr(builder.shots, 'featured_photos', none)
+    monkeypatch.setattr(builder.writes, 'held_by_photos', empty)
+    monkeypatch.setattr(builder.writes, 'machine_titles', titles_of)
+    monkeypatch.setattr(builder, '_meaning_view', meaning_view)
+    monkeypatch.setattr(builder, 'read_meanings', nothing)
+    monkeypatch.setattr(builder, '_labels', lambda *_a: {})
+    monkeypatch.setattr(builder, 'chapter_captions', lambda *_a, **_k: ())
+    monkeypatch.setattr(builder.about, 'subjects_of', empty)
+    monkeypatch.setattr(builder, 'write_memory', write)
+    targets: Any = SimpleNamespace(
+        ctx=CTX,
+        history=HISTORY,
+        templates=load_templates('en'),
+        language='en',
+        vlm_titles=titles.HOSTED,
+        analyser_id=3,
+        quiet_days=3,
+        earlier=(),
+    )
+    existing: Any = (
+        None if stored is None else SimpleNamespace(entity_key=7, stage='ready', ready_at=NOW)
+    )
+    loaded: Any = SimpleNamespace()
+    outcome = asyncio.run(
+        builder._write_one(
+            uuid.UUID(int=1), targets, _candidate('event'), existing, loaded=loaded, now=NOW
+        )
+    )
+    assert outcome == builder.WRITTEN
+    return asked, written[0]
+
+
+def test_a_rebuild_does_not_buy_a_hosted_title_the_memory_already_has(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked, plan = _rebuild(monkeypatch, ('vlm', 'Bought last week'))
+    assert asked == []
+    assert (plan.title, plan.title_source) == ('Bought last week', 'vlm')
+    assert set(plan.chapter_titles) == {'Bought last week'} or len(plan.chapter_titles) > 1
+    assert store.refreshed_title(plan) is None
+
+
+def test_a_hosted_title_bought_for_a_memory_the_table_had_titled_is_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked, plan = _rebuild(monkeypatch, ('template', 'May 2026'))
+    assert len(asked) == 1
+    assert store.refreshed_title(plan) == 'A new answer'
+
+
+def test_a_new_memory_asks_the_hosted_model_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked, plan = _rebuild(monkeypatch, None)
+    assert len(asked) == 1
+    assert (plan.title, plan.title_source) == ('A new answer', 'vlm')

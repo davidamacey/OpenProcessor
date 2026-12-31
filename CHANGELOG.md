@@ -354,6 +354,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - **A time shift of a huge number of minutes, or a title or caption with a NUL character,** answered with a server
   error. Both are now refused with a message; a shift can be at most 200 years.
 - **One file OpenTranscribe answers oddly about no longer holds up the other videos' transcripts** for two days.
+- **Hosted memory titles are asked for once.** With the hosted title option on, each nightly build asked the model
+  again about every suggested memory that already had its title, and threw the answer away; a title bought for a memory
+  that had the table's title is now shown.
 - **A sidecar file that could not be put in a library zip** is now counted in the zip's `manifest.json`
   (`n_sidecars_not_written`); it was left out without a word.
 - **Culling weights saved while the message broker is away** still rank the stacks again, once the broker is back; the

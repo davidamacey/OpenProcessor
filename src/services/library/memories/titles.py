@@ -169,8 +169,13 @@ def check_reply(reply: Mapping[str, Any] | None) -> tuple[str, str] | None:
 
 async def hosted_source(candidate: Candidate, t: TitleFacts) -> tuple[str, str] | None:
     """A title from the project's hosted model, asked with the fact sheet only (the library must have
-    chosen ``hosted_text_only`` and the memory must carry a sheet); ``None`` for the table to answer."""
-    if t.vlm_titles != HOSTED or t.sheet is None:
+    chosen ``hosted_text_only`` and the memory must carry a sheet); ``None`` for the table to answer. A memory
+    that has one already is not asked for again: each request is billed."""
+    if t.vlm_titles != HOSTED:
+        return None
+    if t.kept is not None:
+        return t.kept, 'vlm'
+    if t.sheet is None:
         return None
     labeler = await active_labeler()
     if labeler is None:
