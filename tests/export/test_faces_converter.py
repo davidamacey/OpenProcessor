@@ -36,9 +36,7 @@ from weights import arcface, arcface_numpy, common, face_onnx, reference, scrfd,
 
 SCHEMA = ROOT / 'contracts' / 'json' / 'model_manifest_v1.json'
 URL = 'https://example.test/tiny.onnx'
-REAL_DIR = Path(
-    os.environ.get('FACE_ONNX_DIR', ROOT / 'artifacts_local/models/model-cache/pytorch_models')
-)
+REAL_DIR = Path(os.environ.get('FACE_ONNX_DIR', ROOT / 'cache/pytorch_models'))
 
 
 def _images(size: int, count: int = 2, seed: int = 4) -> dict[str, np.ndarray]:

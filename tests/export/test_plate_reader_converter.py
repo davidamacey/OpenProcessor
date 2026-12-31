@@ -35,13 +35,7 @@ from weights import common, plate_reader, plate_reader_numpy, reference
 
 SCHEMA = ROOT / 'contracts' / 'json' / 'model_manifest_v1.json'
 URL = 'https://example.test/tiny.onnx'
-REAL = Path(
-    os.environ.get(
-        'PLATE_READER_ONNX',
-        ROOT
-        / 'artifacts_local/models/model-cache/pytorch_models/plate_reader/cct_s_v2_global.onnx',
-    )
-)
+REAL = Path(os.environ.get('PLATE_READER_ONNX', ROOT / 'cache/pytorch_models/cct_s_v2_global.onnx'))
 CONFIG = Path(
     os.environ.get('PLATE_READER_CONFIG', REAL.with_name('cct_s_v2_global_plate_config.yaml'))
 )

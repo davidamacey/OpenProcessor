@@ -40,11 +40,7 @@ from weights import common, ppocr, ppocr_numpy, reference
 SCHEMA = ROOT / 'contracts' / 'json' / 'model_manifest_v1.json'
 URL = 'https://example.test/tiny.onnx'
 NAMES = ('<blank>', *'abcdefgh', ' ')
-REAL = Path(
-    os.environ.get(
-        'PPOCR_DIR', ROOT / 'artifacts_local/models/model-cache/pytorch_models/paddleocr'
-    )
-)
+REAL = Path(os.environ.get('PPOCR_DIR', ROOT / 'cache/pytorch_models'))
 
 
 def _models() -> dict[str, onnx.ModelProto]:
