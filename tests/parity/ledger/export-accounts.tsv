@@ -1,2 +1,3 @@
 # Lane export-accounts: a test renamed because the rule it checks changed.
 tests/curation/test_export_copy_record_photos.py::test_a_key_that_resolves_to_no_file_skips_that_copy_only	gone: a picture that cannot be found now leaves its image out of the export; renamed test_a_key_that_resolves_to_no_file_leaves_that_image_out
+tests/auth/test_user_deletion.py::test_a_cancel_while_a_library_of_the_person_is_being_deleted_is_refused	gone: the refusal was wrong (the tick starts no delete inside the days); replaced by test_a_library_being_deleted_on_its_own_does_not_stop_a_cancel_inside_the_days

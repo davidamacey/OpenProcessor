@@ -96,6 +96,17 @@ describe('UserTable', () => {
     expect(q(el, 'user-edit')).toBeNull();
   });
 
+  it('says why a person whose days are over is still here', () => {
+    const why = 'Deleting this person is waiting on Holiday 2025.';
+    const person = adminUser({
+      state: 'deleting',
+      state_label: 'Being deleted',
+      blocked_reason: why,
+    });
+    const el = mountUi(UserTable, { users: [person], ...props() });
+    expect(q(el, 'user-blocked')!.textContent).toContain(why);
+  });
+
   it('a disabled person can be enabled again', async () => {
     const p = props();
     const person = adminUser({ state: 'disabled', state_label: 'Disabled' });

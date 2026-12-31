@@ -87,8 +87,8 @@ async def schedule(public_id: uuid.UUID, *, context: audit.AuditContext) -> admi
 async def cancel(public_id: uuid.UUID, *, context: audit.AuditContext) -> admin.Person:
     """End the grace: back to ``disabled`` for a person who was disabled, else ``active``, or ``pending`` for one
     who never set up a way to sign in. Only a person being deleted can be restored (409 ``user_not_active``),
-    and only until the grace is over and no library of theirs is being deleted (409 ``delete_grace_over``).
-    Decided with the person's row locked, the lock the tick takes before it asks for a delete."""
+    and only until the grace is over (409 ``delete_grace_over``). Decided with the person's row locked, the
+    lock the tick takes before it asks for a delete; the tick asks none before the grace is over."""
     async with credential_tx('admin cancel deletion') as session:
         row = await accounts.person_by_id(session, public_id, lock=True)
         if row is None:
@@ -96,10 +96,7 @@ async def cancel(public_id: uuid.UUID, *, context: audit.AuditContext) -> admin.
         if row.state != 'deleting':
             raise AccountRefusalError(409, 'user_not_active')
         now = sessions.utc_now()  # read once the lock is held: a wait must not stretch the grace
-        refs = await account_usage.owned_project_refs(session, row.user_key)
-        if (row.delete_after is not None and row.delete_after <= now) or any(
-            ref.status == 'deleting' for ref in refs
-        ):
+        if row.delete_after is not None and row.delete_after <= now:
             raise AccountRefusalError(409, 'delete_grace_over')
         if row.disabled_at is not None:
             back = 'disabled'
@@ -149,7 +146,7 @@ async def _start_deletes(
     a running job) is reported by name and left for a later tick; a ``building`` one is waited for.
 
     Each delete is asked with the person's row locked and read again, so a cancel comes either wholly
-    before (nothing is asked) or after (and finds the library being deleted)."""
+    before (nothing is asked) or after (and is refused: the grace is over)."""
     for ref in refs:
         if ref.status not in DELETABLE_PROJECT_STATUSES:
             continue

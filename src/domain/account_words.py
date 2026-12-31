@@ -66,10 +66,7 @@ ACCOUNT_REFUSALS: Final[dict[str, str]] = {
     'sign_in_busy': 'The server is busy checking other sign-ins. Try again in a moment.',
     'photo_locked': 'A photo in the locked folder cannot be changed. Move it out of the folder first.',
     'user_not_found': 'There is no such person.',
-    'delete_grace_over': (
-        'The time to cancel this deletion is over, or a library of this person is already being '
-        'deleted. The deletion goes on.'
-    ),
+    'delete_grace_over': 'The time to cancel this deletion is over. The deletion goes on.',
     'model_share_other_owner': 'A model can be shared only with libraries and workspaces you own.',
 }
 
@@ -257,8 +254,9 @@ SESSION_NOT_FOUND: Final[str] = 'That session has already ended, or it is not yo
 PERSON_NOT_FOUND: Final[str] = 'There is no such person.'
 
 DELETE_BLOCKED: Final[str] = (
-    'Deleting this person is waiting on {libraries}. A model that a library shares with another library, '
-    'or a job still running, has to end first; the server tries again each day.'
+    'Deleting this person is waiting on {libraries}. A job still running, or a model one of their libraries '
+    'shares with another, holds it up; the server tries again every hour. If it stays, the server log names '
+    'the reason (user_delete_blocked).'
 )
 """Served on an admin's view of a person whose grace has ended while libraries are still there
 (``{libraries}`` is their names, comma separated)."""

@@ -213,19 +213,20 @@ def test_a_deletion_whose_days_are_over_can_no_longer_be_cancelled(
     assert 'user_delete_cancelled' not in world.kinds()
 
 
-def test_a_cancel_while_a_library_of_the_person_is_being_deleted_is_refused(
+def test_a_library_being_deleted_on_its_own_does_not_stop_a_cancel_inside_the_days(
     client: TestClient, world: World, extra: AdminWorld
 ) -> None:
-    """Even before the day by this server's clock: the worker's clock may have asked already."""
+    """The tick starts no delete before the day: a library ``deleting`` then is someone's own act,
+    and refusing the cancel would cost the person every other library."""
     headers = _admin(client, world)
-    ben = _deleting(world, extra, due_in=dt.timedelta(minutes=1))
+    ben = _deleting(world, extra, due_in=dt.timedelta(days=6))
     extra.refs[ben.user_key] = [
         ProjectRef(uuid.uuid4(), 'holiday', 'deleting'),
         ProjectRef(uuid.uuid4(), 'work', 'active'),
     ]
-    refused = client.post(f'/curation/admin/users/{ben.id}/restore', headers=headers)
-    assert (refused.status_code, _error(refused)) == (409, 'delete_grace_over')
-    assert world.users[ben.user_key].state == 'deleting'
+    cancelled = client.post(f'/curation/admin/users/{ben.id}/restore', headers=headers)
+    assert cancelled.status_code == 200, cancelled.text
+    assert world.users[ben.user_key].state != 'deleting'
 
 
 # --- the tick ------------------------------------------------------------------------------
@@ -490,8 +491,10 @@ async def test_the_tick_with_a_fake_clock_waits_for_the_grace_and_then_for_the_l
         )
 
 
-async def _person_with_library(pg: Any) -> tuple[int, uuid.UUID, str, uuid.UUID]:
-    """A person being deleted in seven days who owns one library: key, public id, slug, project."""
+async def _person_with_library(
+    pg: Any, *, due_in: str = '7 days'
+) -> tuple[int, uuid.UUID, str, uuid.UUID]:
+    """A person being deleted in ``due_in`` who owns one library: key, public id, slug, project."""
     import psycopg
     from _accounts_rows import member, person
     from _research_seed import make_project
@@ -499,9 +502,8 @@ async def _person_with_library(pg: Any) -> tuple[int, uuid.UUID, str, uuid.UUID]
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         key = person(conn, state='deleting')
         public_id = conn.execute(
-            "UPDATE users SET delete_after = now() + interval '7 days' WHERE user_key = %s "
-            'RETURNING id',
-            (key,),
+            'UPDATE users SET delete_after = now() + %s::interval WHERE user_key = %s RETURNING id',
+            (due_in, key),
         ).fetchall()[0][0]
         slug = f'lib-{uuid.uuid4().hex[:8]}'
         project = make_project(conn, slug)
@@ -524,11 +526,11 @@ def _state_of(pg: Any, key: int) -> str:
 async def test_a_cancel_that_meets_the_tick_asking_a_delete_waits_and_is_refused(
     pg: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The tick first. Its clock is a week ahead of the cancel's, so only the lock on the person's row
-    and the library's status can stop the cancel."""
+    """The tick first, for a person whose days are over: the cancel waits for the row, then is
+    refused."""
     import psycopg
 
-    key, public_id, slug, project = await _person_with_library(pg)
+    key, public_id, slug, project = await _person_with_library(pg, due_in='-1 minute')
     asking = asyncio.Event()
     waited: list[bool] = []
 
@@ -551,7 +553,7 @@ async def test_a_cancel_that_meets_the_tick_asking_a_delete_waits_and_is_refused
             )
 
     monkeypatch.setattr(project_delete, 'delete_project', delete_project)
-    report = await deletion.run_due(now=dt.datetime.now(dt.UTC) + dt.timedelta(days=8))
+    report = await deletion.run_due()
     assert report.started[public_id] == [slug]  # other tests' people are due too
     assert waited == [True]
     with pytest.raises(AccountRefusalError) as refused:
