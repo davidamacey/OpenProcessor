@@ -100,12 +100,38 @@ def _validate_delete_paths(record: ProjectRecord) -> None:
         _require_project_scoped_path(path, shared_root, name)
 
 
+def _ignore_missing(_function: object, _path: str, error: BaseException) -> None:
+    """``shutil.rmtree``'s ``onexc``: what is already gone is what was wanted; anything else is
+    raised. https://docs.python.org/3.13/library/shutil.html#shutil.rmtree"""
+    if not isinstance(error, FileNotFoundError):
+        raise error
+
+
 async def _delete_dirs(record: ProjectRecord) -> None:
     """Remove every per-project dir. Paths are already validated by
     :func:`_validate_delete_paths` earlier in
     :func:`delete_project_finish`; re-validate here too (cheap, and this
     function has its own unit-test callers) rather than trusting that
-    nothing mutated ``record.resources`` in between."""
+    nothing mutated ``record.resources`` in between.
+
+    A folder that cannot be removed refuses the finish (409 ``project_busy``) before any row is
+    purged, so the project stays ``deleting`` and a retry after the cause is gone completes."""
     _validate_delete_paths(record)
     for path, _shared_root, _name in _project_scoped_dirs(record):
-        shutil.rmtree(path, ignore_errors=True)
+        try:
+            shutil.rmtree(path, onexc=_ignore_missing)
+        except OSError as exc:
+            logger.error(
+                'project_delete_folder_not_removed',
+                project=record.slug,
+                path=str(path),
+                error=str(exc),
+            )
+            raise rejection(
+                409,
+                'project_busy',
+                f"'{record.slug}' delete could not remove one of the project's folders "
+                f'({exc.strerror or exc}); fix the cause on the server, where the log names the '
+                'folder, and retry the delete',
+                project=record.slug,
+            ) from exc
