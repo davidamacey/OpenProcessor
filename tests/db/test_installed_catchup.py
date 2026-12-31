@@ -39,6 +39,7 @@ from src.db.migrations.schema_0059 import apply as plate_text_count
 from src.db.migrations.schema_0060 import apply as model_residency_key
 from src.db.migrations.schema_0098 import apply as unused_schema
 from src.db.migrations.schema_0099 import apply as unbuilt_research
+from src.db.migrations.schema_0115 import apply as share_places
 from src.services.curation.list_cursor import encode_cursor, encode_value
 
 
@@ -113,6 +114,7 @@ def _make_installed(pg: PgDatabase) -> None:
     own: its downgrade puts the prepared copies' ``video_key`` back)."""
     engine = pg.engine('owner')
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        share_places.downgrade_all()  # 0115 refers to the share links, which 0038's downgrade drops below
         # 0099 and 0098 drop tables and columns the revisions after 0039 still index (0055 and later): their own
         # downgrades put them back, and their upgrades, which run again below, drop them
         unbuilt_research.downgrade_all()

@@ -18,12 +18,15 @@ unresolvable / the scan's filter is a no-op) and pass after the fix.
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
 from _export_source_fake import FakeExportSource, rows_from_docs
+from PIL import Image
 
+from src.clients import photo_path_keys
 from src.config import CurationConfig
 from src.services.curation.export import GenericYoloExportService
 from src.services.training import preflight_scan
@@ -41,11 +44,15 @@ pytest_plugins = ['_records_world']
 @pytest.mark.db
 @pytest.mark.usefixtures('world')
 @pytest.mark.asyncio
-async def test_include_classes_filter_actually_applies_to_a_real_export(export_store):
+async def test_include_classes_filter_actually_applies_to_a_real_export(export_store, photo_front):
     reg = InMemoryRegistry()
     car_id = reg.add('car')
     truck_id = reg.add('truck')
     bus_id = reg.add('bus')
+
+    encoded = io.BytesIO()
+    Image.new('RGB', (64, 48), (9, 80, 200)).save(encoded, format='JPEG')
+    picture = encoded.getvalue()
 
     # 10 cars, 10 trucks, 10 buses, one item per image so an empty-after-
     # filter image is easy to reason about.
@@ -53,7 +60,7 @@ async def test_include_classes_filter_actually_applies_to_a_real_export(export_s
         {
             'crop_id': f'{name}-{i}',
             'image_id': f'{name}-img-{i}',
-            'image_path': f'{name}-{i}.jpg',
+            'image_path': photo_path_keys.file_key(photo_front.put(f'{name}-{i}.jpg', picture)),
             'bbox_norm': [0.1, 0.1, 0.5, 0.5],
             'class_id': cls_id,
             'class_name': name,
@@ -68,6 +75,7 @@ async def test_include_classes_filter_actually_applies_to_a_real_export(export_s
     )
     result = await service.export_dataset(seed=42)
     export_dir = Path(result.export_dir)
+    assert (result.image_count, result.images_not_copied) == (30, 0)
 
     # class_registry.json must actually exist -- this is the bug itself.
     registry_artifact = export_dir / 'class_registry.json'
