@@ -37,7 +37,7 @@ from src.schemas.curation.library_curate import (
 from src.schemas.curation.library_organise import LibraryOpResponse, LibrarySelection
 from src.services.config_store import research_kinds
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.jobs.service import start_job
+from src.services.jobs.service import Outbox, start_job
 from src.services.library import (
     annotations as photo_acts,
     blur_causes,
@@ -116,12 +116,18 @@ async def put_profile(
     except research_kinds.InvalidConfigBodyError as exc:
         reasons = [f'{".".join(str(p) for p in e["loc"])}: {e["msg"]}' for e in exc.errors]
         raise rejection(422, 'validation_failed', str(exc), reasons=reasons) from exc
-    try:
-        await start_job(session, RANK_JOB, project, params={}, requested_by='api')
-    except RequestRejectedError as exc:
-        busy = isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'
-        if not busy:  # a pass that is running goes round again when it sees the new revision
-            raise
+    # the profile is saved: a broker that is away must leave the pass queued, not fail it
+    outbox = Outbox()
+    async with project_tx(session, project):
+        try:
+            await start_job(
+                session, RANK_JOB, project, params={}, requested_by='api', outbox=outbox
+            )
+        except RequestRejectedError as exc:
+            busy = isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'
+            if not busy:  # a pass that is running goes round again when it sees the new revision
+                raise
+    await outbox.send(session, project)
     return await get_profile(session, project)
 
 
