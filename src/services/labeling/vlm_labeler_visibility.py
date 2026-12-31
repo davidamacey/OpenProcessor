@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from src.core.logging import get_logger
 from src.services.labeling.vlm_client import extract_message_content
 from src.services.labeling.vlm_labeler_core import CHAT_CALL_ERRORS, VlmLabelerCore, _b64_jpeg
+from src.services.labeling.vlm_models import VlmRequestRejectedError
 from src.services.labeling.vlm_reply_parse import (
     _align_batch_entries,
     _coerce_bool,
@@ -100,7 +101,7 @@ class VisibilityOps(VlmLabelerCore):
         directly. On an RPC failure or a garbled entry for a crop the
         verdict defaults to ``True`` so we never silently drop a crop
         that might have a real sub-region — the existing detector path
-        remains the safety net. A chunk the VLM answered with nothing is
+        remains the safety net. A provider's refusal of every call is raised. A chunk the VLM answered with nothing is
         absent from the result: no verdict, retry later.
         """
 
@@ -109,10 +110,19 @@ class VisibilityOps(VlmLabelerCore):
 
         per_call = images_per_call if images_per_call is not None else self.max_images_per_call
         chunks = self._fit_chunks(crops, per_call)
-        chunk_results = await asyncio.gather(
-            *[self._region_visible_chunk(c) for c in chunks],
-            return_exceptions=False,
-        )
+        refusals: list[VlmRequestRejectedError] = []
+
+        async def ask(chunk: list[RegionCrop]) -> dict[str, bool]:
+            try:
+                return await self._region_visible_chunk(chunk)
+            except VlmRequestRejectedError as exc:
+                # Not out of the gather: that drops the verdicts the other calls are paid for.
+                refusals.append(exc)
+                return {c.crop_id: True for c in chunk}
+
+        chunk_results = await asyncio.gather(*[ask(c) for c in chunks])
+        if refusals and len(refusals) == len(chunks):
+            raise refusals[0]
         merged: dict[str, bool] = {}
         for d in chunk_results:
             merged.update(d)

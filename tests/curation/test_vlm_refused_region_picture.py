@@ -14,10 +14,15 @@ import pytest
 
 from curation.test_stage_b_combined_orchestration import Harness, _resolution, _task
 from curation.vlm_refusing_endpoint import RefusingEndpoint, jpeg
-from scripts.curation.worker import flow, stage_b
+from scripts.curation.worker import flow, stage_a, stage_b
 from scripts.curation.worker.vlm_outage import VlmOutage
 from src.services.labeling import vlm_client
-from src.services.labeling.vlm_models import CombinedCrop, CombinedTransportError
+from src.services.labeling.vlm_models import (
+    CombinedCrop,
+    CombinedTransportError,
+    RegionCrop,
+    VlmRequestRejectedError,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -230,11 +235,20 @@ class _Clock:
 
 
 async def _poll_rounds(
-    monkeypatch: pytest.MonkeyPatch, endpoint: RefusingEndpoint, *, seconds: float
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint: RefusingEndpoint,
+    *,
+    seconds: float,
+    recovers_at: float | None = None,
 ) -> tuple[Harness, list[float]]:
-    """The real producer feeding the real stage B (stage A stood in for by a pass-through) for
-    ``seconds`` of simulated time; the times at which the endpoint was called."""
+    """The real producer, stage A (with its visibility question) and stage B for ``seconds`` of
+    simulated time, over items with no region detector; the segmenter and the writer are stood in
+    for. Returns the times at which the endpoint was called. At ``recovers_at`` the endpoint takes
+    large calls again."""
     h = _harness(monkeypatch, endpoint)
+    h.rt.profile = SimpleNamespace(detector_model=None)
+    h.rt.item_text_enabled = False
+    h.rt.vlm_available = True
     clock = _Clock()
     h.ctx.vlm_outage = VlmOutage(first_s=5.0, clock=lambda: clock.now)
     called_at: list[float] = []
@@ -242,7 +256,7 @@ async def _poll_rounds(
 
     def timed(self: RefusingEndpoint, request: Any) -> Any:
         called_at.append(clock.now)
-        if len(called_at) > 200:  # a hot loop: end it and let the assertions say so
+        if len(called_at) > 500:  # a hot loop: end it and let the assertions say so
             h.ctx.stop_event.set()
         return real_call(self, request)
 
@@ -251,6 +265,8 @@ async def _poll_rounds(
 
     async def sleep(duration: float) -> None:
         clock.now += duration
+        if recovers_at is not None and clock.now >= recovers_at:
+            endpoint.refuses_above = None
         if duration:  # a real pause, long enough for the stages to run everything they hold
             await real_sleep(0.02)
         if clock.now >= seconds:
@@ -274,10 +290,21 @@ async def _poll_rounds(
             return []
         return [_named(n) for n in ('a', 'b') if n not in exclude_ids]
 
-    async def stage_a() -> None:
+    async def segmenter() -> None:
         while True:
-            await h.ctx.combined_q.put(await h.ctx.in_q.get())
+            await h.ctx.combined_q.put(await h.ctx.sam_q.get())
 
+    async def writer() -> None:
+        while True:
+            done = await h.ctx.out_q.get()
+            h.ctx.in_flight.discard(done.crop_id)
+
+    async def not_secondary(_task: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(stage_a, 'bind_task_project', lambda _t: None)
+    monkeypatch.setattr(stage_a, '_is_secondary_shape', not_secondary)
+    monkeypatch.setattr(stage_a, 'VLM_CHUNK_DRAIN_TIMEOUT', 0.001)
     project = SimpleNamespace(slug='alpha')
     h.ctx.args = SimpleNamespace(
         batch_size=8, poll_interval=5.0, claim_poll_interval=5.0, continuous=True
@@ -295,11 +322,17 @@ async def _poll_rounds(
     monkeypatch.setattr(stage_b, 'VLM_CHUNK_DRAIN_TIMEOUT', 0.001)
 
     stages = [
-        asyncio.create_task(stage_a()),
-        asyncio.create_task(stage_b.stage_b_combined(h.ctx, 0)),
+        asyncio.create_task(stage)
+        for stage in (
+            stage_a.stage_a_consumer(h.ctx, 0),
+            stage_a.stage_a_vlm_visible(h.ctx, 0),
+            segmenter(),
+            stage_b.stage_b_combined(h.ctx, 0),
+            writer(),
+        )
     ]
     try:
-        await asyncio.wait_for(flow.producer(h.ctx, nothing), 20)
+        await asyncio.wait_for(flow.producer(h.ctx, nothing), 90)
     finally:
         for task in stages:
             task.cancel()
@@ -320,7 +353,8 @@ async def test_a_bad_key_is_called_once_per_growing_pause_not_in_a_loop(
     # one poll (5 s) until the pause is over, one more until the items reach stage B: the pauses
     # of 5, 10, 20, 40 and 60 s are all in the gaps
     rounds = [5.0, 15.0, 30.0, 55.0, 100.0, 165.0]
-    assert called_at == [t for t in rounds for _ in range(calls_per_round)]
+    # the visibility question once, before anything had failed
+    assert called_at == [5.0] + [t for t in rounds for _ in range(calls_per_round)]
     reason = h.ctx.vlm_outage.reason()
     assert reason is not None
     assert 'alpha' in reason
@@ -329,6 +363,42 @@ async def test_a_bad_key_is_called_once_per_growing_pause_not_in_a_loop(
     assert 'the provider says no' in reason
     assert h.resolve_calls == []  # nothing written, nothing counted toward the no-verdict cap
     assert dict(h.ctx.metrics).get('combined_no_verdict_cap_hits') is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', [402, 429])
+async def test_a_refused_combined_call_does_not_keep_paying_for_the_visibility_question(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    """Little credit (a 402 reckoned from ``max_tokens``) or a rate limit can hold the small
+    visibility call and refuse the large combined one, for hours."""
+    endpoint = RefusingEndpoint(refuses_above=(1024, status))
+
+    h, _called_at = await _poll_rounds(monkeypatch, endpoint, seconds=3600.0)
+
+    asked = [p['max_tokens'] for p in endpoint.payloads]
+    assert asked.count(1024) == 1
+    # one combined call per pause (5, 15, 30, 55, 100, 165 s, then every 65 s), three tries of
+    # it for a 429
+    assert len(asked) == 1 + 58 * (3 if status == 429 else 1)
+    assert h.resolve_calls == []
+
+
+@pytest.mark.asyncio
+async def test_the_visibility_question_is_asked_again_after_a_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = RefusingEndpoint(refuses_above=(1024, 402))
+
+    h, _called_at = await _poll_rounds(monkeypatch, endpoint, seconds=200.0, recovers_at=100.0)
+
+    asked = [p['max_tokens'] for p in endpoint.payloads]
+    refused = 1 + 4  # the question, then the combined call at 5, 15, 30 and 55 s
+    assert asked[:refused] == [1024, 6144, 6144, 6144, 6144]
+    # the first call after the recovery is still without the question; its answer brings it back
+    assert asked[refused : refused + 2] == [6144, 1024]
+    assert h.resolve_calls
+    assert not h.ctx.vlm_outage.waiting('alpha')
 
 
 @pytest.mark.asyncio
@@ -348,3 +418,36 @@ async def test_an_answer_ends_the_pause(monkeypatch: pytest.MonkeyPatch) -> None
     h.ctx.vlm_outage.recovered('alpha')
     assert [t.crop_id for t in await h.run([_named('a')])] == ['a']
     assert h.ctx.vlm_outage.reason() == 'project beta: x'
+
+
+@pytest.mark.asyncio
+async def test_a_refused_visibility_call_keeps_the_verdicts_of_the_calls_beside_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = RefusingEndpoint(bad={'c'}, visible=False)
+    h = _harness(monkeypatch, endpoint)
+    h.rt.vlm = endpoint.labeler(max_images_per_call=2)
+    monkeypatch.setattr(stage_a, 'bind_task_project', lambda _t: None)
+    for name in ('a', 'b', 'c', 'd'):
+        await h.ctx.vlm_visible_q.put(_named(name))
+    await h.ctx.vlm_visible_q.put(None)
+
+    await asyncio.wait_for(stage_a.stage_a_vlm_visible(h.ctx, 0), 30)
+
+    written = [h.ctx.out_q.get_nowait() for _ in range(h.ctx.out_q.qsize())]
+    unsure = [h.ctx.sam_q.get_nowait() for _ in range(h.ctx.sam_q.qsize())]
+    assert [t.crop_id for t in written if t is not None] == ['a', 'b']
+    assert [t.crop_id for t in unsure if t is not None] == ['c', 'd']
+    assert len(endpoint.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_visibility_question_refused_whole_is_still_raised() -> None:
+    """The endpoint test reports the provider's refusal from it."""
+    endpoint = RefusingEndpoint(status=400)
+    crops = [RegionCrop(crop_id=c, jpeg_bytes=jpeg(c)) for c in ('a', 'b', 'c', 'd')]
+
+    with pytest.raises(VlmRequestRejectedError, match='HTTP 400'):
+        await endpoint.labeler(max_images_per_call=2).region_visible_batch(crops)
+
+    assert len(endpoint.calls) == 2
