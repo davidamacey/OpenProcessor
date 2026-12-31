@@ -167,6 +167,12 @@
 
   <ExportItemFilter state={run.exportFilter} />
 
+  {#if run.incomplete}
+    <p class="text-meta text-warn-text">
+      {run.incomplete.exportName}: {run.incomplete.warning}
+    </p>
+  {/if}
+
   {#if run.exportState}
     <div class="mt-3 text-meta text-fg-2">
       Last export: <span class="text-fg-1">

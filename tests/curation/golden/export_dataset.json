@@ -105,6 +105,7 @@
         },
         "image_count": 9,
         "images_dropped_not_fully_labeled": 1,
+        "images_not_copied": 0,
         "images_with_unlabeled_items": 0,
         "item_filter": null,
         "max_images": 9,
@@ -147,6 +148,7 @@
       "finished_at": "<time>",
       "image_count": 9,
       "images_dropped_not_fully_labeled": 1,
+      "images_not_copied": 0,
       "images_with_unlabeled_items": 0,
       "object_count": 9,
       "skipped_items": {
@@ -289,6 +291,7 @@
         },
         "image_count": 24,
         "images_dropped_not_fully_labeled": 0,
+        "images_not_copied": 0,
         "images_with_unlabeled_items": 1,
         "item_filter": null,
         "max_images": null,
@@ -332,6 +335,7 @@
       "finished_at": "<time>",
       "image_count": 24,
       "images_dropped_not_fully_labeled": 0,
+      "images_not_copied": 0,
       "images_with_unlabeled_items": 1,
       "object_count": 23,
       "skipped_items": {

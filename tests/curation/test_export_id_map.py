@@ -100,7 +100,7 @@ async def test_label_files_on_disk_use_dense_ids_not_registry_ids(tmp_path):
     service = GenericYoloExportService(
         FakeExportSource(rows_from_docs(docs)), config=cfg, registry=reg
     )
-    result = await service.export_dataset()
+    result = await service.export_dataset(copy_images=False)
 
     # One label file per source image, named by image_id.
     label_files = list(Path(result.export_dir).glob('labels/*/img-1.txt'))
@@ -135,7 +135,7 @@ async def test_manifest_export_id_map_is_invertible(tmp_path):
     service = GenericYoloExportService(
         FakeExportSource(rows_from_docs(docs)), config=cfg, registry=reg
     )
-    result = await service.export_dataset()
+    result = await service.export_dataset(copy_images=False)
 
     payload = json.loads((Path(result.export_dir) / 'class_registry.json').read_text())
     export_id_map: dict[str, int] = payload['export_id_map']
@@ -169,7 +169,7 @@ async def test_manifest_counts_rows_dropped_for_unregistered_class_ids(tmp_path)
     service = GenericYoloExportService(
         FakeExportSource(rows_from_docs(docs)), config=cfg, registry=reg
     )
-    result = await service.export_dataset()
+    result = await service.export_dataset(copy_images=False)
 
     manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['image_count'] == 1

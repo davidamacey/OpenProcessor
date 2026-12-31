@@ -75,12 +75,20 @@ export function createTrainSingleClassExport(dataset: TrainDatasetController) {
             ? singleClassMaxPositives
             : undefined,
       });
-      dataset.singleClassExport = {
-        profile_name: r.profile_name,
-        export_name: r.export_name,
-      };
+      // A build with images left out is not current: do not aim the run at it unasked.
+      if (!r.images_not_copied) {
+        dataset.singleClassExport = {
+          profile_name: r.profile_name,
+          export_name: r.export_name,
+        };
+      }
       // Refresh the picker so the new version shows up immediately.
       void dataset.refreshDataset();
+      if (r.images_not_copied) {
+        singleClassExportMessage = `${spec.label} ${r.export_name}: ${r.warning}`;
+        toastStore.warn(`${spec.label}: images were left out`);
+        return;
+      }
       const pos = r.positive_images ?? '?';
       const bg = r.background_images ?? '?';
       singleClassExportMessage = `${spec.label} done — ${r.image_count} images (${pos} positives, ${bg} backgrounds), ${singleClassImageMode} @ ${singleClassImgSize}px${singleClassCollapse ? ', near-duplicates collapsed' : ''}. dataset_sha ${r.dataset_sha.slice(0, 12)}`;

@@ -190,6 +190,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- An export whose pictures could not all be found or copied said nothing and became the current one, with label files that had no image. Such images are now left out and counted (`images_not_copied`), and the export is not made current.
 - **The release round finishes its cleanup when it is interrupted twice**, and refuses a limit (`ROUND_MAX_LOAD`, `ROUND_MIN_FREE_*`) that is
   not a number instead of passing it. `ROUND_HOST_LOCK=shared` runs the parts that measure no time beside
   other work on the machine.

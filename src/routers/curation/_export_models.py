@@ -135,6 +135,13 @@ class ExportSingleClassResponse(BaseModel):
     positives_zero_warning: bool = Field(
         description='True when the dataset has no positives and cannot train a detector.'
     )
+    images_not_copied: int = Field(
+        description='Images left out because their picture could not be found or copied (0 when '
+        'all are there). An export that left any out is not made the current one.'
+    )
+    warning: str | None = Field(
+        description='The served words of what was left out and what to do; null otherwise.'
+    )
     started_at: str | None
     finished_at: str | None
 

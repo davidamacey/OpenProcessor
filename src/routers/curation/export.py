@@ -38,7 +38,11 @@ from src.services.curation.export_datasets import (
     scan_export_datasets,
 )
 from src.services.curation.export_models import REGISTRY_ARTIFACT_CONTENT_TYPES
-from src.services.curation.export_readiness import NothingToExportError, export_readiness_now
+from src.services.curation.export_readiness import (
+    NothingToExportError,
+    export_readiness_now,
+    images_not_copied_warning,
+)
 from src.services.curation.export_source import DbExportSource
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.curation.training_set import UnknownDetectorError
@@ -84,6 +88,13 @@ class ExportYoloResponse(BaseModel):
     images_with_unlabeled_items: int
     images_dropped_not_fully_labeled: int
     skipped_items: ExportSkippedItems
+    images_not_copied: int = Field(
+        description='Images left out because their picture could not be found or copied (0 when '
+        'all are there). An export that left any out is not made the current one.'
+    )
+    warning: str | None = Field(
+        description='The served words of what was left out and what to do; null otherwise.'
+    )
     collapse_near_duplicates: bool
     started_at: str | None
     finished_at: str | None
@@ -215,6 +226,8 @@ async def export_yolo(
         'images_with_unlabeled_items': result.images_with_unlabeled_items,
         'images_dropped_not_fully_labeled': result.images_dropped_not_fully_labeled,
         'skipped_items': ExportSkippedItems(**result.skipped_items),
+        'images_not_copied': result.images_not_copied,
+        'warning': images_not_copied_warning(result.images_not_copied),
         'collapse_near_duplicates': payload.collapse_near_duplicates,
         'started_at': result.started_at or None,
         'finished_at': result.finished_at or None,

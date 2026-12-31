@@ -62,6 +62,9 @@ export function createExportRunController(loadAll: () => Promise<void>) {
   let exportModalOpen = $state<boolean>(false);
   // Set when the build's request was not answered: the dialog says so instead of a result.
   let noAnswer = $state<string | null>(null);
+  // The last build when it left images out: it is not current, so `exportState` (which the
+  // server answers for the current export) does not describe it.
+  let incomplete = $state<{ exportName: string | null; warning: string } | null>(null);
   let preview = $state<ExportPreview | null>(null);
   let previewError = $state<string | null>(null);
   let previewSeq = 0;
@@ -114,6 +117,7 @@ export function createExportRunController(loadAll: () => Promise<void>) {
     exportRunning = true;
     exportModalOpen = true;
     noAnswer = null;
+    incomplete = null;
     nearDup.clear();
     try {
       const res = await exportYolo({
@@ -130,7 +134,15 @@ export function createExportRunController(loadAll: () => Promise<void>) {
       }
       exportRunning = false;
       if (res.status === 'success') {
-        toastStore.success(`Export complete: ${res.export_name ?? res.status}`);
+        if (res.images_not_copied) {
+          incomplete = {
+            exportName: res.export_name ?? null,
+            warning: res.warning ?? '',
+          };
+          toastStore.warn(incomplete.warning);
+        } else {
+          toastStore.success(`Export complete: ${res.export_name ?? res.status}`);
+        }
         // Bug 1: the "frozen multi-class export" card/registry download
         // buttons are gated on `hasMulticlassExport`, which only
         // `loadAll()` (re-fetching `{API_PREFIX}/export/datasets`) can
@@ -245,6 +257,9 @@ export function createExportRunController(loadAll: () => Promise<void>) {
     },
     get noAnswer() {
       return noAnswer;
+    },
+    get incomplete() {
+      return incomplete;
     },
     get exportClassSplit() {
       return exportClassSplit;

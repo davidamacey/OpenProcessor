@@ -60,6 +60,12 @@ curl -s -H "$AUTH" "$API/curation/projects/$P/export/status"
 - **`dataset_sha`** hashes the written label *content* (which frames, which
   split, which boxes) plus the ordered class-name list, so a split change,
   a corrected box or a class rename all change it.
+- **A picture that cannot be found or copied** leaves its image out: no label
+  file and no count. The response says how many (`images_not_copied`, with a
+  `warning`), and such an export is never made `current`. Make the files
+  available and export again, or pick the export by name on the Train page. An
+  export with no picture at all is refused with a `422`. The same holds for
+  `/export/single_class`.
 - The export's `current` symlink flips atomically on success, and
   training defaults to it. With the store on a bucket (`OP_STORAGE_URL=s3://...`) an export is
   built in the scratch folder (`OP_STORAGE_SCRATCH_ROOT`), sent to the bucket once as a whole

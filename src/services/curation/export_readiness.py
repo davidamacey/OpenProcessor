@@ -47,6 +47,27 @@ DETECTORS_OFF_REASON = (
 )
 
 
+def no_pictures_reason(count: int) -> str:
+    """Why an export none of whose ``count`` pictures could be copied is refused."""
+    return (
+        f'no image could be found or copied ({count:,} tried). Check that the source folders '
+        'and kept originals are available, then export again'
+    )
+
+
+def images_not_copied_warning(count: int) -> str | None:
+    """The served words of an export that left ``count`` images out; ``None`` when it left none."""
+    if not count:
+        return None
+    noun = 'image' if count == 1 else 'images'
+    return (
+        f'{count:,} {noun} could not be found or copied and {"is" if count == 1 else "are"} not '
+        'in this export. It was not made the current export, so training does not use it by '
+        'default. Make the files available and export again, or pick this export on the Train '
+        'page to train without them.'
+    )
+
+
 @dataclass(frozen=True)
 class ExportReadiness:
     """What a new export would hold: ``objects`` (counted to the guard's cap) and the served

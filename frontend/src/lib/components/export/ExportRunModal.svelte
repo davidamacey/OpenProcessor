@@ -23,6 +23,15 @@
       <p class="text-body text-warn-text" data-testid="export-no-answer">
         {run.noAnswer}
       </p>
+    {:else if run.incomplete}
+      <p class="mb-2 text-body text-warn-text" data-testid="export-incomplete">
+        {run.incomplete.warning}
+      </p>
+      {#if run.incomplete.exportName}
+        <p class="break-all text-meta text-fg-2">
+          <code>{run.incomplete.exportName}</code>
+        </p>
+      {/if}
     {:else if run.exportState?.status === 'running' || run.exportRunning}
       <p class="mb-3 text-meta text-fg-2">
         Running… polling every 5s. Safe to leave the page open.

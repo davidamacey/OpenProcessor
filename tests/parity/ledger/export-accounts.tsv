@@ -1,0 +1,2 @@
+# Lane export-accounts: a test renamed because the rule it checks changed.
+tests/curation/test_export_copy_record_photos.py::test_a_key_that_resolves_to_no_file_skips_that_copy_only	gone: a picture that cannot be found now leaves its image out of the export; renamed test_a_key_that_resolves_to_no_file_leaves_that_image_out

@@ -333,6 +333,32 @@ class ImageJob:
     box: tuple[float, float, float, float] | None = None
 
 
+def plan_picture(
+    storage_key: str,
+    folder: Path,
+    stem: str,
+    image_id: str,
+    *,
+    suffix: str | None = None,
+    box: tuple[float, float, float, float] | None = None,
+) -> ImageJob | None:
+    """The copy of one picture to ``<folder>/<stem><suffix>`` (the source's suffix by default);
+    ``None``, logged, when the source cannot be found."""
+    source = _resolve_source_path(storage_key)
+    if source is None:
+        logger.warning('export_source_image_unresolved', image_id=image_id, image_path=storage_key)
+        return None
+    dest = folder / f'{stem}{suffix or source.suffix or ".jpg"}'
+    # A named folder built again may hold an earlier copy: a file there afterwards is this run's.
+    dest.unlink(missing_ok=True)
+    return ImageJob(str(source), str(dest), image_id, box)
+
+
+def has_picture(job: ImageJob | None) -> bool:
+    """Whether the copy of :func:`plan_picture` is on disk (ask after the copy step)."""
+    return job is not None and Path(job.dest).is_file()
+
+
 _WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
 _CopyOutcome = tuple[str, str | None]
 
@@ -350,6 +376,8 @@ def _copy_file(job: ImageJob, strip_gps: bool) -> _CopyOutcome:
         else:
             shutil.copyfile(job.src, job.dest)
     except OSError as exc:
+        # A file at the destination means the picture is there: a half copy must not stay.
+        Path(job.dest).unlink(missing_ok=True)
         return job.dest, str(exc)
     except ExifToolError as exc:
         Path(job.dest).unlink(missing_ok=True)
@@ -366,6 +394,7 @@ def _write_derived(keys: Sequence[str], dests: Sequence[str]) -> list[_CopyOutco
             Path(dest).parent.mkdir(parents=True, exist_ok=True)
             Path(dest).write_bytes(data)
         except OSError as exc:
+            Path(dest).unlink(missing_ok=True)
             outcomes.append((dest, str(exc)))
         else:
             outcomes.append((dest, None))

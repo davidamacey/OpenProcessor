@@ -60,3 +60,25 @@ describe('runSingleClassExport', () => {
     );
   });
 });
+
+describe('a build that left images out', () => {
+  it('shows the warning and does not target the incomplete version', async () => {
+    vi.mocked(exportSingleClass).mockResolvedValue({
+      status: 'success',
+      profile_name: 'widgets',
+      export_name: 'newer',
+      dataset_sha: 'abc',
+      split_counts: {},
+      image_count: 5,
+      images_not_copied: 2,
+      warning: '2 images could not be found or copied and are not in this export.',
+    } as never);
+    const { exporter, dataset } = await run();
+    expect(exporter.singleClassExportMessage).toContain('2 images could not be found');
+    expect(exporter.singleClassExportMessage).toContain('newer');
+    expect(dataset.singleClassExport.export_name).toBe('older');
+    expect(dataset.refreshDataset).toHaveBeenCalled();
+    expect(toastStore.success).not.toHaveBeenCalled();
+    expect(toastStore.warn).toHaveBeenCalled();
+  });
+});

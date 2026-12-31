@@ -26319,6 +26319,11 @@
             "title": "Image Count",
             "type": "integer"
           },
+          "images_not_copied": {
+            "description": "Images left out because their picture could not be found or copied (0 when all are there). An export that left any out is not made the current one.",
+            "title": "Images Not Copied",
+            "type": "integer"
+          },
           "positive_images": {
             "title": "Positive Images",
             "type": "integer"
@@ -26354,6 +26359,18 @@
           "version_tag": {
             "title": "Version Tag",
             "type": "string"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The served words of what was left out and what to do; null otherwise.",
+            "title": "Warning"
           }
         },
         "required": [
@@ -26369,6 +26386,8 @@
           "positive_images",
           "background_images",
           "positives_zero_warning",
+          "images_not_copied",
+          "warning",
           "started_at",
           "finished_at"
         ],
@@ -27231,6 +27250,11 @@
             "title": "Images Dropped Not Fully Labeled",
             "type": "integer"
           },
+          "images_not_copied": {
+            "description": "Images left out because their picture could not be found or copied (0 when all are there). An export that left any out is not made the current one.",
+            "title": "Images Not Copied",
+            "type": "integer"
+          },
           "images_with_unlabeled_items": {
             "title": "Images With Unlabeled Items",
             "type": "integer"
@@ -27275,6 +27299,18 @@
           "version_tag": {
             "title": "Version Tag",
             "type": "string"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The served words of what was left out and what to do; null otherwise.",
+            "title": "Warning"
           }
         },
         "required": [
@@ -27293,6 +27329,8 @@
           "images_with_unlabeled_items",
           "images_dropped_not_fully_labeled",
           "skipped_items",
+          "images_not_copied",
+          "warning",
           "collapse_near_duplicates",
           "started_at",
           "finished_at"

@@ -205,3 +205,36 @@ describe('runExport', () => {
     expect(toastStore.error).toHaveBeenCalledWith('Export failed: export failed');
   });
 });
+
+describe('an export that left images out', () => {
+  const incompleteResult = {
+    status: 'success',
+    export_name: 'v2',
+    image_count: 5,
+    images_not_copied: 3,
+    warning: '3 images could not be found or copied and are not in this export.',
+  };
+
+  it('is a warning with the number, not "complete", though the status shows the current one', async () => {
+    vi.mocked(exportYolo).mockResolvedValue(incompleteResult as never);
+    const c = createExportRunController(async () => {
+      c.exportState = { status: 'success', last_run: null, export_name: 'v1' };
+    });
+    await c.runExport();
+    expect(c.incomplete).toEqual({
+      exportName: 'v2',
+      warning: incompleteResult.warning,
+    });
+    expect(toastStore.success).not.toHaveBeenCalled();
+    expect(toastStore.warn).toHaveBeenCalledWith(incompleteResult.warning);
+
+    vi.mocked(exportYolo).mockResolvedValue({
+      status: 'success',
+      images_not_copied: 0,
+      warning: null,
+    } as never);
+    await c.runExport();
+    expect(c.incomplete).toBeNull();
+    c.dispose();
+  });
+});

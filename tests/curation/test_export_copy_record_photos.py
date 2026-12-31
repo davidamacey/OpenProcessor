@@ -82,7 +82,7 @@ async def test_multi_class_copies_the_picture_of_a_record_photo(
     assert copied.read_bytes() == JPEG
 
 
-async def test_a_key_that_resolves_to_no_file_skips_that_copy_only(
+async def test_a_key_that_resolves_to_no_file_leaves_that_image_out(
     tmp_path: Path, photo_front: Any
 ) -> None:
     present = _source_key(photo_front, 'a.jpg')
@@ -100,14 +100,22 @@ async def test_a_key_that_resolves_to_no_file_skips_that_copy_only(
     result = await service.export_dataset(version_tag='fx', copy_images=True)
 
     assert len(_images(Path(result.export_dir))) == 1
-    assert len(list((Path(result.export_dir) / 'labels').glob('*/*.txt'))) == 3
+    assert len(list((Path(result.export_dir) / 'labels').glob('*/*.txt'))) == 1
+    assert (result.image_count, result.images_not_copied) == (1, 2)
 
 
 async def test_multi_class_negative_frame_copies_the_picture_of_a_record_photo(
     tmp_path: Path, photo_key: str
 ) -> None:
     docs = {
-        f'c{k}': item(f'c{k}', f'img{k}', k % 2, ['car', 'truck'][k % 2], [0.1, 0.1, 0.5, 0.5])
+        f'c{k}': item(
+            f'c{k}',
+            f'img{k}',
+            k % 2,
+            ['car', 'truck'][k % 2],
+            [0.1, 0.1, 0.5, 0.5],
+            image_path=photo_key,
+        )
         for k in range(10)
     }
     negative = {'image_id': 'neg', 'image_path': photo_key, 'negative_for': ['car', 'truck']}

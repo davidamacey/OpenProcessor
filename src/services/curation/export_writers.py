@@ -27,12 +27,7 @@ from src.services.curation.export_models import (
     SingleClassExportProfile,
     SplitCounts,
 )
-from src.services.curation.export_support import (
-    ImageJob,
-    _resolve_source_path,
-    atomic_write_text,
-    source_frozen_test_sha,
-)
+from src.services.curation.export_support import ImageJob, atomic_write_text, source_frozen_test_sha
 from src.utils.class_names import resolve_class_by_name
 
 
@@ -188,14 +183,13 @@ async def copy_single_class_images(
 
 @dataclass
 class WrittenLabels:
-    """What :func:`write_image_labels` counted and which image copies it planned."""
+    """What :func:`write_image_labels` counted."""
 
     counts: SplitCounts = field(default_factory=SplitCounts)
     object_counts: SplitCounts = field(default_factory=SplitCounts)
     per_class: dict[int, SplitCounts] = field(default_factory=dict)
     item_ids: list[str] = field(default_factory=list)
     holdout_item_ids: list[str] = field(default_factory=list)
-    image_jobs: list[ImageJob] = field(default_factory=list)
     # (import_source_stem, own label stem) of every test image, for the
     # manifest's source_frozen_test_sha.
     test_stems: list[tuple[str | None, str]] = field(default_factory=list)
@@ -207,10 +201,8 @@ def write_image_labels(
     *,
     names: list[str],
     labels_root: Path,
-    images_root: Path,
-    copy_images: bool,
 ) -> WrittenLabels:
-    """One label file per image under ``labels_root/<split>``; plans the pixel copies."""
+    """One label file per image under ``labels_root/<split>``, with the counts of those files."""
     written = WrittenLabels(per_class={dense_id: SplitCounts() for dense_id in range(len(names))})
     for image in images:
         split = item_split[image.objects[0].item_id]
@@ -229,19 +221,6 @@ def write_image_labels(
             written.item_ids.append(obj.item_id)
             if obj.has_test_crop:
                 written.holdout_item_ids.append(obj.item_id)
-
-        if copy_images:
-            src_path = _resolve_source_path(image.image_path)
-            if src_path is not None:
-                ext = src_path.suffix or '.jpg'
-                dest = images_root / split / f'{stem}{ext}'
-                written.image_jobs.append(ImageJob(str(src_path), str(dest), image.image_id))
-            else:
-                logger.warning(
-                    'export_source_image_unresolved',
-                    image_id=image.image_id,
-                    image_path=image.image_path,
-                )
     return written
 
 
