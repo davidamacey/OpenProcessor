@@ -601,7 +601,7 @@ async def test_a_duplicate_video_of_an_upload_is_added_to_the_album_like_a_dupli
     ids = [f'{n:032x}' for n in range(1, 6)]
     results = [types.SimpleNamespace(status='duplicate', image_id=i) for i in ids]
     answer: Any = types.SimpleNamespace(results=results)
-    await uploads._record(_album_scope(), who, 9, answer, refund=(0, 0))
+    await uploads._record(_album_scope(), who, 9, answer)
     assert album_world['album_added'] == [ids]
 
 

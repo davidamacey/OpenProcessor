@@ -15,11 +15,12 @@ from _share_world import BASE, Shared, album_scope, all_photos, make_share
 from backup.test_restore_accounts import Pair
 from backup.test_restore_shares import _used_owner
 from psycopg.types.json import Jsonb
+from test_share_upload_reservations import _body, _guest, _ingest, _refused, _upload_link
 
 from src.db.repos.claim_rows import draft_row
 from src.domain.claim_builders import withdraw_claim
 from src.domain.claim_builders_library_advanced import exclusion_released
-from src.services.sharing import views
+from src.services.sharing import uploads, views
 
 
 if TYPE_CHECKING:
@@ -352,3 +353,39 @@ async def test_the_undo_does_not_bring_back_a_photo_added_again_and_erased_since
 
     assert undone.photos_in_trash == 1
     assert list(await _served(shared)) == list(everything)[1:]
+
+
+@pytest.mark.asyncio
+async def test_an_upload_in_progress_at_the_dump_never_lets_a_link_pass_its_limit_after_a_restore(
+    pg: Any, pair: Pair, world: dict[str, Any], served_real: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        shared = make_share(world, conn)
+        _used_owner(conn)
+        up = await _upload_link(shared, max_files=3)
+
+    async def dump() -> None:
+        with _server(pg) as conn:
+            _alone(conn, pair.live_name)
+        pair.snapshot()
+
+    async with _guest(up) as (scope, who):
+        monkeypatch.setattr(
+            uploads, 'ingest_uploaded', _ingest(up, 'success', 'success', meanwhile=dump)
+        )
+        await uploads.commit(scope, who, _body(100, 200), registry=None)
+    pair.carry()
+    _switch(pg, pair)
+
+    held = 'SELECT count(*) FROM share_upload_reservations WHERE link_key = %s'
+    counted = 'SELECT uploaded_files FROM share_links WHERE link_key = %s'
+    # the live count came back with the link, and the dump's reservation of the same upload still holds
+    assert _sql(pg, counted, up.link_key) == [(2,)]
+    assert _sql(pg, held, up.link_key) == [(1,)]
+    async with _guest(up) as (scope, who):
+        monkeypatch.setattr(uploads, 'ingest_uploaded', _ingest(up, 'success'))
+        await _refused(uploads.commit(scope, who, _body(100), registry=None))
+        _sql(pg, "UPDATE share_upload_reservations SET created_at = now() - interval '3 hours'")
+        await _refused(uploads.commit(scope, who, _body(100, 100), registry=None))
+        assert await uploads.commit(scope, who, _body(100), registry=None) == [True]
+    assert _sql(pg, counted, up.link_key) == [(3,)]

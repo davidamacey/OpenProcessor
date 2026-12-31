@@ -2,9 +2,10 @@
 
 Under the advisory lock ``SHARE_SWEEP`` (one tick at a time on the deployment): the visitor sessions past their
 ``expires_at`` and those of a revoked link (S13, at most ``BATCH`` rows in a transaction of their own, repeated
-while a batch is full), then, for each library under its own lock, the files of the share zips older than their
-24 hours (a zip's status already answers ``expired`` past that time; the tick only frees the space). Every step is
-repeatable: deleting what is gone is harmless.
+while a batch is full) and, the same way, the places of uploads a dead server never finished (they stopped counting
+by themselves; this removes the rows), then, for each library under its own lock, the files of the share zips older
+than their 24 hours (a zip's status already answers ``expired`` past that time; the tick only frees the space).
+Every step is repeatable: deleting what is gone is harmless.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Final
 
 from src.config.advisory_locks import SHARE_SWEEP
 from src.core.logging import get_logger
-from src.db.repos import share_links
+from src.db.repos import share_links, share_uploads
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.share_words import SHARE_ZIP_KEEP_HOURS
 from src.services.periodic.runner import TickProject, for_each_project, tick_lock
@@ -39,6 +40,7 @@ MAX_BATCHES: Final = 200
 class SweepReport:
     expired_sessions: int = 0
     revoked_sessions: int = 0
+    stale_reservations: int = 0
     zip_files: int = 0
     skipped_busy: bool = False
 
@@ -63,6 +65,12 @@ async def _sessions(now: dt.datetime, report: SweepReport) -> None:
     )
 
 
+async def _reservations(report: SweepReport) -> None:
+    report.stale_reservations = await _drain(
+        lambda s: share_uploads.delete_stale_reservations(s, BATCH)
+    )
+
+
 async def tick(*, now: dt.datetime | None = None) -> SweepReport:
     moment = now or dt.datetime.now(dt.UTC)
     report = SweepReport()
@@ -71,6 +79,7 @@ async def tick(*, now: dt.datetime | None = None) -> SweepReport:
             report.skipped_busy = True
             return report
         await _sessions(moment, report)
+        await _reservations(report)
 
     async def zips_of(project: TickProject) -> None:
         if project.record.kind != 'library':
@@ -84,6 +93,7 @@ async def tick(*, now: dt.datetime | None = None) -> SweepReport:
         'share_swept',
         expired_sessions=report.expired_sessions,
         revoked_sessions=report.revoked_sessions,
+        stale_reservations=report.stale_reservations,
         zip_files=report.zip_files,
     )
     return report
