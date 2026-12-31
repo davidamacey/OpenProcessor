@@ -2,6 +2,8 @@ version: 2
 # Weekly, grouped: one PR per ecosystem instead of one per package.
 # Every group declares `applies-to` twice. A group defaults to version-updates only,
 # so without the `-security` twin each security advisory opens its own PR.
+# `cooldown`: a version is a week old before it is proposed, so a bad release has been found by then. It does not
+# hold back security updates. https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference#cooldown-
 updates:
   # Backend Python: root requirements plus the side-car images and tools, one PR.
   - package-ecosystem: "pip"
@@ -14,6 +16,8 @@ updates:
       - "/frontend/e2e"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     # Every runtime requirement is an exact pin (tests/test_requirements_contract.py rejects a
     # floor or a bare name), so each bump is a PR; widen a range only where a manifest keeps one.
@@ -52,6 +56,8 @@ updates:
     directory: "/frontend"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
@@ -76,6 +82,8 @@ updates:
     directory: "/docs-site"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
@@ -99,6 +107,8 @@ updates:
     directory: "/engine"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
@@ -117,6 +127,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
       - "ci"
@@ -134,6 +146,8 @@ updates:
     directory: "/scripts/bench/ingest_go"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
     groups:
@@ -161,6 +175,8 @@ updates:
       - "/docker/test"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
       - "docker"
@@ -184,6 +200,8 @@ updates:
       - "/docs-site"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
       - "docker"

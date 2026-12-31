@@ -75,7 +75,7 @@ def worker(project: IngestProject) -> Iterator[str]:
     finally:
         wait_until(lambda: _worker_idle(project.slug), timeout=30, interval=0.5)
         subprocess.run(  # nosec B603 B607 - fixed argv, the container this fixture started
-            ['docker', 'rm', '-f', container], check=False, capture_output=True, timeout=120
+            ['docker', 'rm', '-fv', container], check=False, capture_output=True, timeout=120
         )
 
 

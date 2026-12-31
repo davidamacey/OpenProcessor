@@ -108,7 +108,8 @@ frontend/src/lib/stores/regionVocabulary.svelte.test.ts:gemma|Gemma # fixture us
 # ---------------------------------------------------------------------------
 # GitHub Actions version tags
 # ---------------------------------------------------------------------------
-.github/workflows/ci.yml:uses: actions/[a-z-]+@v6 # action version tag (for example actions/cache@v6) matches the v6 pattern; not vocabulary
+.github/workflows/:uses: \S+@[0-9a-f]{40} # the version comment behind the commit of a pinned action (v6.1.0) matches the v6 pattern; not vocabulary
+.pre-commit-config.yaml:rev: [0-9a-f]{40} # the version comment behind the commit of a pinned hook repository; not vocabulary
 
 # ---------------------------------------------------------------------------
 # Public vehicle make/model proxy data (cluster-evaluation datasets)

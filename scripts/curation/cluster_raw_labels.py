@@ -32,7 +32,7 @@ Embedding backends (``--embedder``):
 Usage::
 
     # Inside the API container (the database and the bound project from the environment)
-    python3 scripts/curation/cluster_raw_labels.py --dry-run --report /tmp/raw_clusters.json
+    python3 scripts/curation/cluster_raw_labels.py --dry-run --report raw_clusters.json
     python3 scripts/curation/cluster_raw_labels.py --min-count 3 --distance-threshold 0.30
 
     # Only the labels that did not resolve to a registry class

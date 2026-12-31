@@ -51,7 +51,7 @@ They are scoped by language so a Python-only commit pays nothing for Rust. The o
 | Guard | Script | Rule |
 |---|---|---|
 | Layering | `scripts/codegen/check_layering.py` | Import direction between `src/` layers and between Rust crates; no baseline |
-| Ratchets | `check_file_size.py`, `check_ruff_ratchet.py`, `check_noqa_ratchet.py`, `check_vulture.py`, `check_file_locks.py`, `check_process_ids.py`, `check_process_state.py`, `check_frontend_complexity.py` | Baselines in `scripts/codegen/baselines/` only shrink; a file over the size guide needs a written `cohesive:` reason |
+| Ratchets | `check_file_size.py`, `check_ruff_ratchet.py`, `check_noqa_ratchet.py`, `check_vulture.py`, `check_file_locks.py`, `check_process_ids.py`, `check_process_state.py`, `check_frontend_complexity.py`, `check_migration_safety.py`, `check_storage.py` | Baselines in `scripts/codegen/baselines/` only shrink; a file over the size guide needs a written `cohesive:` reason |
 | Row-level security | `check_rls_leakproof.py` | Policies use leak-proof functions only |
 | Contracts | `generate_contracts.py --check` and the `*-drift` hooks | A stale file under `contracts/` fails the commit |
 | Naming | `check_naming_leaks.py`, `check_us_spelling.py` | No private product or domain names in the tracked tree; US spelling in user-visible text |

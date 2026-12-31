@@ -268,7 +268,7 @@ def test_dev_tools_match_between_pyproject_and_the_test_requirements() -> None:
 
 def test_ruff_pin_equals_the_pre_commit_rev() -> None:
     config = (ROOT / '.pre-commit-config.yaml').read_text(encoding='utf-8')
-    (rev,) = re.findall(r'ruff-pre-commit\s*\n\s*rev:\s*v(\S+)', config)
+    (rev,) = re.findall(r'ruff-pre-commit\s*\n\s*rev:\s*[0-9a-f]{40} # frozen: v(\S+)', config)
     assert _pyproject_specs('dev')['ruff'] == f'=={rev}'
     assert _file_specs('requirements/requirements-test.txt')['ruff'] == f'=={rev}'
 

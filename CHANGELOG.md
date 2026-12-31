@@ -345,6 +345,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Security
 
+- **The build uses every third-party action and commit hook at a fixed commit**, so a moved tag cannot change what builds a release. Workflows hold only the token rights each job needs, no job keeps its checkout token, and zizmor audits them. A dependency update is a week old before it is proposed; security updates are not held back.
+- **A license gate covers Python and npm packages** (cargo-deny already covered Rust): a package without a license AGPL-3.0 software may use fails the build unless `licenses/exceptions.tsv` names it with the reason.
+- **Two more gates for developers**: `check_migration_safety.py` (a new migration that locks a live table or drops something needs a stated reason) and `check_storage.py` (no fixed temp folder or leftover volume in new code).
 - `transformers` moves from 5.24.1 to 5.25.0 (CVE-2026-145808, its `serve` command; nothing here runs it).
 - The frontend lock file moves `cross-spawn` from 7.0.6 to 7.1.2 (three advisories, one critical: argument and command injection when a Windows batch file is spawned), found by the new `npm audit` gate. It is a dev-only dependency of the build tools.
 

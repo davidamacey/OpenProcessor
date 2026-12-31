@@ -1,0 +1,13 @@
+# ecosystem:name<TAB>license exactly as published<TAB>why it may be used although the policy refuses it
+npm:eval	NONE	MIT: the license file in the package; its package.json names none
+npm:format	NONE	MIT: the readme of the package and its repository say so; its package.json names none
+npm:khroma	NONE	MIT: the license file in the package; its package.json names none
+npm:require-like	NONE	MIT: the license file in the package; its package.json names none
+pypi:finch-clust	NONE	MIT: LICENSE.txt in the wheel; used by tests only, no image has it
+pypi:igraph	GNU General Public License (GPL)	GPL version 2 or any later version, which combines with AGPL version 3; used by tests only, no image has it
+pypi:pycocotools	FreeBSD	BSD-2-Clause under the name FreeBSD
+pypi:pypdfium2	BSD-3-Clause, Apache-2.0, dependency licenses	BSD-3-Clause, Apache-2.0 and the permissive licenses of what PDFium includes (BUILD_LICENSES in the wheel)
+pypi:pytest-timeout	DFSG approved	MIT: its other classifier and its license file; used by tests only
+pypi:tensorrt-cu13	Other/Proprietary License	NVIDIA's own terms, not open source: listed in ATTRIBUTION.md; the export image builds the engines with it
+pypi:nvidia-cudnn-cu13	NONE	NVIDIA's own terms, not open source: the cuDNN library that torch installs too; only the export image pins it
+pypi:nvidia-curand	LicenseRef-NVIDIA-Proprietary	NVIDIA's own terms, not open source: a CUDA library ONNX Runtime loads in the export image

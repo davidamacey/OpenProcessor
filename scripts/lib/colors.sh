@@ -68,51 +68,6 @@ print_section() {
 }
 
 # =============================================================================
-# Progress Spinner
-# =============================================================================
-
-# Spinner characters
-SPINNER_CHARS='|/-\'
-
-# Start a spinner in the background
-# Usage: start_spinner "message"
-start_spinner() {
-    local msg="$1"
-    local pid_file="/tmp/spinner_$$_pid"
-
-    (
-        local i=0
-        while true; do
-            printf "\r${BLUE}[%c]${NC} %s" "${SPINNER_CHARS:i++%4:1}" "$msg"
-            sleep 0.1
-        done
-    ) &
-    echo $! > "$pid_file"
-}
-
-# Stop the spinner
-# Usage: stop_spinner [success|error] "completion message"
-stop_spinner() {
-    local status="${1:-success}"
-    local msg="$2"
-    local pid_file="/tmp/spinner_$$_pid"
-
-    if [[ -f "$pid_file" ]]; then
-        kill "$(cat "$pid_file")" 2> /dev/null || true
-        rm -f "$pid_file"
-    fi
-
-    # Clear the line
-    printf "\r%*s\r" 80 ""
-
-    if [[ "$status" == "success" ]]; then
-        [[ -n "$msg" ]] && log_success "$msg"
-    else
-        [[ -n "$msg" ]] && log_error "$msg"
-    fi
-}
-
-# =============================================================================
 # Progress Bar
 # =============================================================================
 

@@ -1,0 +1,42 @@
+# <file>::<kind><TAB>count<TAB>reason. May only shrink: fix, then run the guard with --tighten.
+Makefile::tmp-path	2	the folder inside the API container; docker cp takes the profile out
+scripts/lib/compose_files.sh::rm-keeps-volumes	1	a user's stopped containers: an unnamed volume may hold their data, so it is kept
+scripts/test/lib/round_evidence.sh::tmp-path	1	a folder named tmp inside the round's own output, not the system's
+scripts/test/two_host_s3.sh::tmp-path	2	the mount point inside the worker container
+setup-openprocessor.sh::rm-keeps-volumes	1	a user's stopped containers: an unnamed volume may hold their data, so it is kept
+src/services/curation/worker_liveness.py::tmp-path	1	the folder inside the worker container; OP_HEARTBEAT_DIR moves it
+tests/bench/test_library_eval_video_judged.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_capture_paths.py::tmp-path	8	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_class_deprecate.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_class_resolution_by_name.py::tmp-path	5	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_curation_config.py::tmp-path	2	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_detection_only_mode.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_export_router.py::tmp-path	5	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_ingest_batched_inference_and_events.py::tmp-path	10	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_ingest_blur_failure.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_ingest_embed_failure.py::tmp-path	3	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_ingest_placement_choice.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_ingest_region_status_seeding.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_ingest_selected_mode.py::tmp-path	5	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_ingest_service.py::tmp-path	17	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_ops_metrics.py::tmp-path	5	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/curation/test_probe_predictions.py::tmp-path	2	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/deploy/test_helm_chart.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/docker/test_render_image_licence.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/export/test_yolov5_converter.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/installer/test_adopt_moved.py::rm-keeps-volumes	1	the test expects this exact command, or removes a container that has no volume
+tests/installer/test_cli_ops.py::rm-keeps-volumes	4	the test expects this exact command, or removes a container that has no volume
+tests/installer/test_installer_snapshots.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/integration/test_class_identity_e2e.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/library/test_burn_argv.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/library/test_calendar_ics_accounts.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/live/_burn.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/live/test_class_registry_live.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/scripts/test_metadata_parity_harness.py::tmp-path	2	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/scripts/test_round_sh.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/scripts/test_run_real.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/test_audit_image_files.py::tmp-path	1	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/test_dockerfile_hygiene.py::tmp-path	2	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/test_readme_sample_walker_and_docker_test_path.py::tmp-path	2	a path as text in a test (a fake photo, a container path or an argument); nothing is written there
+tests/codegen/test_check_storage.py::rm-keeps-volumes	1	the planted mistakes the guard must find
+tests/codegen/test_check_storage.py::tmp-path	4	the planted mistakes the guard must find

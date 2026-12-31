@@ -1,0 +1,159 @@
+# name<TAB>version<TAB>license as PyPI publishes it. Written by
+# scripts/codegen/check_dependency_licenses.py --update; do not edit by hand.
+ai-edge-litert	2.4.1	Apache-2.0
+aiohttp	3.14.5	Apache-2.0 AND MIT
+albumentations	2.0.8	MIT
+alembic	1.20.1	MIT
+anthropic	2.25.0	Apache-2.0
+anyio	4.15.1	MIT
+argon2-cffi	25.1.0	MIT
+asgi-correlation-id	5.0.1	MIT
+authlib	1.9.10	BSD-3-Clause
+backports-strenum	1.2.8	MIT
+bcrypt	5.0.0	Apache-2.0
+beat-this	1.1.0	MIT
+billiard	4.3.2	BSD-3-Clause
+boto3	1.44.13	Apache-2.0
+botocore	1.44.13	Apache-2.0
+cachetools	7.3.4	MIT
+caldav	3.7.0a0	GPL-3.0-or-later OR Apache-2.0
+calendaring-config	0.5.0	GPL-3.0-or-later OR Apache-2.0
+celery	5.7.0	BSD-3-Clause
+chinese-whispers	0.9.0	MIT
+coverage	7.17.5	Apache-2.0
+cryptography	50.0.2	Apache-2.0 OR BSD-3-Clause
+dateparser	1.5.1	BSD-3-Clause
+dnspython	2.9.2	ISC
+docker	7.2.0	Apache-2.0
+einops	0.8.2	MIT
+faiss-cpu	1.16.0	MIT
+fastapi	0.165.0	MIT
+finch-clust	0.2.3	NONE
+flatbuffers	26.12.11	Apache-2.0
+flower	2.2.0	BSD-3-Clause
+ftfy	6.3.1	Apache-2.0
+google-auth	2.63.1	Apache-2.0
+google-auth-oauthlib	1.5.0	Apache-2.0
+googleapis-common-protos	1.76.0	Apache-2.0
+gpxpy	1.6.2	Apache-2.0
+graspologic-native	1.3.1	MIT
+grpcio	1.84.0	Apache-2.0
+grpcio-tools	1.81.0	Apache-2.0
+hdbscan	0.8.44	BSD-3-Clause
+holidays	0.109	MIT
+httpcore	1.0.9	BSD-3-Clause
+httpcore2	2.13.1	BSD-3-Clause
+httpx	0.29.0	BSD-3-Clause
+httpx2	2.13.1	BSD-3-Clause
+huggingface-hub	2.5.0	Apache-2.0
+icalendar	7.3.2	BSD-2-Clause
+icalendar-searcher	1.3.0	GPL-3.0-or-later OR Apache-2.0
+idna	3.20	BSD-3-Clause
+igraph	1.0.0	GNU General Public License (GPL)
+imohash	1.1.0	MIT
+joblib	1.6.0	BSD-3-Clause
+joserfc	1.8.0	BSD-3-Clause
+jsonschema-rs	0.63.2	MIT
+kombu	5.7.0	BSD-3-Clause
+leidenalg	0.12.0	GPL-3.0-or-later
+limits	5.8.0	MIT
+lingua-language-detector	2.2.0	Apache-2.0
+locust	2.48.0	MIT
+lxml	6.2.0	BSD-3-Clause
+matplotlib	3.11.2	PSF-2.0
+mlflow	3.18.0	Apache-2.0
+mlflow-skinny	3.18.0	Apache-2.0
+motmetrics	1.4.0	MIT
+mypy	2.4.1	MIT
+mypy-protobuf	5.1.0	Apache-2.0
+numpy	2.5.5	BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+nvidia-cudnn-cu13	9.26.0.51	NONE
+nvidia-curand	10.4.5.76	LicenseRef-NVIDIA-Proprietary
+nvidia-ml-py	13.615.71	BSD-3-Clause
+nvidia-modelopt	0.48.0	Apache-2.0
+oauthlib	4.0.1	BSD-3-Clause
+onnx	1.21.0	Apache-2.0
+onnx-graphsurgeon	0.6.1	Apache-2.0
+onnxconverter-common	1.16.0	MIT
+onnxruntime	1.30.0	MIT
+onnxruntime-gpu	1.30.0	MIT
+onnxscript	0.7.2	MIT
+onnxsim	0.8.1	MIT AND (Apache-2.0 OR BSD-2-Clause)
+onnxslim	0.1.99	MIT
+open-clip-torch	4.2.2	MIT
+opencv-python	5.1.0.95	Apache-2.0
+opencv-python-headless	5.1.0.95	Apache-2.0
+pandas	3.1.1	BSD-3-Clause
+pgvector	0.5.1	MIT
+pi-heif	1.4.0	LGPL-3.0-only
+pikepdf	10.18.3	MPL-2.0
+pillow	13.0.0	MIT-CMU
+playwright	1.65.2	Apache-2.0
+polars	2.2.0	MIT
+polygraphy	0.53.6	Apache-2.0
+prometheus-client	0.26.0	Apache-2.0 AND BSD-2-Clause
+protobuf	6.33.6	BSD-3-Clause
+psutil	7.2.2	BSD-3-Clause
+psycopg	3.3.9	LGPL-3.0-only
+pyarrow	26.0.1	Apache-2.0
+pycocotools	2.0.11	FreeBSD
+pycountry	26.2.16	LGPL-2.1-only
+pydantic	2.14.4	MIT
+pydantic-core	2.50.5	MIT
+pydantic-settings	2.16.3	MIT
+pyexiftool	0.5.6	BSD-3-Clause
+pypdfium2	5.15.2	BSD-3-Clause, Apache-2.0, dependency licenses
+pytest	9.2.0	MIT
+pytest-asyncio	1.5.0	Apache-2.0
+pytest-cov	7.1.0	MIT
+pytest-split	0.11.0	MIT
+pytest-timeout	2.4.0	DFSG approved
+pytest-xdist	3.8.0	MIT
+python-dotenv	1.2.4	BSD-3-Clause
+python-multipart	0.0.34	Apache-2.0
+pytz	2026.6	MIT
+pyyaml	6.0.4	MIT
+rapidfuzz	3.14.6	MIT
+rawpy	0.28.0	MIT
+recurring-ical-events	3.8.2	LGPL-3.0-or-later
+redis	8.2.0	MIT
+regex	2026.11.25	Apache-2.0 AND CNRI-Python
+requests	2.34.2	Apache-2.0
+ruff	0.17.6	MIT
+schemathesis	4.34.4	MIT
+scikit-learn	1.9.1	BSD-3-Clause
+scipy	1.18.1	BSD-3-Clause
+sqlalchemy	2.1.9	MIT
+starlette	1.10.0	BSD-3-Clause
+structlog	26.1.0	MIT OR Apache-2.0
+tenacity	9.2.1	Apache-2.0
+tensorrt-cu13	11.5.0.63	Other/Proprietary License
+testcontainers	4.15.0	Apache-2.0
+timm	1.0.31	Apache-2.0
+tinydb	4.9.0	MIT
+torch	2.15.0	Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib
+torchaudio	2.11.1	BSD-3-Clause
+torchvision	0.29.1	BSD-3-Clause
+tqdm	4.70.1	MPL-2.0 AND MIT
+trackeval	1.3.0	MIT
+transformers	5.25.0	Apache-2.0
+tritonclient	2.75.0	BSD-3-Clause
+truststore	0.10.4	MIT
+tuspy	1.1.0	MIT
+types-protobuf	7.35.1.20261122	Apache-2.0
+types-pyyaml	6.0.12.20261122	Apache-2.0
+types-requests	2.33.0.20261030	Apache-2.0
+types-tabulate	0.10.0.20261006	Apache-2.0
+types-tqdm	4.70.0.20261122	Apache-2.0
+tzdata	2026.6	Apache-2.0
+tzlocal	5.4.5	MIT
+ua-parser	1.0.2	Apache-2.0
+ua-parser-builtins	202610	Apache-2.0
+ultralytics	8.4.220	AGPL-3.0-or-later
+ultralytics-opencv-headless	8.4.220	AGPL-3.0-or-later
+umap-learn	0.6.0	BSD-3-Clause
+uvicorn	0.55.0	BSD-3-Clause
+vulture	2.16	MIT
+webauthn	3.0.1	BSD-3-Clause
+webvtt-py	0.8.0	MIT
+x-wr-timezone	2.0.1	LGPL-3.0-or-later
