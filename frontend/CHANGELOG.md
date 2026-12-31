@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The tests of the nginx configuration remove their temporary folders.
 - The Detector label on the processing screen no longer spans the whole row (its press area was 22 px high, under the 24 px target); only the words are pressed.
 
 - A Live Photo that cannot play says why in the server's own words (not "could not be played"), and pressing Live again asks
