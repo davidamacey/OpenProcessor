@@ -8,21 +8,26 @@ photos or ten minutes.
 from __future__ import annotations
 
 import asyncio
+import base64
+import dataclasses
 import datetime as dt
+import json
 import uuid
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import httpx
+import pytest
 
 from src.config.job_kinds import KINDS
 from src.config.queue import TaskQueues
+from src.services.curation.derived_files import DerivedRenderError
+from src.services.labeling import vlm_client
+from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.library import captions, settings
 from src.services.periodic import library_captions
 from src.services.periodic.runner import TickProject, TickReport
 from tests._fake_args import fake_job_context, fake_project_record
-
-
-if TYPE_CHECKING:
-    import pytest
 
 
 PROJECT = uuid.UUID(int=9)
@@ -35,7 +40,7 @@ class _Labeler:
         self.reply = reply
         self.asked: list[bytes] = []
 
-    async def look_up(self, jpeg: bytes, _system: str, _user: str) -> dict[str, Any] | None:
+    async def answer_about(self, jpeg: bytes, _system: str, _user: str) -> dict[str, Any] | None:
         self.asked.append(jpeg)
         return self.reply
 
@@ -76,13 +81,13 @@ class _World:
         indexed_on: bool = True,
         photos: int = 5,
         hidden: frozenset[int] = frozenset(),
-        labeler: _Labeler | None = None,
+        labeler: _Labeler | VlmLabeler | None = None,
         on_host: bool = True,
     ) -> None:
         self.stored: list[captions.MachineCaption] = []
         self.refreshed: list[int] = []
         self.marker: list[bool] = []
-        self.labeler = labeler or _Labeler({'caption': 'a dog on a beach'})
+        self.labeler: Any = labeler or _Labeler({'caption': 'a dog on a beach'})
         self.keys = list(range(1, photos + 1))
         self.values = settings.values_of(
             {'machine_captions': on, 'captions_indexed_on': indexed_on}
@@ -95,10 +100,11 @@ class _World:
             '_describe': self._describe,
             '_store': self._store,
             '_captioned': self._captioned,
+            '_keep_position': self._keep_position,
             '_refresh_documents': self._refresh,
             '_mark_indexed': self._mark,
         }.items():
-            monkeypatch.setattr(captions, name, _async(fake))
+            monkeypatch.setattr(captions, name, _async(fake), raising=False)
         self.hidden = hidden
 
         async def labeler_here() -> tuple[Any, bool]:
@@ -115,7 +121,8 @@ class _World:
     async def _candidates(
         self, _project: uuid.UUID, after: int, limit: int
     ) -> list[tuple[int, str]]:
-        return [(k, f'img{k}') for k in self.keys if k > after][:limit]
+        done = {c.photo_key for c in self.stored}
+        return [(k, f'img{k}') for k in self.keys if k > after and k not in done][:limit]
 
     async def _eligible(self, _project: uuid.UUID, keys: list[int]) -> list[int]:
         return [k for k in keys if k not in self.hidden]
@@ -125,6 +132,9 @@ class _World:
 
     async def _store(self, _project: uuid.UUID, rows: list[captions.MachineCaption]) -> None:
         self.stored.extend(rows)
+
+    async def _keep_position(self, _project: uuid.UUID, value: int) -> None:
+        self.values = dataclasses.replace(self.values, captions_after=value)
 
     async def _captioned(self, _project: uuid.UUID, after: int, limit: int) -> list[int]:
         return [k for k in sorted({c.photo_key for c in self.stored}) if k > after][:limit]
@@ -230,15 +240,126 @@ def test_a_cancelled_job_stops_between_photos(monkeypatch: pytest.MonkeyPatch) -
     assert result['stopped'] == 'cancelled'
 
 
-def test_a_model_that_keeps_failing_ends_the_run_with_nothing_written(
+def test_a_model_that_answers_nothing_usable_writes_nothing_and_counts_each_photo(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = _World(monkeypatch, photos=30, labeler=_Labeler(None))
     result = _run()
     assert world.stored == []
-    assert len(world.labeler.asked) == captions.FAILURES_BEFORE_STOP
+    assert len(world.labeler.asked) == 30
+    assert result['failed'] == 30
+    assert 'stopped' not in result
+
+
+# --- a photo the model cannot describe, and an endpoint that fails ----------------------------
+
+
+def _endpoint(monkeypatch: pytest.MonkeyPatch, answer: Any) -> tuple[VlmLabeler, list[str]]:
+    """The real labeler over a mock transport: ``answer(image_id)`` is the endpoint's response to that photo."""
+    monkeypatch.setattr(vlm_client, 'RETRY_WAIT_MIN_S', 0)
+    monkeypatch.setattr(vlm_client, 'RETRY_WAIT_MAX_S', 0)
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = json.loads(request.content)['messages'][1]['content'][1]['image_url']['url']
+        image_id = base64.b64decode(url.partition(',')[2]).decode()
+        if image_id not in asked:
+            asked.append(image_id)
+        return answer(image_id)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    labeler = VlmLabeler(
+        base_url='http://vlm.invalid/v1',
+        model='m',
+        client=client,
+        requests_per_second=1000.0,
+        usage_source=None,
+    )
+    return labeler, asked
+
+
+def _says(content: str) -> httpx.Response:
+    return httpx.Response(200, json={'choices': [{'message': {'content': content}}]})
+
+
+_GOOD = _says('{"caption": "a dog on a beach"}')
+_BAD = {f'img{k}' for k in range(1, 6)}
+
+
+@pytest.mark.parametrize('how', ['no_usable_answer', 'picture_refused', 'cannot_be_rendered'])
+def test_photos_that_always_fail_do_not_stop_the_others_from_being_captioned(
+    monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    def answer(image_id: str) -> httpx.Response:
+        if image_id not in _BAD:
+            return _GOOD
+        if how == 'picture_refused':
+            return httpx.Response(400, json={'error': {'message': 'cannot read this image'}})
+        return _says('I cannot tell')
+
+    labeler, _asked = _endpoint(monkeypatch, answer)
+    world = _World(monkeypatch, photos=15, labeler=labeler)
+
+    if how == 'cannot_be_rendered':
+
+        async def describe(_project: uuid.UUID, image_id: str) -> bytes:
+            if image_id in _BAD:
+                raise DerivedRenderError('the engine did not write the preview')
+            return image_id.encode()
+
+        monkeypatch.setattr(captions, '_describe', describe)
+
+    first = _run()
+    _run()
+
+    assert [c.photo_key for c in world.stored] == list(range(6, 16))
+    assert first['failed'] == 5
+    assert 'stopped' not in first
+
+
+def test_the_next_run_goes_on_where_this_one_stopped_and_starts_again_at_the_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    labeler, asked = _endpoint(monkeypatch, lambda i: _says('no') if i in _BAD else _GOOD)
+    world = _World(monkeypatch, photos=15, labeler=labeler)
+    monkeypatch.setattr(captions, 'PAGE', 5)
+    monkeypatch.setattr(captions, 'MAX_PAGES', 1)
+
+    for _ in range(3):
+        _run()
+    assert [c.photo_key for c in world.stored] == list(range(6, 16))
+
+    asked.clear()
+    _run()  # finds the end of the list
+    _run()  # and the failed photos are tried again, once per pass
+    assert asked == [f'img{k}' for k in range(1, 6)]
+
+
+def _down(_image_id: str) -> httpx.Response:
+    raise httpx.ConnectError('refused')
+
+
+@pytest.mark.parametrize(
+    'answer',
+    [
+        _down,
+        lambda _i: httpx.Response(503, text='loading'),
+        lambda _i: httpx.Response(401, json={'error': {'message': 'bad key'}}),
+        lambda _i: httpx.Response(404, json={'error': {'message': 'no such model'}}),
+    ],
+    ids=['not_reached', 'http_503', 'refused_key', 'unknown_model'],
+)
+def test_a_model_that_keeps_failing_ends_the_run_with_nothing_written(
+    monkeypatch: pytest.MonkeyPatch, answer: Any
+) -> None:
+    labeler, asked = _endpoint(monkeypatch, answer)
+    world = _World(monkeypatch, photos=30, labeler=labeler)
+
+    result = _run()
+
+    assert world.stored == []
+    assert len(asked) == captions.FAILURES_BEFORE_STOP
     assert result['stopped'] == 'endpoint_failing'
-    assert result['failed'] == captions.FAILURES_BEFORE_STOP
 
 
 def test_the_documents_follow_the_switch_before_anything_else(

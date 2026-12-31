@@ -345,6 +345,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - The three-stack benchmark bed stops when it cannot read stack C's model conversions; it converted nothing and went on.
 
 - A file edited in place no longer keeps the earlier people beside the new ones.
+- A few photos the caption model cannot describe no longer stop the captions for all the others; they are tried again
+  once the rest of the library has had its turn.
 - A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
 
 ### Security

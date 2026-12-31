@@ -118,6 +118,9 @@ class LibraryValues:
     captions_indexed_on: bool = True
     """A machine key (never patched, never on the wire): the state of ``machine_captions`` the search documents were
     last made with; a difference is work for the caption job."""
+    captions_after: int = 0
+    """A machine key (never patched, never on the wire): the ``photo_key`` the last run of the caption job tried
+    last, where the next one goes on; ``0`` is the start of the list."""
     encoder: str | None = None
     """The library's encoder, ``pe`` or ``mobileclip``; ``None`` is the install's ``OP_CORE_ENCODER``. Set only by
     ``PUT {L}/encoder`` (:func:`set_encoder`), never by the settings patch;

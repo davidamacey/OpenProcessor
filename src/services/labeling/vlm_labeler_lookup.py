@@ -15,7 +15,7 @@ from typing import Any, Final
 from src.core.logging import get_logger
 from src.services.labeling.vlm_client import extract_message_content
 from src.services.labeling.vlm_labeler_core import CHAT_CALL_ERRORS, VlmLabelerCore, _b64_jpeg
-from src.services.labeling.vlm_models import VlmRequestRejectedError
+from src.services.labeling.vlm_models import VlmRequestRejectedError, VlmTransportError
 from src.services.labeling.vlm_reply_parse import _strip_markdown_fences
 
 
@@ -35,20 +35,30 @@ LOOKUP_TIMEOUT_S: Final = 90.0
 NOT_SURE: Final = 'not sure'
 CUT_MARK: Final = '…'
 
-_NO_ANSWER_ERRORS: Final[tuple[type[Exception], ...]] = (
-    *CHAT_CALL_ERRORS,
-    VlmRequestRejectedError,
-    TimeoutError,
-)
+_PICTURE_REFUSED: Final = frozenset({400, 413, 415, 422})
+"""The refusals that are about what was sent (this picture); every other one is about the endpoint."""
+_ENDPOINT_ERRORS: Final[tuple[type[Exception], ...]] = (*CHAT_CALL_ERRORS, TimeoutError)
 
 
 class LookUpOps(VlmLabelerCore):
     """One picture and one question in; the JSON object of the reply out."""
 
     async def look_up(self, jpeg: bytes, system: str, user: str) -> dict[str, Any] | None:
-        """The JSON object the model answers to ``user`` about ``jpeg``; ``None`` when the call failed
-        (or took over :data:`LOOKUP_TIMEOUT_S`) or the reply is not one object, so no answer is never read
-        as an answer. Only the type of a failure is logged, never the reply."""
+        """:meth:`answer_about` for a caller that treats a failed endpoint as no answer too."""
+        try:
+            return await self.answer_about(jpeg, system, user)
+        except VlmTransportError:
+            return None
+
+    async def answer_about(self, jpeg: bytes, system: str, user: str) -> dict[str, Any] | None:
+        """The JSON object the model answers to ``user`` about ``jpeg``; ``None`` when this picture got no
+        usable answer (the endpoint refused it, or the reply is not one object), so no answer is never read
+        as an answer. Only the type of a failure is logged, never the reply.
+
+        Raises:
+            VlmTransportError: the endpoint failed: not reached, 5xx, no answer within
+                :data:`LOOKUP_TIMEOUT_S`, or a refusal that is not about the picture (key, model).
+        """
         payload = {
             'model': self.model,
             'messages': [
@@ -71,11 +81,24 @@ class LookUpOps(VlmLabelerCore):
         try:
             async with asyncio.timeout(LOOKUP_TIMEOUT_S):
                 response = await self._post_chat(payload)
+        except VlmRequestRejectedError as exc:
+            _log_failure(exc)
+            if exc.status in _PICTURE_REFUSED:
+                return None
+            raise VlmTransportError(str(exc)) from exc
+        except _ENDPOINT_ERRORS as exc:
+            _log_failure(exc)
+            raise VlmTransportError(type(exc).__name__) from exc
+        try:
             parsed = json.loads(_strip_markdown_fences(extract_message_content(response)))
-        except _NO_ANSWER_ERRORS as exc:
-            logger.warning('vlm_labeler.look_up_failed', error_type=type(exc).__name__)
+        except ValueError as exc:
+            _log_failure(exc)
             return None
         return parsed if isinstance(parsed, dict) else None
+
+
+def _log_failure(exc: Exception) -> None:
+    logger.warning('vlm_labeler.look_up_failed', error_type=type(exc).__name__)
 
 
 def _text(value: object) -> str:
