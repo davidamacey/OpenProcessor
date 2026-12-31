@@ -73,6 +73,25 @@ def _members(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+PROJECTS = 20_000
+"""Projects behind the first memberships. Without them ``projects`` holds one row and no statistics: the planner then
+guesses a small table, and reading all of it costs about as much as the person's memberships (it flipped on 31 Dec 2026)."""
+
+
+@seeded('projects')
+def _projects(conn: Any, _project: uuid.UUID, base: int) -> None:
+    if base:
+        return
+    conn.execute(
+        'INSERT INTO projects (id, slug, display_name, status, storage_prefix, model_prefix, '
+        "mlflow_experiment, created_by) SELECT m.project_id, 's' || n, 'Library ' || n, 'active', "
+        "'projects/s' || n, 's' || n || '__', 's' || n, 'test' "
+        'FROM (SELECT project_id, row_number() OVER () AS n FROM project_members '
+        'WHERE user_key >= 1000000 LIMIT %s) AS m',
+        (PROJECTS,),
+    )
+
+
 def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     """A project with its owner member among ``MEMBERS`` other memberships, every table loaded."""
     project = make_project(conn, f'acct-{uuid.uuid4().hex[:8]}')
