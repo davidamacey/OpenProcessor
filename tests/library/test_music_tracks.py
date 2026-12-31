@@ -315,7 +315,7 @@ def test_a_cc_by_track_with_its_attribution_is_accepted(world: World) -> None:
 def test_a_file_past_the_bound_is_413_and_removed(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(service, 'MAX_BYTES', 5)
+    monkeypatch.setattr(service, 'MUSIC_MAX_BYTES', 5)
     refused = _refused(lambda: _upload(world, _fields(), 'a.mp3', b'abc', b'def'))
     assert refused.status_code == 413
     assert list(world.store.folder.rglob('*.*')) == []
