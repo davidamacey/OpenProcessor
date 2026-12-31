@@ -1,0 +1,9 @@
+tests/test_seed_janitor_offline.py::test_a_folder_after_a_clean_shutdown_is_kept	gone: the seed server keeps its data in memory, so there is no data folder to empty after an unclean stop
+tests/test_seed_janitor_offline.py::test_a_folder_whose_server_left_its_pid_file_and_does_not_answer_is_emptied	gone: the seed server keeps its data in memory, so there is no data folder to empty after an unclean stop
+tests/test_seed_janitor_offline.py::test_a_probe_that_raises_or_a_server_that_is_not_plainly_down_refuses	gone: the seed server keeps its data in memory, so there is no data folder to empty after an unclean stop
+tests/test_seed_janitor_offline.py::test_a_running_container_refuses_even_when_the_port_is_closed	gone: the seed server keeps its data in memory, so there is no data folder to empty after an unclean stop
+tests/test_seed_janitor_offline.py::test_a_server_that_answers_is_never_touched	gone: the seed server keeps its data in memory, so there is no data folder to empty after an unclean stop
+tests/test_seed_janitor_offline.py::test_a_servers_own_cache_makes_room_before_it_builds_the_next_seed	gone: every cache makes room before a build now, not a server's own only; tests/test_seed_janitor_offline.py checks it for both
+tests/test_seed_janitor_offline.py::test_a_symlinked_data_folder_is_refused	gone: the seed server keeps its data in memory, so there is no data folder to empty after an unclean stop
+tests/test_seed_janitor_offline.py::test_only_a_folder_named_for_the_seed_cache_is_ever_emptied	gone: the seed server keeps its data in memory, so there is no data folder to empty after an unclean stop
+tests/test_seed_janitor_offline.py::test_only_a_refused_connection_counts_as_no_listener	gone: the seed server keeps its data in memory, so there is no data folder to empty after an unclean stop

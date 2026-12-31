@@ -3,35 +3,30 @@
 The server is the ``seed-pg`` service of ``docker/test/compose.seed.yml`` (started by ``make
 test-seed-server``, always under ``docker compose -p op-test-seed``). It holds the cached seed databases
 the db tier copies (plan ``docs/design/db_test_speed_plan.md``, sections 5.3 and 5.4). Nothing here starts
-a container; ``reset`` deletes no file, it only drops databases and empties the registry through SQL.
+or stops a container; ``reset`` drops databases and empties the registry through SQL.
 
-    PYTHONPATH=tests python -m fixtures.seed_server url | status | reset | prune | forget-unclean DATA_DIR
+    PYTHONPATH=tests python -m fixtures.seed_server url | status | reset | prune | live-runs
 
 ``prune`` is ``make test-seed-prune``: it drops what is past the age limit (and, over the cap, what the next
-run will not use), sweeps the orphans and checkpoints. ``forget-unclean`` is the first step of ``make
-test-seed-server``: the server runs without ``fsync`` and ``full_page_writes``, which is safe against a crash
-of PostgreSQL but not of the operating system
-(https://www.postgresql.org/docs/18/non-durability.html), so a data folder whose server stopped without
-finishing its shutdown is emptied, never reused.
+run will not use), sweeps the orphans and checkpoints. ``live-runs`` prints the test runs
+that still use the server. Its data is in memory, so a new server starts empty.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-import shutil
 import socket
-import subprocess
 import sys
 import uuid
 from collections.abc import Callable
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psycopg
+from fixtures import seed_policy as policy
 from fixtures.postgres import _PASSWORDS, POSTGRES_IMAGE
 from fixtures.seed_cache import DEFAULT_CACHE_GB, SEED_CONTAINER, docker_image_ids
-from fixtures.seed_janitor import CacheJanitor
+from fixtures.seed_janitor import CacheJanitor, pid_alive
 from psycopg import sql
 
 
@@ -104,10 +99,7 @@ def status(connect: Connect = _connect, docker_ids: DockerIds = docker_image_ids
 
 
 def reset(connect: Connect = _connect) -> list[str]:
-    """Drop every ``op_seed_*`` and ``op_t_*`` database except the registry, then empty the registry.
-
-    Only SQL runs; no file is deleted (removing the cache folder is an owner-run clean-up).
-    """
+    """Drop every ``op_seed_*`` and ``op_t_*`` database except the registry, then empty the registry."""
     dropped: list[str] = []
     with connect(url(), 'postgres') as admin:
         names = [
@@ -144,88 +136,34 @@ def prune(*, on_start: bool = False) -> str:
     return janitor.prune(on_start=on_start).summary()
 
 
-DATA_DIR_NAME = 'test-seed-pg'
-_PID_FILES = ('postmaster.pid', '*/postmaster.pid', '*/*/postmaster.pid')
-"""Where the image's data directory keeps its pid file under the bind mount (``<version>/docker`` for 18)."""
-
-
-def no_listener(server_url: str) -> bool:
-    """True only when the OS refuses the connection (nothing listens on the port).
-
-    A server that is starting up, full, slow, behind another login or another PostgreSQL on the port all
-    accept or hang the connection, so they are not "down"; the data folder is emptied only on a refusal."""
-    info = psycopg.conninfo.conninfo_to_dict(server_url)
-    host = str(info.get('host') or '127.0.0.1')
-    port = int(str(info.get('port') or 5432))
-    try:
-        socket.create_connection((host, port), timeout=_CONNECT_TIMEOUT_S).close()
-    except ConnectionRefusedError:
-        return True
-    except OSError:
-        return False
-    return False
-
-
-def container_stopped(name: str = SEED_CONTAINER) -> bool:
-    """True only when ``docker inspect`` says the container is not running, or that it does not exist."""
-    try:
-        done = subprocess.run(
-            ['docker', 'inspect', '--format', '{{.State.Running}}', name],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
+def live_runs(connect: Connect = _connect) -> list[str]:
+    """The test runs on this server whose process is alive, each as ``run (host, pid)``. The server is taken away only when
+    there is none (``scripts/test/stop_seed_server.sh``)."""
+    with connect(url(), 'postgres') as admin:
+        known = admin.execute(
+            'SELECT 1 FROM pg_database WHERE datname = %s', (REGISTRY_DB,)
+        ).fetchone()
+    if known is None:
+        return []
+    with connect(url(), REGISTRY_DB) as registry:
+        now = registry.execute('SELECT now()').fetchone()[0]
+        rows = registry.execute('SELECT run_id, host, pid, heartbeat_at FROM seed_runs').fetchall()
+    return [
+        f'{run.run_id} ({run.host}, pid {run.pid})'
+        for run in (policy.RunRow(*row) for row in rows)
+        if not policy.run_is_dead(
+            run, now=now, host=socket.gethostname(), pid_alive=pid_alive, stale=policy.RUN_STALE
         )
-    except (OSError, subprocess.SubprocessError):
-        return False
-    if done.returncode == 0:
-        return done.stdout.strip() == 'false'
-    return 'no such' in done.stderr.lower()
-
-
-def forget_unclean(
-    data_dir: Path,
-    *,
-    down: Callable[[str], bool] = no_listener,
-    stopped: Callable[[], bool] = container_stopped,
-) -> list[str]:
-    """Empty the data folder when its server stopped without finishing its shutdown; return what it found.
-
-    PostgreSQL removes ``postmaster.pid`` at the end of a shutdown, so one left in the folder of a server
-    that is gone means a kill, a crash or a power loss. Fail closed: the folder is touched only when the
-    container is stopped (or absent) and nothing listens on the port; any other answer, or a probe that
-    raises, leaves it alone. The folder itself stays (it is a bind mount)."""
-    if data_dir.is_symlink() or data_dir.resolve().name != DATA_DIR_NAME:
-        msg = f'refusing to empty {data_dir}: the seed data folder is a real folder named {DATA_DIR_NAME}'
-        raise ValueError(msg)
-    if not data_dir.is_dir():
-        return []
-    try:
-        if not stopped() or not down(url()):
-            return []
-    except Exception:
-        return []
-    found = sorted({str(f) for pattern in _PID_FILES for f in data_dir.glob(pattern)})
-    if not found:
-        return []
-    for child in data_dir.iterdir():
-        if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child)
-        else:
-            child.unlink()
-    return found
+    ]
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('command', choices=('url', 'status', 'reset', 'prune', 'forget-unclean'))
+    parser.add_argument('command', choices=('url', 'status', 'reset', 'prune', 'live-runs'))
     parser.add_argument(
         '--on-start',
         action='store_true',
         help='prune: only the age rule while a run is live (the cap is for make test-seed-prune)',
-    )
-    parser.add_argument(
-        'data_dir', nargs='?', type=Path, help='forget-unclean: the seed data folder'
     )
     args = parser.parse_args(argv)
     try:
@@ -235,15 +173,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(status())
         elif args.command == 'prune':
             print(prune(on_start=args.on_start))
-        elif args.command == 'forget-unclean':
-            if args.data_dir is None:
-                parser.error('forget-unclean needs the data folder')
-            found = forget_unclean(args.data_dir)
-            print(
-                f'the server stopped without finishing its shutdown ({found[0]}): emptied {args.data_dir}'
-                if found
-                else 'the seed data folder is clean'
-            )
+        elif args.command == 'live-runs':
+            print('\n'.join(live_runs()))
         else:
             dropped = reset()
             print(f'dropped {len(dropped)} databases, registry emptied')

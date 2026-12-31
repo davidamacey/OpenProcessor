@@ -1,41 +1,29 @@
 # =============================================================================
-# The seed server: one long-lived PostgreSQL that holds the cached seed databases of the db tier, so a
-# local run copies a seeded library instead of building it (plan docs/design/db_test_speed_plan.md,
+# The seed server: a PostgreSQL that holds the cached seed databases of the db tier in memory, so the
+# workers of a run copy a seeded library instead of building it (plan docs/design/db_test_speed_plan.md,
 # section 5.4). Always run under its own project name, never the live stack's:
 #
 #   docker compose -p op-test-seed -f docker/test/compose.seed.yml up -d --wait seed-pg
-#   docker compose -p op-test-seed -f docker/test/compose.seed.yml down        # keeps the data folder
+#   scripts/test/stop_seed_server.sh        # takes it away with all its data, unless a test run uses it
 #
-# `make test-seed-server` does this and sets the variables below. Compose reads them (no default for
-# the three that must exist, so a bare `up` fails instead of creating root-owned folders):
+# `make test-seed-server` does the first and sets the ids below, `make test-seed-stop` the second. Compose reads:
 #
-#   OP_TEST_SEED_DATA_DIR  the bind-mounted data folder: <main checkout>/.claude/cache/test-seed-pg, made
-#                          before `up` (a missing source path would be created as root). A folder on the
-#                          NVMe drive, never a Docker volume: Docker's data root on this host is a network drive.
-#   OP_TEST_SEED_UID/GID   the developer's ids (`id -u`, `id -g`): the files belong to the developer.
+#   OP_TEST_SEED_UID/GID   the developer's ids (`id -u`, `id -g`), required.
 #   OP_TEST_SEED_SERVER_PORT (default 4620), POSTGRES_IMAGE (default the tag the fixture builds).
 #
+# * The data is in memory, on a tmpfs of 80 GB (https://docs.docker.com/engine/storage/tmpfs/), never on a disk: a full run
+#   builds about 86 GB of seeds. It goes with the container, so a server that was stopped or killed leaves nothing. A tmpfs
+#   takes memory only for what is in it, and at its size a write fails with "No space left on device": a run that grows
+#   without end fails itself and not the host. 80 GB hold the seeds up to their cap (`DEFAULT_CACHE_GB`,
+#   tests/fixtures/seed_cache.py), the builds and copies of twelve workers, and the WAL; with shm_size the server stays
+#   under 100 GB.
 # * Non-durable, like the per-worker test servers: fsync and full_page_writes are off (the settings of
-#   "Non-Durable Settings", https://www.postgresql.org/docs/18/non-durability.html: "durability is still
-#   guaranteed in case of a crash of the database software; only an abrupt operating system crash creates a
-#   risk of data loss or corruption"). The cache is a database clone that is recreated on demand
-#   (https://www.postgresql.org/docs/18/runtime-config-wal.html: "a read-only database clone which gets
-#   recreated frequently"), and the cold builds on the durable server cost about 2.6 times a build with no
-#   fsync (plan 27, finding B1). The harness pays for that in one place: `make test-seed-server` empties the
-#   data folder when the server stopped without finishing its shutdown (a postmaster.pid left behind, see
-#   `fixtures.seed_server forget-unclean`), so a seed damaged by a host crash is never read. For that rule
-#   restart is "no" (after a reboot the server must not start on its own over files that may be damaged), and
-#   a stop is a fast shutdown (SIGINT) with five minutes to finish. synchronous_commit stays on: with it off
-#   a VACUUM right after a bulk load cannot mark pages all-visible and the plan tests that expect an
-#   index-only scan flake (tests/fixtures/postgres.py). The rest of the settings are those of SERVER_COMMAND
-#   in tests/fixtures/postgres.py (a test compares them), but for max_wal_size: the per-worker servers keep
-#   their WAL in RAM and stay at 1GB; this one writes to the NVMe drive. At 1GB the round of 13 Dec 2026 (12
-#   workers building seeds at once) checkpointed every 5 to 13 s ("checkpoints are occurring too
-#   frequently", 406 checkpoints in 58 min), and with full_page_writes on each checkpoint makes the next
-#   change of every page log the whole page again, so the builds wrote WAL and synced it without end and ran
-#   past the 400 s test timeout. max_wal_size is the soft limit of WAL between checkpoints
-#   (https://www.postgresql.org/docs/18/wal-configuration.html); a large one is what "Populating a Database"
-#   advises for bulk loads (https://www.postgresql.org/docs/18/populate.html).
+#   "Non-Durable Settings", https://www.postgresql.org/docs/18/non-durability.html), and restart is "no".
+#   synchronous_commit stays on: with it off a VACUUM right after a bulk load cannot mark pages all-visible and the plan
+#   tests that expect an index-only scan flake (tests/fixtures/postgres.py). The rest of the settings are those of
+#   SERVER_COMMAND in tests/fixtures/postgres.py (a test compares them), but for max_wal_size, the soft limit of WAL
+#   between checkpoints (https://www.postgresql.org/docs/18/wal-configuration.html): at 1GB, enough for one worker, twelve
+#   that build seeds at once made the server checkpoint every 5 to 13 s (406 checkpoints in 58 min, round of 13 Dec 2026).
 # * shm_size: PostgreSQL's dynamic shared memory is POSIX shared memory, /dev/shm in the container
 #   (dynamic_shared_memory_type, https://www.postgresql.org/docs/18/runtime-config-resource.html), and a
 #   parallel index build takes a segment of maintenance_work_mem (1GB) from it: pgvector asks for
@@ -52,7 +40,6 @@ services:
     image: ${POSTGRES_IMAGE:-openprocessor-postgres:test}
     restart: "no"
     stop_signal: SIGINT
-    stop_grace_period: 5m
     user: "${OP_TEST_SEED_UID:?set by make test-seed-server}:${OP_TEST_SEED_GID:?set by make test-seed-server}"
     shm_size: 16gb
     environment:
@@ -76,7 +63,7 @@ services:
       - -c
       - shared_preload_libraries=vchord,pg_stat_statements,auto_explain
       - -c
-      - max_wal_size=32GB
+      - max_wal_size=8GB
       - -c
       - checkpoint_timeout=1h
       - -c
@@ -89,8 +76,9 @@ services:
       - max_wal_senders=0
     ports:
       - "127.0.0.1:${OP_TEST_SEED_SERVER_PORT:-4620}:5432"
+    tmpfs:
+      - "/var/lib/postgresql:size=80g,mode=0700,uid=${OP_TEST_SEED_UID},gid=${OP_TEST_SEED_GID}"
     volumes:
-      - ${OP_TEST_SEED_DATA_DIR:?set by make test-seed-server}:/var/lib/postgresql
       - /etc/passwd:/etc/passwd:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U op_super -d postgres"]

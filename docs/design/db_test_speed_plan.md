@@ -1,5 +1,7 @@
 # Fast database test tier: plan
 
+> Since 30 Dec 2026 the seed server keeps its data in memory and has no data folder; `CONTRIBUTING.md`, "The seed server", describes it.
+
 Status: **partly built** (planned 2026-12-12, revised the same day after an independent review: section 12; checked
 against the code on 14 Dec 2026, `int/v080` at `b426208575`). Built and merged: L2 scheduling
 (`tests/fixtures/db_xdist_grouping.py`), L3a seed cache (`tests/fixtures/seed_cache.py`), L3b seed server

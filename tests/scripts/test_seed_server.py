@@ -6,11 +6,15 @@ runner; the compose file is read as data. Plan: ``docs/design/db_test_speed_plan
 
 from __future__ import annotations
 
+import os
+import re
+import socket
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yaml
-from fixtures import postgres, seed_server
+from fixtures import postgres, seed_cache, seed_server
 
 
 if TYPE_CHECKING:
@@ -153,21 +157,25 @@ def _settings(command: list[str]) -> dict[str, str]:
 
 def test_compose_service_shape() -> None:
     svc = _compose()['services']['seed-pg']
-    assert (
-        svc['restart'] == 'no'
-    )  # a crashed server is cleared by `make test-seed-server`, not restarted
-    assert (
-        svc['stop_signal'] == 'SIGINT'
-    )  # a fast shutdown, so a clean stop leaves no postmaster.pid
-    assert svc['stop_grace_period'] == '5m'
+    assert svc['restart'] == 'no'
+    assert svc['stop_signal'] == 'SIGINT'  # a fast shutdown, with test sessions still connected
     assert svc['shm_size'] == '16gb'
     assert svc['healthcheck']['test'][0] in ('CMD', 'CMD-SHELL')
     assert 'pg_isready' in ' '.join(svc['healthcheck']['test'])
     assert svc['ports'] == ['127.0.0.1:${OP_TEST_SEED_SERVER_PORT:-4620}:5432']
-    assert '/etc/passwd:/etc/passwd:ro' in svc['volumes']
     assert svc['image'] == '${POSTGRES_IMAGE:-' + postgres.POSTGRES_IMAGE + '}'
     assert svc['environment']['POSTGRES_PASSWORD'] == postgres._PASSWORDS['super']
     assert svc['environment']['POSTGRES_USER'] == 'op_super'
+
+
+def test_the_databases_are_in_memory_under_100_gb_and_never_on_a_disk() -> None:
+    svc = _compose()['services']['seed-pg']
+    assert svc['volumes'] == ['/etc/passwd:/etc/passwd:ro']
+    (data,) = svc['tmpfs']
+    size = re.fullmatch(rf'{postgres.PG_VOLUME}:size=(\d+)g,mode=0700,uid=.*,gid=.*', data)
+    assert size, data
+    shared = int(svc['shm_size'].removesuffix('gb'))
+    assert seed_cache.DEFAULT_CACHE_GB < int(size[1]) <= 100 - shared
 
 
 def test_compose_is_non_durable_like_the_workers_and_keeps_synchronous_commit() -> None:
@@ -176,5 +184,20 @@ def test_compose_is_non_durable_like_the_workers_and_keeps_synchronous_commit() 
     mine = _settings(_compose()['services']['seed-pg']['command'])
     shared = _settings(postgres.SERVER_COMMAND)
     non_durable = {'fsync': 'off', 'full_page_writes': 'off', 'synchronous_commit': 'on'}
-    on_disk = {'max_wal_size': '32GB'}  # the per-worker servers keep their WAL in RAM
-    assert mine == {**shared, **non_durable, **on_disk}
+    twelve_builders = {'max_wal_size': '8GB'}
+    assert mine == {**shared, **non_durable, **twelve_builders}
+
+
+def test_live_runs_names_the_runs_whose_process_is_there() -> None:
+    now = datetime(2026, 12, 30, tzinfo=UTC)
+    host = socket.gethostname()
+    here, gone = ('run-here', host, os.getpid(), now), ('run-gone', host, 2**22 + 1, now)
+    answers: dict[str, list[tuple[Any, ...]]] = {
+        'datname = ': [(1,)],
+        'SELECT now()': [(now,)],
+        'FROM seed_runs': [here, gone],
+    }
+    assert seed_server.live_runs(fake_connect([], answers)) == [
+        f'run-here ({host}, pid {os.getpid()})'
+    ]
+    assert seed_server.live_runs(fake_connect([], {})) == []

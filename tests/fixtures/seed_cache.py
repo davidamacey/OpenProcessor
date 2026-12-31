@@ -42,12 +42,12 @@ if TYPE_CHECKING:
 
 SERVER_URL_ENV = 'OP_TEST_SEED_SERVER_URL'
 GATE_ENVS = ('OP_CH2_SEED_DATABASE', 'OP_CH2_SEED_PROJECT')
-DEFAULT_CACHE_GB = 110.0
-"""1.25 times the working set of one run after plan 27's lane D2 (about 86 GiB: 105 seeds, the identical
-worlds built once). Never below 1.25 times the working set: every full run touches every seed once, so a cap
-under it gives a 0% hit rate (``db_test_speed_plan.md`` 5.3, "Eviction"). Before D2 is merged the working
-set is about 118 GiB and a run needs ``OP_TEST_SEED_CACHE_GB=150``. The wave run's size log
-(``OP_TEST_DB_SIZE_LOG``) is the number to set it from."""
+DEFAULT_CACHE_GB = 50.0
+"""What the seed server may keep, in memory (docker/test/compose.seed.yml): the seeds of a run are about 86 GiB in all, and
+beside them the server holds the build in progress, the copies the workers test on (the largest 4.6 GiB) and its WAL.
+``OP_TEST_SEED_CACHE_GB`` sets another cap."""
+OWN_SERVER_CACHE_GB = 8.0
+"""The cap of a server one process starts for itself: a run has one for each worker, all in the memory of the host."""
 COPY_STRATEGY = 'FILE_COPY'
 """The copy on a run's own server. ``FILE_COPY`` forces two checkpoints per copy, ``WAL_LOG`` writes the whole
 seed to the WAL (https://www.postgresql.org/docs/18/sql-createdatabase.html: ``FILE_COPY`` "forces the system to
@@ -272,9 +272,6 @@ class CacheSetup:
     strategy: str = COPY_STRATEGY
     max_age: timedelta = policy.SEED_MAX_AGE
     cap_gb: float = DEFAULT_CACHE_GB
-    make_room: bool = False
-    """Apply the cap before every build too, not only at the first use: for a server that holds one run's seeds in
-    the memory or on the disk of a small host."""
 
 
 @dataclass(frozen=True)
@@ -498,13 +495,13 @@ class SeedCache(CacheJanitor):
         parent_db = parent.db_name if parent else ''
         try:
             if parent is None:
-                self._make_room()
+                self.evict()
                 with self._locks.hold(f'base:{key[:16]}', shared=True):
                     self._create(build, base)
             else:
                 assert seed.on is not None  # a parent entry exists only for a layered seed
                 with self._locks.hold(seed_lock_name(seed.on.recipe_id, key), shared=True):
-                    self._make_room()  # never the parent: its key is held
+                    self.evict()  # never the parent: its key is held
                     if not self._registered(parent.db_name):
                         raise _ParentGoneError
                     self._create(build, parent.db_name)
@@ -520,10 +517,6 @@ class SeedCache(CacheJanitor):
             raise
         timing.build_s += time.perf_counter() - started
         return _Entry(final, handle, built_at)
-
-    def _make_room(self) -> None:
-        if self._s.make_room:
-            self.evict()
 
     def _registered(self, db_name: str) -> bool:
         with self._registry() as conn:

@@ -103,6 +103,10 @@ every seed for itself, on an image that was not the round's."""
 # docker/test/compose.seed.yml.
 SHM_SIZE = '2g'
 PG_VOLUME = '/var/lib/postgresql'
+DATA_SIZE = 'size=24g'
+"""The mount option of a data directory in memory (testcontainers hands it to Docker as it is), the most it may hold: the
+seeds up to ``seed_cache.OWN_SERVER_CACHE_GB``, a build and a copy of the largest (4.6 GiB each) and the WAL. A server that
+runs away fails its own tests and not the host."""
 DATA_ON_DISK_ENV = 'OP_TEST_PG_ON_DISK'
 """Set to ``1`` on a host with too little memory for the data directories (a CI runner, 16 GB): they are then the
 image's own anonymous volume on Docker's disk (https://docs.docker.com/engine/storage/volumes/#named-and-anonymous-volumes),
@@ -216,7 +220,7 @@ class _ContainerHolder:
                 docker_client_kw=DOCKER_CLIENT,
             ).with_command(SERVER_COMMAND)
             if os.environ.get(DATA_ON_DISK_ENV) != '1':
-                container = container.with_tmpfs_mount(PG_VOLUME)
+                container = container.with_tmpfs_mount(PG_VOLUME, size=DATA_SIZE)
             container.start()
         except Exception as exc:  # any start failure is reported as unavailable
             self.error = f'cannot start the test PostgreSQL container: {type(exc).__name__}: {exc}'
@@ -778,7 +782,7 @@ def build_seed_host(
         run_id=run_id,
         worker=worker,
         strategy=seed_cache.PERSISTENT_COPY_STRATEGY if choice.url else seed_cache.COPY_STRATEGY,
-        make_room=choice.url is None,
+        cap_gb=seed_cache.DEFAULT_CACHE_GB if choice.url else seed_cache.OWN_SERVER_CACHE_GB,
     )
     return _SeedHost(seed_cache.SeedCache(setup), cache_server)
 
