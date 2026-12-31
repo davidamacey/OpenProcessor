@@ -105,6 +105,10 @@ def test_why_a_button_is_off_is_read_out_and_told_as_a_toast_on_press(stub, page
     # assistive tech reads it, and a press on the off button says it as a toast
     _stub_policy(stub, lambda _req, _m: {})
     page.goto(f'{app_url}/p/default/settings/ingest-policy')
+    # the preview's table comes in above the button and moves it: a forced click does not wait for that
+    expect(page.get_by_test_id('policy-preview-summary')).to_contain_text(
+        'would be embedded', timeout=ACTION_TIMEOUT_MS
+    )
     save = page.get_by_test_id('policy-save')
     expect(save).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     reason = page.locator('.btn-reason')

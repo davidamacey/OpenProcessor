@@ -118,11 +118,11 @@ def worlds(pg_env: Any) -> tuple[World, World]:
         return _world(conn, new_project(conn)), _world(conn, new_project(conn))
 
 
-PAD_FRAMES, PAD_PER_FRAME = 1_000, 10
+PAD_FRAMES, PAD_PER_FRAME, PAD_TEXTS = 1_000, 10, 40
 
 
 def _pad(conn: Any, w: World) -> None:
-    """Many object boxes (no parent) with a reading each: against a table of a dozen rows the planner may prefer
+    """Many object boxes with a reading each, and some region boxes with a text: against a table of a dozen rows the planner may prefer
     any index, against these only the index the statement is written for is the cheap way in."""
     conn.execute(
         'INSERT INTO video_frames (project_id, photo_key, t_s, segment_no) '
@@ -135,6 +135,17 @@ def _pad(conn: Any, w: World) -> None:
         "'{0.1,0.1,0.5,0.6}', 0.9 FROM video_frames f, generate_series(0, %s) o "
         'WHERE f.project_id = %s AND f.t_s > 1',
         (w.project, w.photo, w.analyser, PAD_PER_FRAME - 1, w.project),
+    )
+    # more region boxes with a text: with the four of the world alone the index of the texts is as cheap a way to them as
+    # the primary key, and the planner took either (a text costs 16 ms to index, so no more than decide it)
+    conn.execute(
+        'INSERT INTO video_still_boxes (project_id, photo_key, video_frame_key, source, ordinal, track_no, '
+        'class_name, analyser_id, box, score, parent_still_box_key, text, text_fold, text_tier) '
+        "SELECT b.project_id, b.photo_key, b.video_frame_key, 'region', 0, 1, 'plate', b.analyser_id, "
+        "'{0.2,0.2,0.3,0.25}', 0.8, b.still_box_key, 'CD5678', 'CD5678', 'confident' "
+        'FROM video_still_boxes b JOIN video_frames f USING (video_frame_key) '
+        "WHERE b.project_id = %s AND b.source = 'object' AND b.ordinal = 0 AND f.t_s BETWEEN 2 AND %s",
+        (w.project, PAD_TEXTS + 1),
     )
     conn.execute(
         'INSERT INTO still_box_texts (still_box_key, reader, project_id, analyser_id, text, tier, read_at) '
