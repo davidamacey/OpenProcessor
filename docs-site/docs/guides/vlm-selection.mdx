@@ -291,36 +291,44 @@ The same settings for the built-in endpoint: `OP_VLM_PROVIDER`, `OP_VLM_JSON_MOD
 ## Refused requests and failed label batches
 
 HTTP 400, 403, 413 and 422 may be about one picture. When a call of several pictures is refused
-with one of them, each picture is sent alone once. The same statuses can be about your account
-(403 is also a missing permission or a budget block on
+with one of them, each picture is sent alone once. The same statuses can be about your account or
+your settings (403 is also a missing permission or a budget block on
 [OpenRouter](https://openrouter.ai/docs/api_reference/errors-and-debugging), 400 also a spend limit
-you set on the [Claude API](https://platform.claude.com/docs/en/api/errors)), so a picture counts
-as refused only while a test call without a picture still gets through. It is then recorded with
-`vlm_class_empty_reason` `refused`, not sent again for 24 hours, and counted in the job result's
-`refused_pictures`.
+you set on the [Claude API](https://platform.claude.com/docs/en/api/errors)), so the refused call is
+then repeated once with a plain gray picture in place of yours. If that gets through, the refused
+pictures are to blame, however many there are: each is recorded with `vlm_class_empty_reason`
+`refused`, not sent again for 24 hours, and counted in the job result's `refused_pictures` (an
+attribute-only run counts it as failed). If it does not, nothing is marked.
 
 Any other 4xx (a bad key, no credit, an unknown model) is about the endpoint, and so is a 429 for
 used-up credit or a spend limit
-([OpenAI error codes](https://developers.openai.com/api/docs/guides/error-codes)). Answers already
-given in the same batch are kept. When the batch got no answer at all, or every picture sent was
-refused, `vlm_label_batch` ends `failed` with `error_code` `vlm_request_rejected` and a message
-naming the endpoint, the status and the provider's text, and records nothing. It is never
-`completed`.
+([OpenAI error codes](https://developers.openai.com/api/docs/guides/error-codes)). A `200` reply
+whose body is an error is read by its `error.code`, as OpenRouter documents.
+
+A call that fails costs only its own pictures: the answers of the other calls of the batch are
+kept, and its pictures stay pending. Only a batch with no answer at all fails:
+
+- after a refusal, `vlm_label_batch` ends `failed` with `error_code` `vlm_request_rejected` and a
+  message naming the endpoint, the status and the provider's text, and records nothing;
+- after a timeout, a 5xx or a 429, the job's result says `vlm_unreachable`.
+
+An auto-label run that meets a refusal of the endpoint fails with the same message; the chunks
+already sent keep their answers.
 
 A plain 429 or a 5xx is tried three times. A 429 or 503 with `Retry-After` is waited for up to 60
 seconds; a longer wait is not retried within the batch.
 
-The background worker waits after a failed batch: the pause starts at its poll interval,
-doubles up to 60 seconds, and its heartbeat shows the message. The items stay pending, so it
-goes on by itself once the endpoint is fixed. A 5xx, a timeout or no connection stays
-`vlm_unreachable` (`result.vlm_unreachable`).
+The background worker pauses the project whose batch failed, and only that one: the pause starts at
+its poll interval, doubles up to 60 seconds, and its heartbeat shows the message. The items stay
+pending, so it goes on by itself once the endpoint is fixed. A batch turned away because the
+project's label job is already running is simply sent later.
 
 The region worker (`curation-detection-worker`) splits a refused call the same way. A picture
 refused alone counts as a reply without a verdict: after
-`OP_REGION_WORKER_MAX_NO_VERDICT_ATTEMPTS` tries (default 3) its boxes go to review. When the
-endpoint fails or refuses, the replies already given are written, the other items stay pending
-and, once a batch gets no reply at all, that project pauses (the same growing
-pause, up to 60 seconds), with the reason in the worker's heartbeat.
+`OP_REGION_WORKER_MAX_NO_VERDICT_ATTEMPTS` tries (default 3) its boxes go to review. When a call
+fails, the replies of the other calls are written and its items stay pending; once a batch gets no
+reply at all, that project pauses (the same growing pause), with the reason in the worker's
+heartbeat.
 
 ## Scope and budget
 

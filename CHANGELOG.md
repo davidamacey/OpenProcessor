@@ -346,16 +346,17 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 - **One picture a VLM refuses no longer costs the answers of the others.** A hosted model that refused one picture failed
   the whole batch: the answers already paid for were lost and the worker sent the same pictures again at once, without
-  end. The refused picture is now sent alone once, marked as tried and counted as `refused_pictures`. A wrong key, no
-  credit or an unknown model keeps the answers already given; a batch with none fails, and the worker waits (up to 60
-  seconds) with the provider's words as its reason instead of calling again at once.
+  end. The refused picture is now sent alone once. When the same request with a plain gray picture still gets through, it
+  is marked as tried and counted as `refused_pictures`, also when every picture left is one the model refuses. A wrong
+  key, no credit, an unknown model or a rejected setting marks nothing, and the job fails with the provider's words.
+- **A failed VLM call costs only its own pictures.** A timeout, a 5xx or a refusal of one call no longer drops the
+  replies of the calls beside it. A `200` reply that carries an error is read as that error, not as an answer.
 - **Used-up credit is reported as such.** A 429 for no credit or a spend limit was retried and then read as "the
   endpoint did not answer". It now fails at once with the provider's words, and a `Retry-After` header is honored.
-  credit or an unknown model still fails the batch, and the worker waits (up to 60 seconds) with the provider's words as
-  its reason instead of calling again at once.
-- **The region worker no longer sends a refused picture, or a refused key, without end.** A picture the VLM refuses is
-  tried alone and then goes to review like one with no verdict; a refusal of the endpoint pauses that project (up to
-  60 seconds) before its items are sent again.
+- **The workers no longer call a refusing endpoint without end, and pause one project at a time.** The VLM and the
+  region worker hold back only the project whose call failed (up to 60 seconds, the reason in the heartbeat). A project
+  whose label job is already running is no longer reported as stalled.
+- An auto-label run stopped by a refusal now says what the provider said, not "unhandled errors in a TaskGroup".
 - A file edited in place no longer keeps the earlier people beside the new ones.
 - A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
 
