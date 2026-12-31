@@ -302,6 +302,24 @@ async def _unsigned() -> AccountRefusalError:
     return AccountRefusalError(401, 'setup_required' if pending else 'not_signed_in')
 
 
+async def refuse_unsigned(request: Request) -> JSONResponse | None:
+    """The refusal of a sender who is not signed in, asked before a body is read; ``None`` for one who is. It only
+    looks the credential up: :func:`authenticate` still decides what the person may do."""
+    token = request.cookies.get(SESSION_COOKIE)
+    authorization = request.headers.get('authorization')
+    now = sessions.utc_now()
+    try:
+        if authorization is not None:
+            await _resolve_key(request, authorization, now)
+        elif token is not None:
+            await _resolve_cookie(token, now)
+        else:
+            raise await _unsigned()
+    except AccountRefusalError as refused:
+        return refusal_response(refused)
+    return None
+
+
 def link_principal(found: LinkSessionRecord) -> Principal:
     link = found.link
     return Principal(

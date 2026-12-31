@@ -13,7 +13,7 @@ from src.app.lifespan import lifespan
 from src.config import get_settings
 from src.config.accounts import account_settings
 from src.config.faces import FacesDisabledError
-from src.core.auth import AccessRules, authenticate, install_account_access
+from src.core.auth import AccessRules, authenticate, install_account_access, refuse_unsigned
 from src.core.cors import add_cors
 from src.core.db_session import install_database_error_handlers
 from src.core.error_handlers import (
@@ -34,6 +34,7 @@ from src.core.stream_disconnect import StreamDisconnectMiddleware
 from src.core.upload_limits import (
     UploadTooLargeError,
     enforce_file_cap,
+    larger_than_photos,
     own_cap,
     request_exceeds_ceiling,
     too_large_response,
@@ -130,6 +131,11 @@ def create_app() -> FastAPI:
         if request.method == 'POST' and request_exceeds_ceiling(request):
             own = own_cap(request.url.path)
             return too_large_response(None if own is None else own // (1024 * 1024))
+
+        if request.method == 'POST' and larger_than_photos(request):
+            refusal = await refuse_unsigned(request)
+            if refusal is not None:
+                return refusal
 
         response = await call_next(request)
 

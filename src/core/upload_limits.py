@@ -82,6 +82,23 @@ async def upload_too_large_handler(_request: Request, exc: UploadTooLargeError) 
     return too_large_response(exc.cap_mb)
 
 
+def _declared_bytes(request: Request) -> int:
+    declared = request.headers.get('content-length')
+    return int(declared) if declared and declared.isdigit() else 0
+
+
+def _form_ceiling() -> int:
+    """The largest form of photos any route accepts."""
+    cap = get_settings().max_file_size_bytes
+    return max(cap, get_curation_config().upload_max_bytes_per_request) + MULTIPART_OVERHEAD_BYTES
+
+
+def larger_than_photos(request: Request) -> bool:
+    """Whether the declared body is more than a form of photos may hold, on a route whose own cap allows it. FastAPI
+    reads a form before the sign-in check, so the sender of such a body is checked before it is read."""
+    return own_cap(request.url.path) is not None and _declared_bytes(request) > _form_ceiling()
+
+
 def request_exceeds_ceiling(request: Request) -> bool:
     """Whether the declared body is larger than any upload this server accepts.
 
@@ -89,22 +106,14 @@ def request_exceeds_ceiling(request: Request) -> bool:
     one file (the route's own cap where it has one) and the byte total the
     curation upload route accepts; anything else (a JSON body) by one file's cap.
     """
-    declared = request.headers.get('content-length')
-    if not declared or not declared.isdigit():
-        return False
-    cap = get_settings().max_file_size_bytes
     if '/batch' in request.url.path:
         ceiling = BATCH_CEILING_BYTES
     elif request.headers.get('content-type', '').startswith('multipart/form-data'):
-        ceiling = max(
-            cap,
-            get_curation_config().upload_max_bytes_per_request,
-            own_cap(request.url.path) or 0,
-        )
-        ceiling += MULTIPART_OVERHEAD_BYTES
+        own = own_cap(request.url.path)
+        ceiling = max(_form_ceiling(), 0 if own is None else own + MULTIPART_OVERHEAD_BYTES)
     else:
-        ceiling = cap
-    return int(declared) > ceiling
+        ceiling = get_settings().max_file_size_bytes
+    return _declared_bytes(request) > ceiling
 
 
 async def enforce_file_cap(request: Request) -> None:

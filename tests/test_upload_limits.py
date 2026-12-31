@@ -6,9 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 from _full_app import full_app
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 import src.core.upload_limits as limits
+from src.app import factory
 
 
 MIB = 1024 * 1024
@@ -27,6 +29,14 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         lambda: SimpleNamespace(upload_max_bytes_per_request=4 * MIB),
     )
     return TestClient(full_app(), raise_server_exceptions=False)
+
+
+async def _no_owner_pending() -> bool:
+    return False
+
+
+async def _signed_in(_request: Request) -> None:
+    return None
 
 
 def _jpeg(size: int) -> tuple[str, bytes, str]:
@@ -84,6 +94,7 @@ def test_a_route_with_a_larger_cap_of_its_own_is_not_held_to_the_general_one(
     monkeypatch.setattr(limits, 'MODEL_MAX_MB', 8)
     monkeypatch.setenv('OP_DATASET_UPLOAD_MAX_BYTES', str(8 * MIB))
     monkeypatch.setattr(limits, 'MUSIC_MAX_BYTES', 8 * MIB)
+    monkeypatch.setattr(factory, 'refuse_unsigned', _signed_in)
     resp = client.post(path, files={field: ('a.bin', b'\xff' * (6 * MIB), 'application/zip')})
     assert resp.status_code != 413, resp.text
 
@@ -104,3 +115,25 @@ def test_the_own_caps_name_routes_that_exist() -> None:
     paths = [p for p, item in full_app().openapi()['paths'].items() if 'post' in item]
     for pattern in limits.OWN_CAPS:
         assert [p for p in paths if pattern.search(p)], pattern.pattern
+
+
+@pytest.mark.parametrize('path', ['/models/upload', '/curation/projects/default/datasets/uploads'])
+def test_a_stranger_is_refused_before_a_body_larger_than_photos_is_read(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    """The larger caps must not let a sender without an account fill the disk: FastAPI reads a form before the sign-in
+    check. In 0.7.0 such a body was refused by its length."""
+    monkeypatch.setattr(limits, 'MODEL_MAX_MB', 8)
+    monkeypatch.setenv('OP_DATASET_UPLOAD_MAX_BYTES', str(8 * MIB))
+    read: list[int] = []
+    parse = Request.form
+
+    def counted(self: Request, **limits_: int) -> object:
+        read.append(1)
+        return parse(self, **limits_)
+
+    monkeypatch.setattr(Request, 'form', counted)
+    monkeypatch.setattr('src.core.auth.credentials.owner_is_pending', _no_owner_pending)
+    resp = client.post(path, files={'file': ('a.bin', b'\xff' * (6 * MIB), 'application/zip')})
+    assert resp.status_code == 401
+    assert read == []
