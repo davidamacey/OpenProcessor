@@ -99,6 +99,7 @@ from src.utils.http_download import sha256_file
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the repository root: src/
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # export/: weights, trt, model_sources
 
+import model_store
 from weights import common
 
 from src.services.models import model_folder
@@ -125,7 +126,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODELS_DIR = Path('/app/models')
-DEFAULT_SOURCE_DIR = Path('/app/pytorch_models')
+DEFAULT_SOURCE_DIR = model_store.SOURCE_DIR
 DEFAULT_CACHE_DIR = Path('/app/cache')
 TIMING_DIR = 'tensorrt_timing'
 TRT_DIR = 'trt'
@@ -427,19 +428,19 @@ def source_checkpoint(model: str, folder: Path, source_dir: Path, source_sha256:
         if not found:
             raise BuildError(
                 f'{model}: its weights are installed but its source file is gone, and the model is the '
-                f"project's own and not published: put the one-class detector at {wanted[0]} (or "
+                f"project's own and not published: put the one-class detector at {model_store.shown(wanted[0])} (or "
                 f'{wanted[1].name} beside it), then run `./openprocessor models install --only {model}`'
             )
     else:
         found = [p for p in (source_dir / recipe.sources[0].name,) if p.is_file()]
     if not found:
         raise BuildError(
-            f'{model}: the source checkpoint is not in {source_dir}; run the weights step'
+            f'{model}: the source checkpoint is not in {model_store.shown(source_dir)}; run the weights step'
         )
     actual = sha256_file(found[0])
     if actual != source_sha256:
         raise BuildError(
-            f'{found[0]}: SHA-256 {actual} is not the {source_sha256} that model.json was converted from'
+            f'{model_store.shown(found[0])}: SHA-256 {actual} is not the {source_sha256} that model.json was converted from'
         )
     return found[0]
 

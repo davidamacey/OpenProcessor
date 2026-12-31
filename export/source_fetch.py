@@ -5,6 +5,9 @@ the publisher's URL (a Hugging Face commit, a GitHub release asset) and converte
 (``install_weights.py``). Each file is named by its SHA-256, so a mirror, a moved branch or a truncated
 transfer can never change what the converter reads.
 
+A folder that takes no file (the read-only model store, ``model_store.py``) is read and nothing else: a file it
+lacks is refused by name, with no download.
+
 A transfer that stops leaves ``<file>.part``; the next call asks the server for the rest (an HTTP ``Range``
 request, RFC 9110 section 14) and checks the whole file at the end. A server that ignores the range sends the
 file again from the start. Only ``https`` URLs are fetched.
@@ -19,6 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
+import model_store
 import requests
 
 from src.utils.http_download import sha256_file
@@ -97,12 +101,18 @@ def fetch(source: SourceFile, folder: Path) -> Path:
 
     Raises:
         SourceError: no URL gave the pinned file, naming each URL's own failure. Nothing is kept then.
+            Or the folder is read-only and does not hold it.
     """
     dest = folder / source.name
-    if dest.is_file():
-        if sha256_file(dest) == source.sha256:
-            return dest
-        dest.unlink()
+    if dest.is_file() and sha256_file(dest) == source.sha256:
+        return dest
+    if model_store.read_only(folder):
+        state = 'is not the pinned file' if dest.is_file() else 'is not there'
+        raise SourceError(
+            f'{source.name}: {model_store.shown(dest)} {state} (sha256 {source.sha256}), and the folder is '
+            'read-only: nothing is downloaded elsewhere; put the pinned file there'
+        )
+    dest.unlink(missing_ok=True)
     folder.mkdir(parents=True, exist_ok=True)
     partial = dest.with_name(dest.name + '.part')
     failures: list[str] = []

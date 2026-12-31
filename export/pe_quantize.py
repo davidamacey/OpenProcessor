@@ -42,6 +42,7 @@ import onnx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # the repository root: src/
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # export/: weights, trt, model_sources
 
+import model_store
 from trt.calibration import calibration_files, load_bgr
 from trt.sources import pe as pe_source, single
 
@@ -244,7 +245,7 @@ def run(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--models-dir', type=Path, default=Path('/app/models'))
-    parser.add_argument('--source-dir', type=Path, default=Path('/app/pytorch_models'))
+    parser.add_argument('--source-dir', type=Path, default=model_store.SOURCE_DIR)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument(
         '--calibration-dir', type=Path, default=None, help='public photos (default: the pinned set)'
