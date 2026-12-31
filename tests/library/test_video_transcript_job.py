@@ -283,14 +283,16 @@ async def test_a_finished_transcript_is_not_overwritten_by_a_lock_a_missing_conn
 async def test_a_refresh_that_fails_leaves_a_finished_transcript_finished(
     tmp_path: Path, status: int
 ) -> None:
-    """The weekly read again: an answer that cannot be used says nothing about the text already stored."""
+    """The weekly read again: an answer that cannot be used says nothing about the text already stored, and one
+    file it may not read says nothing about the connection. The row is written again, so it is read in a week."""
     w = world(tmp_path)
     submitted(w)
     w.db.ledger = repo.LedgerRow('done', None, NOW)
     w.fake.captions_status = status
     await run(w, refresh=True)
-    assert w.db.ledger_writes == []
+    assert w.db.ledger_writes == [('done', None)]
     assert w.db.stored == []
+    assert w.link.refused == []
     assert any(r.path.endswith('/captions') for r in w.fake.requests)
 
 

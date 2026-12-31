@@ -358,6 +358,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   error. Both are now refused with a message; a shift can be at most 200 years. So are a NUL character in any other
   text a library keeps (album, person, place and keyword names, notes and titles), a set capture time outside the
   years 1800 to 2200, and an imported time at the very end of the date range.
+- **A finished transcript OpenTranscribe no longer lets you read** stopped all transcript work for an hour, every day;
+  it now stays as it is and is asked for again a week later.
 - **One file OpenTranscribe answers oddly about no longer holds up the other videos' transcripts** for two days.
 - **Hosted memory titles are asked for once.** With the hosted title option on, each nightly build asked the model
   again about every suggested memory that already had its title, and threw the answer away; a title bought for a memory

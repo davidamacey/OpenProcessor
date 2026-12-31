@@ -364,8 +364,11 @@ async def transcribe(ports: Ports, image_id: uuid.UUID, *, refresh: bool = False
         return _skipped('already transcribed')
 
     async def fail(reason: str) -> None:
-        """A finished transcript stays finished: only a new text replaces it."""
-        if not done:
+        """A finished transcript stays finished: only a new text replaces it. Its row is written again as it was,
+        which moves its date, so the sweep reads it again in a week and not at the next refresh."""
+        if ledger is not None and ledger.state == 'done':
+            await ports.db.set_ledger(video.photo_key, 'done', ledger.reason)
+        else:
             await ports.db.set_ledger(video.photo_key, 'failed', reason)
 
     refused = await _refusal(ports, video, ledger)
@@ -378,7 +381,9 @@ async def transcribe(ports: Ports, image_id: uuid.UUID, *, refresh: bool = False
     except TranscribeTooLargeError:
         await fail(REASON_TOO_LARGE)
     except TranscribeRefusedError as refusal:
-        await ports.link.refuse(refusal.code)
+        of_one_file = done and refusal.code == 'transcribe_not_allowed'
+        if not of_one_file:
+            await ports.link.refuse(refusal.code)
         if refusal.code == 'transcribe_not_allowed':
             await fail(REASON_NOT_ALLOWED)
     except TranscribeAnswerError:
