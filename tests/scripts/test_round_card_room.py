@@ -22,6 +22,7 @@ SMALL_CARD_TIERS = (
     ('installs-small', 1),
     ('acceptance-small', 1),
     ('vram-budget-small', 1),
+    ('upgrade-card-12', 1),
     ('rust-gpu-device', 2),
     ('native-parity-real', 2),
 )

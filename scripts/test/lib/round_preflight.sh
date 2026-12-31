@@ -530,6 +530,7 @@ vram-table ${_GPU_STACK_CARD:-1} small
 installs-small ${SMALL_GPU:-1} small
 acceptance-small ${SMALL_GPU:-1} small
 vram-budget-small ${SMALL_GPU:-1} small
+upgrade-card-12 ${SMALL_GPU:-1} small
 rust-gpu-device ${DEVICE_CARD:-2} small
 native-parity-real ${DEVICE_CARD:-2} small
 EOF
