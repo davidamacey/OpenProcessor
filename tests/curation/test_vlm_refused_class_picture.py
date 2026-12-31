@@ -5,12 +5,15 @@ every picture of a batch, fails the job and marks nothing."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import dataclasses
+import io
 import json
 from typing import Any
 
 import httpx
 import pytest
+from PIL import Image
 
 from curation.vlm_record_world import VlmWorld, item
 from curation.vlm_refusing_endpoint import RefusingEndpoint, jpeg
@@ -60,7 +63,14 @@ async def test_one_refused_picture_keeps_the_other_answers_and_is_marked_tried(
     assert (result['predicted'], result['refused_pictures'], result['empty_answers']) == (7, 1, 0)
     # its call of several, then alone once; no other picture is sent twice after being answered
     assert [c for c in endpoint.calls if 'c5' in c] == [['c4', 'c5', 'c6'], ['c5']]
-    assert sorted(c for c in endpoint.calls if len(c) == 1) == [['c4'], ['c5'], ['c6'], ['c7']]
+    assert len(endpoint.calls) == 3 + 3 + 1  # the batch, the three alone, one probe
+    assert sorted(c for c in endpoint.calls if len(c) == 1) == [
+        ['c4'],
+        ['c5'],
+        ['c6'],
+        ['c7'],
+        ['neutral'],  # the picture probe, once
+    ]
 
 
 @pytest.mark.usefixtures('vlm_env_active')
@@ -69,15 +79,141 @@ async def test_every_picture_refused_is_the_configuration_and_marks_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = _world(monkeypatch, IDS)
-    endpoint = RefusingEndpoint(bad=set(IDS))
+    endpoint = RefusingEndpoint(no_pictures=True)
 
-    with pytest.raises(JobFailedError, match='refuses this image') as raised:
+    with pytest.raises(JobFailedError, match='does not take this') as raised:
         await vlm_batch.run_label_batch(endpoint.labeler(), IDS)
 
     assert raised.value.code == 'vlm_request_rejected'
     assert world.written == {}
-    # calls of 3, 3 and 1; the two of several are refused, then each of their pictures goes alone
-    assert len(endpoint.calls) == 3 + 6
+    # calls of 3, 3 and 1; the two of several are refused, then each picture alone, then one probe
+    assert len(endpoint.calls) == 3 + 6 + 1
+
+
+@pytest.mark.usefixtures('vlm_env_active')
+@pytest.mark.asyncio
+@pytest.mark.parametrize('ids', [['c1', 'c2'], IDS], ids=['two', 'seven'])
+async def test_pictures_left_over_that_are_all_refused_are_marked(
+    monkeypatch: pytest.MonkeyPatch, ids: list[str]
+) -> None:
+    world = _world(monkeypatch, ids)
+    endpoint = RefusingEndpoint(bad=set(ids))
+
+    result = await vlm_batch.run_label_batch(endpoint.labeler(), ids)
+
+    assert {row['empty_reason'] for row in world.written.values()} == {'refused'}
+    assert (len(world.written), result['refused_pictures']) == (len(ids), len(ids))
+    assert endpoint.calls.count(['neutral']) == 1  # one probe for the whole batch
+    assert len(endpoint.calls) == (4 if len(ids) == 2 else 10)  # 2: together, alone, alone, probe
+
+
+@pytest.mark.usefixtures('vlm_env_active')
+@pytest.mark.asyncio
+async def test_the_probe_is_the_refused_call_with_a_neutral_picture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _world(monkeypatch, ['c1'])
+    endpoint = RefusingEndpoint(bad={'c1'})
+
+    await vlm_batch.run_label_batch(endpoint.labeler(), ['c1'])
+
+    call, probe = endpoint.payloads
+    assert {k: v for k, v in probe.items() if k != 'messages'} == {
+        k: v for k, v in call.items() if k != 'messages'
+    }
+    assert probe['response_format'] == {'type': 'json_object'}
+    text, picture = probe['messages'][0]['content']
+    assert 'JSON' in text['text']  # json_object needs the word (OpenAI, JSON mode)
+    image = Image.open(io.BytesIO(base64.b64decode(picture['image_url']['url'].partition(',')[2])))
+    assert (image.format, image.size, image.getpixel((0, 0))) == ('JPEG', (64, 64), (128, 128, 128))
+
+
+@pytest.mark.usefixtures('vlm_env_active')
+@pytest.mark.asyncio
+async def test_a_rejected_parameter_marks_no_picture(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _world(monkeypatch, ['c1'])
+
+    with pytest.raises(JobFailedError, match='does not take this'):
+        await vlm_batch.run_label_batch(
+            RefusingEndpoint(refuses_param='response_format').labeler(), ['c1']
+        )
+
+    assert world.written == {}
+
+
+@pytest.mark.usefixtures('vlm_env_active')
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'failure', [503, 429, httpx.ReadTimeout], ids=['503', 'exhausted-429', 'timeout']
+)
+@pytest.mark.parametrize('call', ['label_item_batch', 'label_or_propose_batch'])
+async def test_one_failing_call_keeps_the_answers_of_the_others(failure: Any, call: str) -> None:
+    endpoint = RefusingEndpoint(failing={'c4': failure})
+
+    labeler = endpoint.labeler(max_images_per_call=3)
+
+    preds = await getattr(labeler, call)(_item_crops(*IDS), ['widget'])
+
+    assert [p.img_id for p in preds if p.failure == 'request_failed'] == ['c4', 'c5', 'c6']
+    assert [p.img_id for p in preds if p.failure is None] == ['c1', 'c2', 'c3', 'c7']
+    assert len(endpoint.calls) == 3 + 2  # the failing call is tried three times, the others once
+
+
+@pytest.mark.usefixtures('vlm_env_active')
+@pytest.mark.asyncio
+@pytest.mark.parametrize('code', [401, 402, 400])
+async def test_an_error_in_a_200_body_is_a_refusal_not_an_answer(
+    monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    """OpenRouter answers 200 with only an ``error`` object when the model fails after the request
+    was accepted (https://openrouter.ai/docs/api_reference/errors-and-debugging)."""
+    world = _world(monkeypatch, IDS)
+    endpoint = RefusingEndpoint(error_in_200={'code': code, 'message': 'from the body'})
+
+    with pytest.raises(JobFailedError, match=f'HTTP {code}.*from the body'):
+        await vlm_batch.run_label_batch(endpoint.labeler(), IDS)
+
+    assert world.written == {}
+
+
+@pytest.mark.usefixtures('vlm_env_active')
+@pytest.mark.asyncio
+@pytest.mark.parametrize('code', [502, 'server_error', None])
+async def test_another_error_in_a_200_body_is_a_failed_call(
+    monkeypatch: pytest.MonkeyPatch, code: int | str | None
+) -> None:
+    world = _world(monkeypatch, IDS)
+    endpoint = RefusingEndpoint(error_in_200={'code': code, 'message': 'from the body'})
+
+    result = await vlm_batch.run_label_batch(endpoint.labeler(), IDS)
+
+    assert result['vlm_unreachable'] is True
+    assert world.written == {}
+    assert len(endpoint.calls) == 3 * 3  # three calls, each tried three times
+
+
+@pytest.mark.usefixtures('vlm_env_active')
+@pytest.mark.asyncio
+async def test_an_error_on_the_choice_is_a_failed_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same page: partial content with ``choices[0].error`` and ``finish_reason: error``."""
+    world = _world(monkeypatch, ['c1'])
+
+    class Endpoint(RefusingEndpoint):
+        def __call__(self, request: httpx.Request) -> httpx.Response:
+            self.calls.append([])
+            choice = {
+                'message': {'content': 'partial'},
+                'finish_reason': 'error',
+                'error': {'code': 502, 'message': 'Provider disconnected'},
+            }
+            return httpx.Response(200, json={'choices': [choice]})
+
+    endpoint = Endpoint()
+    result = await vlm_batch.run_label_batch(endpoint.labeler(), ['c1'])
+
+    assert result['vlm_unreachable'] is True
+    assert world.written == {}
+    assert len(endpoint.calls) == 3
 
 
 @pytest.mark.usefixtures('vlm_env_active')
@@ -92,7 +228,7 @@ async def test_a_lone_refused_picture_is_marked_tried_when_the_endpoint_answers(
 
     assert world.written['c1']['empty_reason'] == 'refused'
     assert result['refused_pictures'] == 1
-    assert endpoint.calls == [['c1'], []]  # the picture, then the health probe
+    assert endpoint.calls == [['c1'], ['neutral']]  # the picture, then the picture probe
 
 
 @pytest.mark.usefixtures('vlm_env_active')
@@ -107,6 +243,7 @@ async def test_a_lone_refused_picture_is_not_marked_when_the_probe_is_refused_to
         await vlm_batch.run_label_batch(endpoint.labeler(), ['c1'])
 
     assert world.written == {}
+    assert len(endpoint.calls) == 2
 
 
 @pytest.mark.usefixtures('vlm_env_active')
@@ -123,7 +260,7 @@ async def test_an_endpoint_refusal_is_never_retried_picture_by_picture(
 
     assert world.written == {}
     assert all(len(c) > 0 for c in endpoint.calls)
-    assert len(endpoint.calls) <= 3
+    assert len(endpoint.calls) == 3
 
 
 @pytest.mark.usefixtures('vlm_env_active')
@@ -132,12 +269,30 @@ async def test_refusals_with_no_answer_and_a_dead_call_prove_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = _world(monkeypatch, IDS[:6])
+    # the probe's picture is refused too, so nothing shows the pictures were the reason
+    endpoint = RefusingEndpoint(bad={'c1', 'c2', 'c3', 'neutral'}, down={'c4', 'c5', 'c6'})
+
+    with pytest.raises(JobFailedError, match='refuses this image'):
+        await vlm_batch.run_label_batch(endpoint.labeler(), IDS[:6])
+
+    assert world.written == {}
+
+
+@pytest.mark.usefixtures('vlm_env_active')
+@pytest.mark.asyncio
+async def test_refused_pictures_beside_a_dead_call_are_marked_when_the_probe_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _world(monkeypatch, IDS[:6])
     endpoint = RefusingEndpoint(bad={'c1', 'c2', 'c3'}, down={'c4', 'c5', 'c6'})
 
     result = await vlm_batch.run_label_batch(endpoint.labeler(), IDS[:6])
 
-    assert result['vlm_unreachable'] is True
-    assert world.written == {}
+    assert {c: r['empty_reason'] for c, r in world.written.items()} == dict.fromkeys(
+        IDS[:3], 'refused'
+    )
+    assert result['refused_pictures'] == 3
+    assert len(endpoint.calls) == 1 + 3 + 3 + 1  # refused, the dead call thrice, alone, probe
 
 
 @pytest.mark.usefixtures('vlm_env_active')
@@ -172,7 +327,8 @@ async def test_a_limit_reached_in_the_middle_marks_no_picture(
 
     assert sorted(world.written) == sorted(endpoint.calls[0])
     assert result['refused_pictures'] == 0
-    assert endpoint.calls[-1] == []  # the probe, refused too
+    assert len(endpoint.calls) == 3 + 3 + 1
+    assert endpoint.calls[-1] == ['neutral']  # the probe, refused too
 
 
 @pytest.mark.usefixtures('vlm_env_active')
@@ -181,11 +337,13 @@ async def test_a_400_to_everything_probe_included_stores_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = _world(monkeypatch, IDS)
+    endpoint = RefusingEndpoint(status=400)
 
     with pytest.raises(JobFailedError, match='HTTP 400'):
-        await vlm_batch.run_label_batch(RefusingEndpoint(status=400).labeler(), IDS)
+        await vlm_batch.run_label_batch(endpoint.labeler(), IDS)
 
     assert world.written == {}
+    assert len(endpoint.calls) == 3 + 6 + 1
 
 
 def _item_crops(*names: str) -> list[ItemCrop]:
@@ -358,8 +516,14 @@ async def test_every_box_refused_is_the_configuration(monkeypatch: pytest.Monkey
 
     with pytest.raises(VlmRequestRejectedError):
         await verify.verify_chunk(
-            RefusingEndpoint(bad={'a', 'b'}).labeler(), ['c1'], box_ids=None, pack_stamp='p'
+            RefusingEndpoint(no_pictures=True).labeler(), ['c1'], box_ids=None, pack_stamp='p'
         )
+
+    endpoint = RefusingEndpoint(bad={'a', 'b'})
+    out = await verify.verify_chunk(endpoint.labeler(), ['c1'], box_ids=None, pack_stamp='p')
+
+    assert (out.verify_boxes, out.failed) == (0, 2)  # the pictures' own fault: the run goes on
+    assert endpoint.calls == [['a'], ['b'], ['neutral']]
 
 
 # ---- the worker's real loop -------------------------------------------------

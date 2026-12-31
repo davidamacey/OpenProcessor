@@ -1,5 +1,6 @@
 """A fake OpenAI-compatible endpoint that refuses some pictures or every request, and the real
-``VlmLabeler`` over it. A crop's "JPEG" is ``jpeg-<name>``, so the endpoint knows what it was sent."""
+``VlmLabeler`` over it. A crop's "JPEG" is ``jpeg-<name>``, so the endpoint knows what it was sent; a
+real JPEG (the probe's neutral picture) reads as ``neutral``."""
 
 from __future__ import annotations
 
@@ -29,13 +30,24 @@ class RefusingEndpoint:
     """Extra fields of the ``error`` object of a 429."""
     down: set[str] = field(default_factory=set)
     """A request holding one of these pictures fails with a connection error."""
+    failing: dict[str, int | type[httpx.TransportError]] = field(default_factory=dict)
+    """``{name: status or transport error}`` for a request that holds that picture and no refused one."""
+    refuses_param: str | None = None
+    """Any request with this parameter is refused with 400 (a ``response_format`` it lacks)."""
+    no_pictures: bool = False
+    """Any request holding a picture is refused with 400 (a model without vision)."""
+    error_in_200: dict[str, Any] | None = None
+    """Every request is answered 200 with this ``error`` object and no ``choices``."""
+    payloads: list[dict[str, Any]] = field(default_factory=list)
     calls: list[list[str]] = field(default_factory=list)
-    """The picture names of every chat request, in order (``[]`` for the health probe)."""
+    """The picture names of every chat request, in order (``[]`` for a request without one)."""
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        content = json.loads(request.content)['messages'][-1]['content']
+        payload = json.loads(request.content)
+        self.payloads.append(payload)
+        content = payload['messages'][-1]['content']
         names = [
-            base64.b64decode(part['image_url']['url'].partition(',')[2]).decode()[len('jpeg-') :]
+            _name(part['image_url']['url'])
             for part in (content if isinstance(content, list) else [])
             if part['type'] == 'image_url'
         ]
@@ -48,10 +60,19 @@ class RefusingEndpoint:
             return self._error(status, 'the provider says no', **extra)
         if self.down & set(names):
             raise httpx.ConnectError('down', request=request)
+        if (self.no_pictures and names) or (self.refuses_param in payload):
+            return self._error(400, 'the provider does not take this')
+        if self.error_in_200 is not None:
+            return httpx.Response(200, json={'error': self.error_in_200})
         if self.bad & set(names):
             return self._error(self.picture_status, 'the provider refuses this image')
+        for name, failure in self.failing.items():
+            if name in names:
+                if isinstance(failure, int):
+                    return self._error(failure, 'the provider says no')
+                raise failure('failed', request=request)
         self.answered += 1
-        if not names:
+        if names in ([], ['neutral']):
             return self._reply('OK')
         entries = [
             {
@@ -83,6 +104,11 @@ class RefusingEndpoint:
             identity=VlmIdentity('env@1', 'm'),
             **kwargs,
         )
+
+
+def _name(data_url: str) -> str:
+    raw = base64.b64decode(data_url.partition(',')[2])
+    return 'neutral' if raw.startswith(b'\xff\xd8') else raw.decode()[len('jpeg-') :]
 
 
 def jpeg(name: str) -> bytes:

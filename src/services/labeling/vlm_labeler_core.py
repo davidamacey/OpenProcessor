@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import time
+from functools import cache
 from typing import TYPE_CHECKING, Any, Protocol, Self
 
 import httpx
@@ -40,6 +41,7 @@ from src.services.labeling.vlm_client import (
     record_chat_exchange,
     sampling_kwargs,
 )
+from src.services.labeling.vlm_endpoint_probe import solid_jpeg
 from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError
 from src.services.labeling.vlm_models import VlmHealth, VlmRequestRejectedError
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, PromptPack
@@ -49,7 +51,7 @@ from src.utils.upstream_errors import describe_upstream_error
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from src.domain.vlm_image_budget import ImageLimit
     from src.services.labeling.vlm_endpoint_body import Provider
@@ -68,8 +70,20 @@ CHAT_CALL_ERRORS: tuple[type[Exception], ...] = (
     VlmEndpointUnavailableError,
 )
 
-#: A health probe also reports a provider's 4xx (a bad key, a rejected parameter) as its reason.
-_HEALTH_ERRORS: tuple[type[Exception], ...] = (*CHAT_CALL_ERRORS, VlmRequestRejectedError)
+#: With a provider's 4xx: for the probes, which report it as their reason, and for a caller that
+#: must tell a refused call from a dead one.
+CHAT_ERRORS_AND_REFUSAL: tuple[type[Exception], ...] = (*CHAT_CALL_ERRORS, VlmRequestRejectedError)
+
+
+#: ``response_format: json_object`` needs the word "JSON" in the messages
+#: (https://developers.openai.com/api/docs/guides/structured-outputs, JSON mode).
+_PICTURE_PROBE_ASK = 'Reply with this JSON object: {"ok": true}'
+
+
+@cache
+def _neutral_picture_url() -> str:
+    """A 64 px gray JPEG, made once: what the picture probe sends instead of a crop."""
+    return f'data:image/jpeg;base64,{_b64_jpeg(solid_jpeg((128, 128, 128)))}'
 
 
 # vLLM's ``json_object`` grammar only admits an object, so every batched
@@ -329,11 +343,28 @@ class VlmLabelerCore:
 
     # ----- public API -----
 
-    async def endpoint_answers(self) -> bool:
-        """Whether a request without a picture still gets through: only then is a refusal that
-        may be about a picture held against the picture (the same status can be the account's)."""
+    async def accepts_a_picture(self, request_params: Mapping[str, Any]) -> bool:
+        """Whether the refused call gets through with a neutral picture in place of the crops:
+        ``request_params`` is that call without its messages, so a rejected parameter, a model
+        without vision, a bad key and a used-up limit all fail here too. Only then is the refusal
+        held against the pictures. One try."""
+        content = [
+            {'type': 'text', 'text': _PICTURE_PROBE_ASK},
+            {'type': 'image_url', 'image_url': {'url': _neutral_picture_url()}},
+        ]
+        payload = {**request_params, 'messages': [{'role': 'user', 'content': content}]}
         with capture_chat():  # the probe is not part of an exchange a caller is recording
-            return (await self.health()).reachable
+            try:
+                await self._post_chat(payload, attempts=1, record_usage=False)
+            except CHAT_ERRORS_AND_REFUSAL as exc:
+                logger.warning(
+                    'vlm_labeler.picture_probe_failed',
+                    model=self.model,
+                    error=str(exc),
+                    error_type=type(exc).__name__,
+                )
+                return False
+        return True
 
     async def health(self) -> VlmHealth:
         """Return a lightweight reachability probe.
@@ -352,7 +383,7 @@ class VlmLabelerCore:
             resp = await self._post_chat(payload, attempts=1, record_usage=False)
             _ = extract_message_content(resp)
             return VlmHealth(reachable=True, model=self.model, last_error=None)
-        except _HEALTH_ERRORS as exc:
+        except CHAT_ERRORS_AND_REFUSAL as exc:
             logger.warning(
                 'vlm_labeler.health_failed',
                 model=self.model,

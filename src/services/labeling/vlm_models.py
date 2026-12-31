@@ -5,11 +5,15 @@ Split out of ``vlm_labeler.py``; the models carry no behaviour beyond validation
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.services.labeling.region_overlay import ConfidenceLevel, VlmBoxVerdict
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 ClassReplyFailure = Literal['request_failed', 'unparseable', 'refused']
@@ -241,7 +245,7 @@ PICTURE_REJECTION_STATUSES = frozenset({400, 403, 413, 422})
 the account's: 403 is a moderation flag on the input, but also a missing permission or a budget
 block (https://openrouter.ai/docs/api_reference/errors-and-debugging); 400 is also a self-set spend
 limit (https://platform.claude.com/docs/en/api/errors). So such a refusal counts against a picture
-only while the endpoint answers a request without one. Every other 4xx (a bad key, no credit, an
+only while the endpoint takes the same request with a neutral picture. Every other 4xx (a bad key, no credit, an
 unknown model or route) is about the endpoint."""
 
 
@@ -250,10 +254,14 @@ class VlmRequestRejectedError(Exception):
     configuration is wrong (a rejected parameter, a bad key, an unknown model), so retrying or
     calling the endpoint unreachable would both be false. 5xx and timeouts are not this."""
 
-    def __init__(self, status: int, upstream_message: str) -> None:
+    def __init__(
+        self, status: int, upstream_message: str, request_params: Mapping[str, Any] | None = None
+    ) -> None:
         super().__init__(f'HTTP {status}: {upstream_message}')
         self.status = status
         self.upstream_message = upstream_message
+        #: The refused request without its messages: what a picture probe sends again.
+        self.request_params = dict(request_params or {})
 
     @property
     def may_be_the_picture(self) -> bool:

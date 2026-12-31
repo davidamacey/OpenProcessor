@@ -9,13 +9,21 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 
 from curation.test_stage_b_combined_orchestration import Harness, _resolution, _task
 from curation.vlm_refusing_endpoint import RefusingEndpoint, jpeg
 from scripts.curation.worker import flow, stage_b
 from scripts.curation.worker.vlm_outage import VlmOutage
+from src.services.labeling import vlm_client
 from src.services.labeling.vlm_models import CombinedCrop, CombinedTransportError
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(vlm_client, 'RETRY_WAIT_MIN_S', 0.0)
+    monkeypatch.setattr(vlm_client, 'RETRY_WAIT_MAX_S', 0.0)
 
 
 def _crops(*names: str) -> list[CombinedCrop]:
@@ -33,7 +41,7 @@ async def test_one_refused_picture_has_no_verdict_and_the_others_keep_theirs() -
     assert replies['b'] is None
     assert replies['a'] is not None
     assert replies['c'] is not None
-    assert endpoint.calls == [['a', 'b', 'c'], ['a'], ['b'], ['c'], []]  # [] is the probe
+    assert endpoint.calls == [['a', 'b', 'c'], ['a'], ['b'], ['c'], ['neutral']]
 
 
 @pytest.mark.asyncio
@@ -43,14 +51,14 @@ async def test_a_lone_refused_picture_has_no_verdict_while_the_endpoint_answers(
     replies = await endpoint.labeler().label_combined_batch(_crops('a'))
 
     assert replies == {'a': None}
-    assert endpoint.calls == [['a'], []]
+    assert endpoint.calls == [['a'], ['neutral']]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('endpoint', 'names'),
     [
-        (RefusingEndpoint(bad={'a', 'b'}), ('a', 'b')),
+        (RefusingEndpoint(no_pictures=True), ('a', 'b')),
         (RefusingEndpoint(status=400), ('a',)),
         (RefusingEndpoint(status=401), ('a', 'b')),
     ],
@@ -75,7 +83,81 @@ async def test_replies_given_before_the_endpoint_refused_are_kept(status: int) -
     )
 
     assert list(replies) == endpoint.calls[0]
+    assert len(endpoint.calls) == 3 + (status != 401)  # 400 and 403 are probed once
     assert replies[endpoint.calls[0][0]] is not None
+
+
+@pytest.mark.asyncio
+async def test_two_refused_pictures_have_no_verdict() -> None:
+    endpoint = RefusingEndpoint(bad={'a', 'b'})
+
+    replies = await endpoint.labeler().label_combined_batch(_crops('a', 'b'))
+
+    assert replies == {'a': None, 'b': None}
+    assert len(endpoint.calls) == 4  # together, alone, alone, one probe
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'failure', [503, 429, httpx.ReadTimeout], ids=['503', 'exhausted-429', 'timeout']
+)
+async def test_one_failing_call_keeps_the_replies_of_the_others(failure: Any) -> None:
+    endpoint = RefusingEndpoint(failing={'b': failure})
+
+    replies = await endpoint.labeler().label_combined_batch(
+        _crops('a', 'b', 'c'), class_names=['widget'], images_per_call=1
+    )
+
+    assert sorted(replies) == ['a', 'c']
+    assert len(endpoint.calls) == 2 + 3  # the failing call is tried three times
+
+
+@pytest.mark.asyncio
+async def test_the_stage_writes_the_answered_and_releases_the_failed_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = RefusingEndpoint(failing={'b': httpx.ReadTimeout})
+    h = _harness(monkeypatch, endpoint)
+    monkeypatch.setattr(h.rt.vlm, 'max_images_per_call', 1)
+
+    written = await h.run([_named('a'), _named('b'), _named('c')])
+
+    assert [t.crop_id for t in written] == ['a', 'c']
+    assert 'b' not in h.ctx.in_flight
+    assert not h.ctx.vlm_outage.waiting('alpha')
+    assert dict(h.ctx.metrics).get('combined_parse_failure') is None
+    assert len(endpoint.calls) == 2 + 3
+
+
+@pytest.mark.asyncio
+async def test_two_refused_pictures_end_at_the_cap_over_the_rounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = RefusingEndpoint(bad={'a', 'b'})
+    h = _harness(monkeypatch, endpoint)
+
+    for _round in range(2):
+        assert await h.run([_named('a'), _named('b')]) == []
+    last = await h.run([_named('a'), _named('b')])
+
+    assert [t.crop_id for t in last] == ['a', 'b']
+    assert not h.ctx.vlm_outage.waiting('alpha')
+    assert h.ctx.metrics['combined_no_verdict_cap_hits'] == 2
+    assert len(endpoint.calls) == 3 * 4  # a round: together, alone, alone, probe
+
+
+@pytest.mark.asyncio
+async def test_a_split_call_that_times_out_costs_only_its_own_crop() -> None:
+    endpoint = RefusingEndpoint(bad={'b'}, failing={'c': httpx.ReadTimeout})
+
+    replies = await endpoint.labeler().label_combined_batch(
+        _crops('a', 'b', 'c'), class_names=['widget']
+    )
+
+    assert sorted(replies) == ['a', 'b']
+    assert replies['a'] is not None
+    assert replies['b'] is None
+    assert len(endpoint.calls) == 1 + 2 + 3 + 1  # together, a, b, c three times, the probe
 
 
 # ---- the worker's real stage and producer ------------------------------------
@@ -120,6 +202,7 @@ async def test_the_stage_writes_the_others_and_the_cap_ends_the_refused_picture(
     assert h.resolve_calls[-1]['force_resolve'] is True
     assert h.ctx.metrics['combined_no_verdict_cap_hits'] == 1
     assert len([c for c in endpoint.calls if 'b' in c]) == 4  # in the call of three, then 3 alone
+    assert len(endpoint.calls) == 9  # a round: with b alone, then b alone; a probe each
 
 
 @pytest.mark.asyncio
@@ -132,6 +215,7 @@ async def test_the_stage_releases_what_the_endpoint_refused_and_writes_the_rest(
 
     written = await h.run([_named('a'), _named('b'), _named('c')])
 
+    assert len(endpoint.calls) == 3
     assert [t.crop_id for t in written] == endpoint.calls[0]
     assert h.ctx.in_flight.isdisjoint({'a', 'b', 'c'} - {t.crop_id for t in written})
     assert len(h.resolve_calls) == 1  # the other two counted no attempt
@@ -226,7 +310,7 @@ async def _poll_rounds(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('status', 'calls_per_round'),
-    [(401, 1), (400, 3)],  # 400 may be a picture: the two are also sent alone once
+    [(401, 1), (400, 4)],  # 400 may be a picture: the two go alone once, then the probe
 )
 async def test_a_bad_key_is_called_once_per_growing_pause_not_in_a_loop(
     monkeypatch: pytest.MonkeyPatch, status: int, calls_per_round: int

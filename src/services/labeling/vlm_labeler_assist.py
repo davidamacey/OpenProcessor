@@ -96,7 +96,7 @@ class AssistOps(ClassifyOps):
                 for c, on_sheet in self._plan_calls(crops, self._per_call(images_per_call))
             ]
         )
-        return await split.settle([p for chunk in results for p in chunk], self.endpoint_answers)
+        return await split.settle([p for chunk in results for p in chunk], self.accepts_a_picture)
 
     async def _assist_chunk(
         self,
@@ -155,7 +155,7 @@ class AssistOps(ClassifyOps):
         results = await asyncio.gather(
             *[split.call(c) for c in self._chunks(crops, images_per_call)]
         )
-        return await split.settle([p for chunk in results for p in chunk], self.endpoint_answers)
+        return await split.settle([p for chunk in results for p in chunk], self.accepts_a_picture)
 
     async def _attributes_chunk(
         self, chunk: list[ItemCrop], specs: list[AttributeSpec]

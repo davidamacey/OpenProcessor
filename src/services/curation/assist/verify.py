@@ -138,12 +138,12 @@ async def verify_chunk(
                 )
             )
     # A refusal costs only the boxes it hit: the verdicts already given are written. With none
-    # given, a refusal of the endpoint, or of several pictures, or of one while the endpoint
-    # answers nothing, must fail the run.
+    # given, a refusal of the endpoint fails the run, and so do refused pictures when the same
+    # request with a neutral one is refused too.
     if not out.verify_boxes:
         if endpoint_refusal is not None:
             raise endpoint_refusal
-        if refusals and (len(refusals) > 1 or not await labeler.endpoint_answers()):
+        if refusals and not await labeler.accepts_a_picture(refusals[0].request_params):
             raise refusals[0]
     if verdicts_by_key:
         _written, skipped = await write_verdicts(

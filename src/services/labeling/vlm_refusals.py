@@ -1,10 +1,11 @@
 """What a refused chat call costs the other calls of its batch: nothing.
 
 A call of several pictures refused with a status that may be about a picture
-(``PICTURE_REJECTION_STATUSES``) is not raised: each picture is sent alone once. A refusal of the
-endpoint is not raised while calls beside it run, or their paid answers would be lost: its pictures
-read as not sent, and it is raised only when the batch got no answer at all. A refusal is held
-against a picture only while the endpoint answers a probe.
+(``PICTURE_REJECTION_STATUSES``) is not raised: each picture is sent alone once. A call that fails
+otherwise (a refusal of the endpoint, a timeout, a 5xx, a 429) is not raised while calls beside it
+run, or their paid answers would be lost: its pictures read as not sent, and the failure is raised
+only when the batch got no answer at all. A refusal is held against its pictures only when the same
+request with a neutral picture gets through (one probe per batch), however many pictures it hit.
 """
 
 from __future__ import annotations
@@ -20,9 +21,13 @@ from src.services.labeling.vlm_models import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Sequence
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
+    from typing import Any
 
     from src.services.labeling.vlm_models import ItemCrop, VlmCombinedReply
+
+    #: ``VlmLabeler.accepts_a_picture``.
+    type PictureProbe = Callable[[Mapping[str, Any]], Awaitable[bool]]
 
 
 def refused_class(img_id: str) -> VlmClassPrediction:
@@ -36,24 +41,17 @@ def refused_attributes(img_id: str) -> VlmAttributesPrediction:
 async def _pictures_are_to_blame(
     *,
     answered: bool,
-    sent: int,
     pictures: Sequence[VlmRequestRejectedError],
     endpoint: Sequence[VlmRequestRejectedError],
-    endpoint_answers: Callable[[], Awaitable[bool]],
+    accepts_a_picture: PictureProbe,
 ) -> bool:
-    """Whether the picture refusals of a batch of ``sent`` crops count against those pictures; if
-    not, their crops read as not sent. Raises the refusal when the batch got no answer and nothing
-    shows that the pictures were the reason."""
+    """Whether the picture refusals of a batch count against those pictures; if not, their crops
+    read as not sent. Raises the refusal when the batch got no answer and it is the endpoint's."""
     if not answered and endpoint:
         raise endpoint[0]
     if not pictures:
         return False
-    if not answered:
-        if len(pictures) < sent:  # the rest never completed: this proves nothing either way
-            return False
-        if sent > 1:  # every one of several refused: the configuration
-            raise pictures[0]
-    if not endpoint and await endpoint_answers():
+    if not endpoint and await accepts_a_picture(pictures[0].request_params):
         return True
     if not answered:
         raise pictures[0]
@@ -87,16 +85,13 @@ class PictureSplit[P: (VlmClassPrediction, VlmAttributesPrediction)]:
         # One after another: they hold the slot of the call they replace.
         return [p for crop in chunk for p in await self.call([crop])]
 
-    async def settle(
-        self, preds: list[P], endpoint_answers: Callable[[], Awaitable[bool]]
-    ) -> list[P]:
+    async def settle(self, preds: list[P], accepts_a_picture: PictureProbe) -> list[P]:
         """The batch's predictions, or its refusal raised (:func:`_pictures_are_to_blame`)."""
         blame = await _pictures_are_to_blame(
             answered=any(p.failure not in ('refused', 'request_failed') for p in preds),
-            sent=len(preds),
             pictures=self._picture_refusals,
             endpoint=self._endpoint_refusals,
-            endpoint_answers=endpoint_answers,
+            accepts_a_picture=accepts_a_picture,
         )
         if blame:
             return preds
@@ -107,26 +102,28 @@ class PictureSplit[P: (VlmClassPrediction, VlmAttributesPrediction)]:
 
 
 @dataclass
-class CombinedRefusals:
-    """The refusals of one batched combined call, whose replies are keyed by crop id: a crop with
-    a ``None`` reply was answered without a verdict, a crop left out was not sent."""
+class CombinedFailures:
+    """The failed calls of one batched combined call, whose replies are keyed by crop id: a crop
+    with a ``None`` reply was answered without a verdict, a crop left out was not sent."""
 
     pictures: dict[str, VlmRequestRejectedError] = field(default_factory=dict)
+    """Crops refused alone with a status that may be about the picture."""
     endpoint: list[VlmRequestRejectedError] = field(default_factory=list)
+    transport: list[Exception] = field(default_factory=list)
+    """Calls that never got a reply (a timeout, a 5xx, a 429)."""
 
     async def settle(
-        self,
-        replies: dict[str, VlmCombinedReply | None],
-        sent: int,
-        endpoint_answers: Callable[[], Awaitable[bool]],
+        self, replies: dict[str, VlmCombinedReply | None], accepts_a_picture: PictureProbe
     ) -> dict[str, VlmCombinedReply | None]:
-        """The batch's replies, or its refusal raised (:func:`_pictures_are_to_blame`)."""
+        """The batch's replies, or its failure raised when not one crop was answered."""
+        answered = any(crop_id not in self.pictures for crop_id in replies)
+        if not answered and not self.pictures and not self.endpoint and self.transport:
+            raise self.transport[0]
         blame = await _pictures_are_to_blame(
-            answered=any(crop_id not in self.pictures for crop_id in replies),
-            sent=sent,
+            answered=answered,
             pictures=list(self.pictures.values()),
             endpoint=self.endpoint,
-            endpoint_answers=endpoint_answers,
+            accepts_a_picture=accepts_a_picture,
         )
         if blame:
             return replies

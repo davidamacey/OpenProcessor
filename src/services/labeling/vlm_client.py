@@ -265,6 +265,41 @@ def _is_refusal(resp: httpx.Response) -> bool:
     return any(str(code) in _FINAL_429_CODES for code in codes)
 
 
+def _body_error(body: Any) -> Any:
+    """The failure a 200 reply reports: ``error`` with no ``choices``, or on the first choice beside
+    partial content (OpenRouter's ``response.error ?? response.choices[0].error``,
+    https://openrouter.ai/docs/api_reference/errors-and-debugging)."""
+    if not isinstance(body, dict):
+        return None
+    choices = body.get('choices')
+    if not choices:
+        return body.get('error')
+    first = choices[0] if isinstance(choices, list) else None
+    return first.get('error') if isinstance(first, dict) else None
+
+
+def _as_status(resp: httpx.Response) -> httpx.Response:
+    """A 200 that reports a failure, read as the status its ``error.code`` names; with no status it
+    can name, as a 502 (a failed call). Any other response as it is."""
+    if resp.status_code != 200:
+        return resp
+    try:
+        error = _body_error(resp.json())
+    except ValueError:
+        return resp
+    if not error:
+        return resp
+    if not isinstance(error, dict):
+        error = {'message': str(error)}
+    code = error.get('code')
+    if str(code) in _FINAL_429_CODES:
+        status = 429
+    else:
+        status = code if isinstance(code, int) and 400 <= code < 600 else 502
+    headers = {k: resp.headers[k] for k in ('Retry-After',) if k in resp.headers}
+    return httpx.Response(status, headers=headers, json={'error': error}, request=resp.request)
+
+
 def _asked_wait(exc: BaseException | None) -> float | None:
     """The seconds a 429 or 503 asks to wait (``Retry-After``, RFC 9110 section 10.2.3)."""
     if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (429, 503):
@@ -342,10 +377,11 @@ async def post_chat_with_retry(
 
     async def _attempt() -> dict[str, Any]:
         await bucket.acquire()
-        resp = await client.post(url, headers=headers, json=payload)
+        resp = _as_status(await client.post(url, headers=headers, json=payload))
         if _is_refusal(resp):
             # The provider refused this request: say so, and do not retry it.
-            raise VlmRequestRejectedError(resp.status_code, _upstream_message(resp))
+            params = {k: v for k, v in payload.items() if k != 'messages'}
+            raise VlmRequestRejectedError(resp.status_code, _upstream_message(resp), params)
         # 5xx, 408 and 429 raise HTTPStatusError, which the retry below picks up.
         resp.raise_for_status()
         typed: dict[str, Any] = resp.json()
