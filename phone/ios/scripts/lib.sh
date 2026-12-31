@@ -115,9 +115,24 @@ generate_project() {
     (cd "$IOS_DIR" && xcodegen generate --spec project.yml --quiet)
 }
 
-# runtime_id: the newest available iOS simulator runtime.
+# runtime_id <device type id>: the newest available iOS simulator runtime that runs this device type. A Mac can also
+# have a runtime made for one new phone, of the same version and later in the list, which refuses every other type.
 runtime_id() {
-    xcrun simctl list runtimes available | awk '/^iOS / {id=$NF} END {print id}'
+    xcrun simctl list -j runtimes | python3 -c '
+import json
+import sys
+
+fits = [
+    r
+    for r in json.load(sys.stdin)["runtimes"]
+    if r.get("platform") == "iOS"
+    and r["isAvailable"]
+    and sys.argv[1] in {t["identifier"] for t in r.get("supportedDeviceTypes", [])}
+]
+fits.sort(key=lambda r: [int(part) for part in r["version"].split(".")])
+if fits:
+    print(fits[-1]["identifier"])
+' "$1"
 }
 
 # device_type_id <name>: e.g. "iPhone 17 Pro Max" -> com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max
@@ -129,8 +144,8 @@ device_type_id() {
 sim_create() {
     local tag=$1 name=$2 type runtime udid
     type=$(device_type_id "$name")
-    runtime=$(runtime_id)
-    [[ -n $type && -n $runtime ]] || die "no simulator device type '$name' or no iOS runtime" 5
+    runtime=$(runtime_id "$type")
+    [[ -n $type && -n $runtime ]] || die "no simulator device type '$name' or no iOS runtime that runs it" 5
     udid=$(xcrun simctl create "$OP_SIM_PREFIX-$tag" "$type" "$runtime")
     xcrun simctl boot "$udid" > /dev/null 2>&1 || true
     xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1 || true

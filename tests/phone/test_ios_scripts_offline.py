@@ -37,6 +37,44 @@ def _lib(call: str, tmp_path: Path) -> list[str]:
     return out.stdout.split()
 
 
+PHONE = 'com.apple.CoreSimulator.SimDeviceType.iPhone-17'
+NEW_PHONE = 'com.apple.CoreSimulator.SimDeviceType.iPhone-19'
+
+
+def _runtime(name: str, version: str, *types: str, available: bool = True) -> dict[str, object]:
+    return {
+        'identifier': name,
+        'version': version,
+        'platform': 'iOS' if name.startswith('iOS') else 'watchOS',
+        'isAvailable': available,
+        'supportedDeviceTypes': [{'identifier': t} for t in types],
+    }
+
+
+@pytest.mark.parametrize(
+    ('device', 'expected'), [(PHONE, ['iOS-27-10']), (NEW_PHONE, ['iOS-27-10-new']), ('none', [])]
+)
+def test_the_simulator_runtime_is_the_newest_that_runs_the_phone(
+    device: str, expected: list[str], tmp_path: Path
+) -> None:
+    """A build Mac had a second runtime of the same version for one new phone; an iPhone 17 cannot be made on it."""
+    listing = tmp_path / 'runtimes.json'
+    listing.write_text(
+        json.dumps(
+            {
+                'runtimes': [
+                    _runtime('iOS-27-10', '27.10', PHONE),
+                    _runtime('iOS-27-2', '27.2', PHONE),
+                    _runtime('iOS-28-0', '28.0', PHONE, available=False),
+                    _runtime('watchOS-29', '29.0', PHONE),
+                    _runtime('iOS-27-10-new', '27.10', NEW_PHONE),
+                ]
+            }
+        )
+    )
+    assert _lib(f'xcrun() {{ cat {listing}; }}; runtime_id {device}', tmp_path) == expected
+
+
 def _sweep_classes_in_swift() -> set[str]:
     declared = set()
     for path in UI_TESTS.rglob('*.swift'):

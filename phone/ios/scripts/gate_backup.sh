@@ -89,7 +89,7 @@ prepare() {
     local udid app
     udid=$(gate_udid)
     if [[ -z $udid ]]; then
-        udid=$(xcrun simctl create "$SIM_NAME" "$(device_type_id "iPhone 17")" "$(runtime_id)")
+        udid=$(xcrun simctl create "$SIM_NAME" "$(device_type_id "iPhone 17")" "$(runtime_id "$(device_type_id "iPhone 17")")")
     fi
     xcrun simctl boot "$udid" > /dev/null 2>&1 || true
     xcrun simctl bootstatus "$udid" -b > /dev/null
