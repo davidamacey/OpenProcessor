@@ -359,8 +359,15 @@ async def transcribe(ports: Ports, image_id: uuid.UUID, *, refresh: bool = False
     if not await ports.db.switch_on():
         return _skipped('transcripts are off for this library')
     ledger, speech = await ports.db.state(video.photo_key)
-    if ledger is not None and ledger.state == 'done' and not refresh:
+    done = ledger is not None and ledger.state == 'done'
+    if done and not refresh:
         return _skipped('already transcribed')
+
+    async def fail(reason: str) -> None:
+        """A finished transcript stays finished: only a new text replaces it."""
+        if not done:
+            await ports.db.set_ledger(video.photo_key, 'failed', reason)
+
     refused = await _refusal(ports, video, ledger)
     if refused is not None:
         return refused
@@ -369,14 +376,14 @@ async def transcribe(ports: Ports, image_id: uuid.UUID, *, refresh: bool = False
     except (TranscribeUnreachableError, TranscribeNotConfiguredError):
         return {'unreachable': 'OpenTranscribe did not answer; the sweep tries again'}
     except TranscribeTooLargeError:
-        await ports.db.set_ledger(video.photo_key, 'failed', REASON_TOO_LARGE)
+        await fail(REASON_TOO_LARGE)
     except TranscribeRefusedError as refusal:
         await ports.link.refuse(refusal.code)
         if refusal.code == 'transcribe_not_allowed':
-            await ports.db.set_ledger(video.photo_key, 'failed', REASON_NOT_ALLOWED)
+            await fail(REASON_NOT_ALLOWED)
     except TranscribeAnswerError:
         logger.warning('transcribe_answer image_id=%s', image_id)
-        await ports.db.set_ledger(video.photo_key, 'failed', REASON_FAILED)
+        await fail(REASON_FAILED)
     return {'refused': True}
 
 

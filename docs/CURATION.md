@@ -2777,7 +2777,7 @@ A two-minute sweep checks the connection, asks OpenTranscribe how the files it w
 that are analyzed and not yet sent: the newest first, and the older ones a few hundred a sweep until all of them are sent, so videos
 from before the switch was turned on follow too. Each video says in words where its transcript stands: off, not connected (with what to set or
 what OpenTranscribe said), waiting, transcribing, done, failed (with the reason), or "no sound". A video in a locked folder is never
-sent. A video whose transcript is done keeps it while OpenTranscribe is down. A finished file whose captions are not ready yet (its
+sent. A video whose transcript is done keeps it while OpenTranscribe is down, and when reading it again goes wrong. A finished file whose captions are not ready yet (its
 redaction scan still runs) is asked for again every ten minutes. A file OpenTranscribe has not finished two days after it
 was sent fails with a note. `GET /ready` lists the connection under `services.opentranscribe` (configured, state, when it was last
 checked, how many files of erased videos are still there, and in `detail` whether OpenTranscribe refuses to delete them); it never
