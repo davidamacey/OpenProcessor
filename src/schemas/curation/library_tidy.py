@@ -478,8 +478,6 @@ def _check_instant(value: str | None, *, aware: bool, name: str) -> None:
         raise ValueError(f'{name} is not an ISO date-time') from exc
     if (parsed.tzinfo is not None) != aware:
         raise ValueError(f'{name} {"needs" if aware else "takes no"} a zone')
-    if not dt.MINYEAR < parsed.year < dt.MAXYEAR:
-        raise ValueError(f'{name} is at the end of the date range: no offset can be applied to it')
 
 
 class ImportBatchRequest(LibraryWire):

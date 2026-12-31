@@ -12,7 +12,10 @@ from fastapi.testclient import TestClient
 
 from src.core.db_session import get_db
 from src.db.repos.library_metadata import EffectiveTime
+from src.domain.import_fields import Served, wanted_time
 from src.routers.curation import library_metadata as routes
+from src.schemas.curation.library_tidy import ImportBatchRequest
+from src.services.library.imports import _source_values
 from src.services.library.metadata import edits
 
 
@@ -94,3 +97,27 @@ def test_a_shift_that_would_leave_the_range_of_a_date_leaves_the_photo_alone(
 ) -> None:
     now = EffectiveTime(dt.datetime.fromisoformat(taken), None)
     assert edits.new_time(edits.TimeChange(shift_minutes=minutes), now) is None
+
+
+@pytest.mark.parametrize(
+    'time',
+    [
+        {'taken_utc': '0001-01-01T00:00:00Z'},
+        {'taken_utc': '0001-01-01T00:00:00+02:00'},
+        {'taken_utc': '9999-12-31T23:59:59Z'},
+        {'taken_local': '0001-01-01T00:00:00', 'offset_minutes': 120},
+    ],
+)
+def test_one_photo_without_a_usable_date_does_not_refuse_the_phone_s_batch(
+    time: dict[str, str | int],
+) -> None:
+    """A phone sends the date its photo library holds. A refused batch is sent again for ever, and nothing behind it
+    arrives."""
+    dateless = {'image_id': 'a', 'source_ref': 'a', 'favourite': True, **time}
+    good = {'image_id': 'b', 'source_ref': 'b', 'taken_utc': '2026-05-01T10:00:00Z'}
+    batch = ImportBatchRequest.model_validate({'items': [dateless, good]})
+    values = [_source_values(item) for item in batch.items]
+    assert values[0].favourite is True
+    assert (values[0].taken_local, values[0].taken_utc, values[0].offset_minutes) == (None,) * 3
+    assert wanted_time(values[0], Served()) is None
+    assert values[1].taken_utc == dt.datetime(2026, 5, 1, 10, tzinfo=dt.UTC)

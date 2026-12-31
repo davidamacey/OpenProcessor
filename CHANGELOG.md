@@ -356,8 +356,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   highlight were never made and the analysis showed as failed; they now wait in the queue until the broker is back.
 - **A time shift of a huge number of minutes, or a title or caption with a NUL character,** answered with a server
   error. Both are now refused with a message; a shift can be at most 200 years. So are a NUL character in any other
-  text a library keeps (album, person, place and keyword names, notes and titles), a set capture time outside the
-  years 1800 to 2200, and an imported time at the very end of the date range.
+  text a library keeps (album, person, place and keyword names, notes and titles), and a set capture time outside
+  the years 1800 to 2200. An imported time in the year 1 or 9999 counts as no time; the item's other values are imported.
 - **A finished transcript OpenTranscribe no longer lets you read** stopped all transcript work for an hour, every day;
   it now stays as it is and is asked for again a week later.
 - **An OpenTranscribe that stops answering in the middle of a sweep** is no longer asked about every waiting file, and
