@@ -93,15 +93,21 @@ def _form_ceiling() -> int:
     return max(cap, get_curation_config().upload_max_bytes_per_request) + MULTIPART_OVERHEAD_BYTES
 
 
-def _is_form(request: Request) -> bool:
-    return request.headers.get('content-type', '').startswith('multipart/form-data')
+def _media_type(request: Request) -> str:
+    """The body's media type as Starlette reads it (``Request._get_form``): no parameters, letter case ignored
+    (RFC 9110 section 8.3.1)."""
+    return request.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+
+
+def _is_multipart(request: Request) -> bool:
+    return _media_type(request) == 'multipart/form-data'
 
 
 def sender_first(request: Request) -> bool:
     """Whether the sender is checked before the body is read: a form that does not say its length (chunked) or is
     larger than a form of photos. FastAPI reads a form whole before the sign-in check runs, and no form route is
     open to a sender without an account (a share's upload is received by the Rust front)."""
-    if not _is_form(request):
+    if _media_type(request) not in ('multipart/form-data', 'application/x-www-form-urlencoded'):
         return False
     declared = _declared_bytes(request)
     return declared is None or declared > _form_ceiling()
@@ -116,7 +122,7 @@ def request_exceeds_ceiling(request: Request) -> bool:
     """
     if '/batch' in request.url.path:
         ceiling = BATCH_CEILING_BYTES
-    elif _is_form(request):
+    elif _is_multipart(request):
         own = own_cap(request.url.path)
         ceiling = max(_form_ceiling(), 0 if own is None else own + MULTIPART_OVERHEAD_BYTES)
     else:
@@ -132,7 +138,7 @@ async def enforce_file_cap(request: Request) -> None:
     Runs after the form is parsed (FastAPI reads the body before it resolves
     dependencies), so ``request.form()`` is the cached parse, not a second one.
     """
-    if not _is_form(request):
+    if not _is_multipart(request):
         return
     if own_cap(request.url.path) is not None:
         return

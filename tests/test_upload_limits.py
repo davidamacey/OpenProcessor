@@ -163,6 +163,25 @@ def test_a_stranger_is_refused_before_a_body_larger_than_photos_is_read(
     assert read == []
 
 
+@pytest.mark.parametrize(
+    'content_type',
+    [
+        'Multipart/Form-Data; boundary=b',
+        'multipart/form-data ;boundary=b',
+        'Application/X-WWW-Form-URLEncoded',
+    ],
+)
+def test_the_spelling_of_the_form_type_does_not_pass_the_sender_check(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, read: list[int], content_type: str
+) -> None:
+    monkeypatch.setattr('src.core.auth.credentials.owner_is_pending', _no_owner_pending)
+    resp = client.post(
+        '/models/upload', content=_chunks(1000), headers={'content-type': content_type}
+    )
+    assert resp.status_code == 401
+    assert read == []
+
+
 def test_a_busy_database_is_told_before_the_form_is_read(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, read: list[int]
 ) -> None:
