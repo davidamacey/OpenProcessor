@@ -1,10 +1,10 @@
-"""The pause after a project's combined VLM call got no usable answer (the endpoint does not
-answer, or refuses it: a bad key, no credit, an unknown model).
+"""The pause after a project's VLM call got no usable answer (the endpoint does not answer, or
+refuses it: a bad key, no credit, an unknown model), in the region worker and the VLM worker.
 
-The items stay pending, so without a pause the producer would fetch them and send them again at
-once, without end. While a project waits, the producer does not fetch it and stage B releases
-what is already queued without calling; the first call after the pause is the probe. The pause
-starts at the poll interval and doubles per failed probe, as in the VLM worker.
+The items stay pending, so without a pause a producer would fetch them and send them again at
+once, without end. While a project waits, its worker does not fetch it and releases what is
+already queued without calling; the first call after the pause is the probe. The pause starts at
+the poll interval and doubles per failed probe.
 """
 
 from __future__ import annotations
@@ -49,6 +49,11 @@ class VlmOutage:
     def waiting(self, slug: str) -> bool:
         pause = self._pauses.get(slug)
         return pause is not None and self._clock() < pause.until
+
+    def last_reason(self, slug: str) -> str | None:
+        """Why the last call of ``slug`` failed, also after its pause ended."""
+        pause = self._pauses.get(slug)
+        return pause.reason if pause else None
 
     def reason(self) -> str | None:
         """Why projects are held back, for the worker's heartbeat; ``None`` when none is."""

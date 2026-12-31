@@ -13,6 +13,7 @@ import pytest
 
 from curation.vlm_record_world import VlmWorld, item
 from scripts.curation import vlm_cli, vlm_worker
+from scripts.curation.worker.vlm_outage import VlmOutage
 from src.services.curation.worker_liveness import check_heartbeat, write_heartbeat
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
@@ -94,7 +95,14 @@ class _Env:
         self.stall_seen: list[str | None] = []
         self.stall_fn: Any = None
         self.exc: Exception | None = None
+        self.now = 0.0
+        self.called_at: list[float] = []
         m = monkeypatch
+        m.setattr(
+            vlm_worker,
+            'VlmOutage',
+            lambda first_s: VlmOutage(first_s=first_s, clock=lambda: self.now),
+        )
         m.setattr(vlm_worker, 'curation_api_prefix', lambda: '/curation')
         m.setattr(vlm_worker, 'script_project_registry', lambda *_a, **_k: object())
         m.setattr(vlm_worker, 'projects_with_active_vlm', self._projects)
@@ -108,6 +116,7 @@ class _Env:
 
         async def _sleep(seconds: float) -> None:
             if seconds != 30.0:
+                self.now += seconds
                 self.sleeps.append(seconds)
                 if self.stall_fn is not None:
                     self.stall_seen.append(self.stall_fn())
@@ -130,6 +139,7 @@ class _Env:
 
     async def _label(self, _c: Any, *, crop_ids: Any, **_k: Any) -> dict[str, Any]:
         self.labelled.append(list(crop_ids))
+        self.called_at.append(self.now)
         if self.outage_calls > 0:
             self.outage_calls -= 1
             if self.exc is not None:
@@ -167,9 +177,8 @@ async def test_worker_backs_off_releases_and_resumes_when_the_endpoint_returns(
     # final call went through, so the same crops were labelled.
     assert env.labelled[-1] == ['c1', 'c2']
     assert len(env.labelled) >= 2
-    # A backoff longer than the poll interval, growing with each failure.
-    backoffs = [s for s in env.sleeps if s > 0.5]
-    assert backoffs[:1] == [1.0]
+    # A pause after each failure (0.5 s, then 1 s), each followed by the 0.5 s poll that hands over.
+    assert env.called_at == [0.5, 1.5, 3.0]
     # The ids were released: a later fetch picked them up again.
     assert env.fetch_exclude.count([]) >= 2
     # The reason is announced and the recovery is announced.
@@ -203,7 +212,7 @@ async def test_worker_backs_off_when_the_api_itself_is_unreachable(
     out = capsys.readouterr().out
     assert 'curation API unreachable' in out
     assert 'API recovered; resuming' in out
-    assert [s for s in env.sleeps if s > 0.5][:1] == [1.0]
+    assert env.called_at == [0.5, 1.5, 3.0]  # pauses of 0.5 s then 1 s
     assert env.labelled[-1] == ['c1', 'c2']
     assert 'processed=2 updated=2 chunks=1' in out
 

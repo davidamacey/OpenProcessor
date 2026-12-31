@@ -529,56 +529,127 @@ async def test_every_box_refused_is_the_configuration(monkeypatch: pytest.Monkey
 # ---- the worker's real loop -------------------------------------------------
 
 
-class _Api:
-    """The curation API as the worker sees it: ``label_batch`` runs the real batch over the
-    fake VLM endpoint, and its job ends as the job handler would end it."""
+DAY_S = 86400.0
+PAUSED_POSTS = [5.0, 15.0, 30.0, 55.0, 100.0, 165.0]
+"""A failing project's posts: the pauses of 5, 10, 20, 40 and 60 s, each ending on the next poll."""
 
-    def __init__(self, labeler: Any, *, post_status: int = 202, job_error: str | None = None):
+
+class _Project:
+    """One project as the worker meets it: its pending items (an empty answer keeps one away for
+    24 hours, as the selector does) and its ``label_batch`` job, which runs the real batch."""
+
+    def __init__(
+        self,
+        world: VlmWorld,
+        labeler: Any,
+        ids: list[str] | None = None,
+        *,
+        post_status: int = 202,
+        post_error: str = 'refused',
+        job_error: str | None = None,
+        running_polls: int = 0,
+        arrives_every: float | None = None,
+    ) -> None:
+        self.world = world
         self.labeler = labeler
+        self.ids = list(IDS if ids is None else ids)
         self.post_status = post_status
+        self.post_error = post_error
         self.job_error = job_error
-        self.posts = 0
+        self.running_polls = running_polls
+        self.arrives_every = arrives_every
+        """One more item of ``ids`` is ingested this often; ``None``: all are there from the start."""
+        self.posted_at: list[float] = []
+        self.busy_answers = 0
+        self.tried: dict[str, tuple[str, float]] = {}
+        """``{crop id: (outcome, when)}`` of the opinions its jobs wrote."""
+        self.writes = 0
         self.job: dict[str, Any] = {}
-        self.stop: Any = lambda: None
+        self._left = 0
 
-    async def __call__(self, request: httpx.Request) -> httpx.Response:
-        if request.method == 'GET':
-            return httpx.Response(200, json=self.job)
-        self.posts += 1
-        if self.posts > 30:  # a hot loop: end it and let the assertions say so
-            self.stop()
+    def pending(self, now: float) -> list[str]:
+        out = []
+        there = None if self.arrives_every is None else 1 + int(now / self.arrives_every)
+        for cid in self.ids[:there]:
+            outcome, when = self.tried.get(cid, ('', 0.0))
+            if not outcome or (outcome == 'empty' and now - when >= DAY_S):
+                out.append(cid)
+        return out
+
+    async def post(self, ids: list[str], now: float) -> httpx.Response:
+        if self._left:
+            self.busy_answers += 1
+            return httpx.Response(409, json={'detail': {'error': 'job_busy'}})
+        self.posted_at.append(now)
         if self.post_status != 202:
-            return httpx.Response(self.post_status, json={'detail': 'no'})
+            return httpx.Response(self.post_status, json={'detail': {'error': self.post_error}})
         self.job = {'id': 'j1', 'status': 'completed', 'result': None, 'error_message': None}
+        self._left = self.running_polls
         if self.job_error is not None:
             self.job |= {'status': 'failed', 'error_message': self.job_error}
-        else:
-            try:
-                ids = json.loads(request.content)['crop_ids']
-                self.job['result'] = await vlm_batch.run_label_batch(self.labeler, ids)
-            except JobFailedError as exc:
-                self.job |= {'status': 'failed', 'error_message': str(exc)}
+            return httpx.Response(202, json={'job_id': 'j1', 'status': 'queued'})
+        try:
+            self.job['result'] = await vlm_batch.run_label_batch(self.labeler, ids)
+        except JobFailedError as exc:
+            self.job |= {'status': 'failed', 'error_message': str(exc)}
+        for cid, row in self.world.written.items():
+            self.tried[cid] = (row['outcome'], now)
+        self.writes += len(self.world.written)
+        self.world.written.clear()
         return httpx.Response(202, json={'job_id': 'j1', 'status': 'queued'})
+
+    def get(self) -> httpx.Response:
+        if self._left:
+            self._left -= 1
+            return httpx.Response(200, json=self.job | {'status': 'running'})
+        return httpx.Response(200, json=self.job)
 
 
 async def _run_worker(
-    monkeypatch: pytest.MonkeyPatch, api: _Api, *, rounds: int = 6
-) -> tuple[list[float], list[str | None]]:
-    """Run the real producer/consumer loop until ``rounds`` backoff sleeps have passed."""
-    sleeps: list[float] = []
+    monkeypatch: pytest.MonkeyPatch,
+    projects: dict[str, _Project],
+    *,
+    seconds: float,
+    poll: float = 5.0,
+    concurrency: int = 1,
+    batch: int = 8,
+    mode: str = '--continuous',
+) -> list[str | None]:
+    """The real producer and consumers for ``seconds`` of simulated time (every sleep advances
+    it); the stall reason the heartbeat would serve, sampled at every sleep."""
+    from types import SimpleNamespace
+
+    from scripts.curation.worker.vlm_outage import VlmOutage
+
+    now = [0.0]
     stalls: list[str | None] = []
+    served: list[Any] = []
+    posts = [0]
+    working = [0]
     args = vlm_cli.parse_args(
-        ['--api', 'http://api.test', '--vlm-batch-size', '8', '--concurrency', '1',
-         '--poll-interval', '0.5', '--continuous']
+        ['--api', 'http://api.test', '--vlm-batch-size', str(batch),
+         '--concurrency', str(concurrency), '--poll-interval', str(poll), mode]
     )  # fmt: skip
 
-    async def projects(*_a: Any) -> list[Any]:
-        from types import SimpleNamespace
+    async def api(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.split('/')
+        project = projects[path[path.index('projects') + 1]]
+        if request.method == 'GET':
+            return project.get()
+        posts[0] += 1
+        if posts[0] > 200:  # a hot loop: end it and let the assertions say so
+            worker.stop_event.set()
+        working[0] += 1
+        try:
+            return await project.post(json.loads(request.content)['crop_ids'], now[0])
+        finally:
+            working[0] -= 1
 
-        return [SimpleNamespace(slug='alpha')]
+    async def discover(*_a: Any) -> list[Any]:
+        return [SimpleNamespace(slug=slug) for slug in projects]
 
-    async def fetch(**kw: Any) -> list[str]:
-        return [] if kw['exclude_ids'] else list(IDS)
+    async def fetch(*, slug: str, exclude_ids: list[str], **_kw: Any) -> list[str]:
+        return [c for c in projects[slug].pending(now[0]) if c not in exclude_ids]
 
     async def truthy(_record: Any) -> bool:
         return True
@@ -586,20 +657,50 @@ async def _run_worker(
     async def not_paused() -> bool:
         return False
 
-    async def heartbeat(*_a: Any, **_kw: Any) -> None:
-        return None
+    async def heartbeat(*_a: Any, stall_fn: Any = None) -> None:
+        served.append(stall_fn)
+
+    class _Claims:
+        def __init__(self, _stream: str) -> None:
+            pass
+
+        async def select(self, found: list[Any], *, busy: Any) -> list[Any]:
+            return found
+
+        async def arelease_all(self) -> None:
+            return None
 
     real_client = httpx.AsyncClient
     real_sleep = asyncio.sleep
+
+    async def sleep(duration: float) -> None:
+        if duration == 30.0:  # the metrics tick: not part of the simulated time
+            await real_sleep(30.0)  # cancelled when the run ends
+            return
+        if not working[0]:  # a job itself takes no simulated time, however long it runs here
+            now[0] += duration
+        if served:
+            stalls.append(served[0]())
+        if now[0] >= seconds:
+            worker.stop_event.set()
+        await real_sleep(0.001 if duration else 0)
+
     monkeypatch.setattr(vlm_worker, 'curation_api_prefix', lambda: '/curation')
     monkeypatch.setattr(vlm_worker, 'script_project_registry', lambda *_a, **_k: object())
-    monkeypatch.setattr(vlm_worker, 'projects_with_active_vlm', projects)
+    monkeypatch.setattr(vlm_worker, 'projects_with_active_vlm', discover)
     monkeypatch.setattr(vlm_worker, 'fetch_pending_ids', fetch)
     monkeypatch.setattr(vlm_worker, 'project_has_item_classes', truthy)
     monkeypatch.setattr(vlm_worker, 'vlm_paused', not_paused)
     monkeypatch.setattr(vlm_worker, 'heartbeat_loop', heartbeat)
+    monkeypatch.setattr(vlm_worker, 'ProjectClaims', _Claims)
     monkeypatch.setattr(
         vlm_worker, 'bind_project', lambda _r: __import__('contextlib').nullcontext()
+    )
+    monkeypatch.setattr(
+        vlm_worker,
+        'VlmOutage',
+        lambda first_s: VlmOutage(first_s=first_s, clock=lambda: now[0]),
+        raising=False,
     )
     monkeypatch.setattr(vlm_worker, '_POLL_S', 0.0)
     monkeypatch.setattr(
@@ -608,55 +709,117 @@ async def _run_worker(
         lambda **kw: real_client(transport=httpx.MockTransport(api), **kw),
     )
     worker = vlm_worker._StreamWorker(args)
-    api.stop = worker.stop_event.set
-
-    async def sleep(seconds: float) -> None:
-        if worker.backing_off and seconds != 30.0:  # the outage pause, not the metrics tick
-            sleeps.append(seconds)
-            stalls.append(worker.stall_reason)
-            if len(sleeps) >= rounds:
-                worker.stop_event.set()
-        await real_sleep(0)
-
     monkeypatch.setattr(vlm_worker.asyncio, 'sleep', sleep)
-    await asyncio.wait_for(worker.run(), 20)
-    return sleeps, stalls
+    await asyncio.wait_for(worker.run(), 40)
+    return stalls
 
 
 @pytest.mark.usefixtures('vlm_env_active', 'vlm_service_key')
 @pytest.mark.asyncio
-@pytest.mark.parametrize('status', [400, 401])
+@pytest.mark.parametrize(('status', 'calls_per_post'), [(401, 3), (400, 10)])
 async def test_a_refused_key_backs_the_worker_off_with_the_providers_words(
-    monkeypatch: pytest.MonkeyPatch, status: int
+    monkeypatch: pytest.MonkeyPatch, status: int, calls_per_post: int
 ) -> None:
     world = _world(monkeypatch, IDS)
     endpoint = RefusingEndpoint(status=status)
-    api = _Api(endpoint.labeler())
+    project = _Project(world, endpoint.labeler())
 
-    sleeps, stalls = await _run_worker(monkeypatch, api)
+    stalls = await _run_worker(monkeypatch, {'alpha': project}, seconds=200.0)
 
-    assert sleeps == [0.5, 1.0, 2.0, 4.0, 8.0, 16.0]
-    assert api.posts <= len(sleeps) + 1  # one attempt per round, not a loop
+    assert project.posted_at == PAUSED_POSTS
+    # 401: the three calls of 7 items; 400: those, each of the 6 pictures alone, and one probe
+    assert len(endpoint.calls) == len(PAUSED_POSTS) * calls_per_post
+    reasons = [r for r in stalls if r is not None]
+    assert reasons
     assert all(
-        f'HTTP {status}' in reason and 'the provider says no' in reason and 'env' in reason
-        for reason in stalls
-        if reason is not None
+        f'HTTP {status}' in r and 'the provider says no' in r and 'env' in r for r in reasons
     )
-    assert any(stalls)
-    assert world.written == {}
+    assert project.writes == 0
 
 
 @pytest.mark.usefixtures('vlm_service_key')
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    'kwargs', [{'job_error': 'handler_error: boom'}, {'post_status': 422}], ids=['job', 'post']
+    'kwargs',
+    [
+        {'job_error': 'handler_error: boom'},
+        {'post_status': 422},
+        {'post_status': 409, 'post_error': 'vlm_endpoint_unavailable'},
+    ],
+    ids=['job', 'post', 'other-409'],
 )
 async def test_any_failed_batch_backs_the_worker_off(
     monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any]
 ) -> None:
-    api = _Api(None, **kwargs)
+    project = _Project(None, None, **kwargs)
+    project.world = VlmWorld({})
 
-    sleeps, _stalls = await _run_worker(monkeypatch, api)
+    await _run_worker(monkeypatch, {'alpha': project}, seconds=200.0)
 
-    assert sleeps == [0.5, 1.0, 2.0, 4.0, 8.0, 16.0]
-    assert api.posts <= len(sleeps) + 1
+    assert project.posted_at == PAUSED_POSTS
+
+
+@pytest.mark.usefixtures('vlm_env_active', 'vlm_service_key')
+@pytest.mark.asyncio
+@pytest.mark.parametrize('mode', ['--continuous', '--until-empty'])
+async def test_a_busy_project_is_not_a_stall(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mode: str
+) -> None:
+    """One label job per project at a time: the other consumers are answered 409 ``job_busy``."""
+    ids = [f'c{i:02}' for i in range(16)]
+    world = _world(monkeypatch, ids)
+    endpoint = RefusingEndpoint()
+    project = _Project(world, endpoint.labeler(), ids, running_polls=3)
+
+    stalls = await _run_worker(
+        monkeypatch, {'alpha': project}, seconds=600.0, concurrency=8, batch=2, mode=mode
+    )
+
+    assert project.busy_answers > 0
+    assert set(stalls) == {None}
+    assert 'backing off' not in capsys.readouterr().out
+    assert sorted(project.tried) == ids
+    assert sorted(n for call in endpoint.calls for n in call) == ids  # every picture paid once
+    assert len(endpoint.calls) == len(project.posted_at)
+
+
+@pytest.mark.usefixtures('vlm_env_active', 'vlm_service_key')
+@pytest.mark.asyncio
+async def test_one_projects_bad_key_does_not_slow_the_others(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ids = [f'c{i:02}' for i in range(62)]
+    world = _world(monkeypatch, ids)
+    refused, answering = RefusingEndpoint(status=401), RefusingEndpoint()
+    alpha = _Project(world, refused.labeler(), ids[:2])
+    beta = _Project(world, answering.labeler(), ids[2:], arrives_every=5.0)
+
+    stalls = await _run_worker(monkeypatch, {'alpha': alpha, 'beta': beta}, seconds=300.0, batch=2)
+
+    gaps = [b - a for a, b in zip(beta.posted_at, beta.posted_at[1:], strict=False)]
+    assert max(gaps) <= 11.0  # beta's new items are labelled as they come; alpha waits up to 60 s
+    assert len(beta.tried) >= 40
+    assert len(answering.calls) == len(beta.posted_at)  # nothing sent twice
+    assert len(refused.calls) == len(alpha.posted_at) <= 10
+    assert any(r and 'project alpha' in r and 'beta' not in r for r in stalls)
+
+
+@pytest.mark.usefixtures('vlm_env_active', 'vlm_service_key')
+@pytest.mark.asyncio
+async def test_two_bad_pictures_are_asked_once_a_day_for_days(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The remainder of a project: only pictures the provider refuses."""
+    ids = ['c1', 'c2']
+    world = _world(monkeypatch, ids)
+    endpoint = RefusingEndpoint(bad=set(ids))
+    project = _Project(world, endpoint.labeler(), ids)
+
+    stalls = await _run_worker(
+        monkeypatch, {'alpha': project}, seconds=3 * DAY_S - 7200, poll=3600.0
+    )
+
+    assert len(project.posted_at) == 3  # once a day: the empty answer's retry window
+    assert len(endpoint.calls) == 3 * 4  # together, alone, alone, one probe
+    assert set(stalls) == {None}
+    assert {o for o, _ in project.tried.values()} == {'empty'}

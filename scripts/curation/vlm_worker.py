@@ -52,6 +52,7 @@ from scripts.curation._vlm_activity import (
 from scripts.curation.vlm_cli import parse_args
 from scripts.curation.vlm_pending import SweepCursor, fetch_pending_ids
 from scripts.curation.worker.crash import crash_on_unhandled_exception
+from scripts.curation.worker.vlm_outage import VlmOutage
 from src.config.project_context import bind_project
 from src.core.logging import configure_logging_from_settings
 from src.db.engine import run_with_engine
@@ -70,12 +71,6 @@ from src.services.projects.script_binding import (
 
 if TYPE_CHECKING:
     import argparse
-
-# Backoff after a batch gets nowhere (the VLM endpoint or the API does not answer, or the job
-# fails, a refused key included): starts at the poll interval, doubles per consecutive failed
-# probe, capped here.
-_OUTAGE_BACKOFF_MAX_S = 60.0
-
 
 _TERMINAL = frozenset({'completed', 'completed_with_errors', 'failed', 'cancelled'})
 _POLL_S = 1.0
@@ -119,6 +114,16 @@ async def label_batch(
     return result
 
 
+def _is_job_busy(exc: httpx.HTTPError) -> bool:
+    """The 409 ``job_busy`` of ``label_batch``: the project's one label job is already active."""
+    if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code != 409:
+        return False
+    try:
+        return bool(exc.response.json()['detail']['error'] == 'job_busy')
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 class _StreamWorker:
     """The state one ``run`` shares between its producer, consumers and reporters."""
 
@@ -148,17 +153,17 @@ class _StreamWorker:
         self.in_flight_lock = asyncio.Lock()
         # Where each project's next poll starts (by slug): the work already read is not read again.
         self.cursors: dict[str, SweepCursor] = {}
-        # Why the worker is making no progress (see _OUTAGE_BACKOFF_MAX_S), or None.
-        # While ``backing_off`` the producer sleeps and the consumers release their
-        # chunks untouched; when the sleep ends the next chunk is the probe. Crops
-        # are never written as failed for an outage.
-        self.stall_reason: str | None = None
-        # What the stall is about, for the line that says it is over.
-        self.stalled_on = ''
+        # The pause of each project whose batch got nowhere (the VLM endpoint or the API does
+        # not answer, or the job fails, a refused key included): while it lasts the producer does
+        # not fetch the project and the consumers release its chunks untouched; the first chunk
+        # after it is the probe. Crops are never written as failed for an outage.
+        self.outage = VlmOutage(first_s=args.poll_interval)
+        # What each paused project's pause is about, for the line that says it is over.
+        self.stalled_on: dict[str, str] = {}
+        # A chunk was released because its project's label job was active: still pending.
+        self.came_back = False
         # Slugs last seen without a class to label as, so the change is logged once.
         self.classless: set[str] = set()
-        self.backing_off = False
-        self.outage_backoff_s = 0.0
         # Queue depth: small buffer between producer and consumers. Just
         # big enough to absorb one fetch latency. Larger doesn't help
         # — vLLM's max-num-seqs caps real throughput downstream.
@@ -212,14 +217,22 @@ class _StreamWorker:
             await self._enqueue_fresh(record, fresh)
         return fetched_any
 
-    async def _idle_cycle(self, projects: list[Any]) -> bool:
+    async def _idle_cycle(self, projects: list[Any], *, held_back: bool) -> bool:
         """An empty poll: stop the producer (True) once the idle limit is reached,
-        otherwise sleep before the next poll."""
+        otherwise sleep before the next poll. A poll is not empty while a project is paused or
+        a chunk came back unlabelled: its items are still pending."""
         args = self.args
+        if held_back:
+            await asyncio.sleep(args.poll_interval)
+            return False
         self.metrics['consecutive_empty_polls'] += 1
         if not args.continuous and (
             args.until_empty or self.metrics['consecutive_empty_polls'] >= args.idle_stop_after
         ):
+            await self.queue.join()  # a chunk still out may come back
+            if self.came_back:
+                self.came_back = False
+                return False
             # Drain: signal consumers to stop after the queue empties.
             print(
                 f'[vlm-worker] producer idle '
@@ -252,29 +265,20 @@ class _StreamWorker:
                 )
         return labelable
 
-    def _enter_outage(self, what: str, reason: str) -> None:
-        """A chunk got nowhere because of ``what``: stall, and back off once for all consumers."""
-        if self.backing_off:
+    def _enter_outage(self, slug: str, what: str, reason: str) -> None:
+        """A chunk of ``slug`` got nowhere because of ``what``: pause that project, once for
+        all consumers."""
+        if self.outage.waiting(slug):
             return
-        self.outage_backoff_s = min(
-            max(self.args.poll_interval, self.outage_backoff_s * 2), _OUTAGE_BACKOFF_MAX_S
-        )
-        self.backing_off = True
-        if reason != self.stall_reason:
-            print(f'[vlm-worker] {reason}; backing off, crops stay pending')
-        self.stall_reason = reason
-        self.stalled_on = what
+        if reason != self.outage.last_reason(slug):
+            print(f'[vlm-worker] project={slug} {reason}; backing off, crops stay pending')
+        self.outage.failed(slug, reason)
+        self.stalled_on[slug] = what
 
-    def _leave_outage(self) -> None:
-        if self.stall_reason is not None:
-            print(f'[vlm-worker] {self.stalled_on} recovered; resuming')
-        self.stall_reason = None
-        self.backing_off = False
-        self.outage_backoff_s = 0.0
-
-    async def _outage_wait(self) -> None:
-        await asyncio.sleep(self.outage_backoff_s)
-        self.backing_off = False
+    def _leave_outage(self, slug: str) -> None:
+        if (what := self.stalled_on.pop(slug, None)) is not None:
+            print(f'[vlm-worker] project={slug} {what} recovered; resuming')
+        self.outage.recovered(slug)
 
     async def _claimed(self, projects: list[Any]) -> list[Any]:
         """The projects this replica holds the claim for; one it gives up has no chunk in flight."""
@@ -291,9 +295,6 @@ class _StreamWorker:
             if await vlm_paused():
                 await asyncio.sleep(args.pause_poll_interval)
                 continue
-            if self.backing_off:
-                await self._outage_wait()
-                continue
             # Backpressure: don't outpace the consumers.
             if self.queue.full():
                 await asyncio.sleep(0.05)
@@ -306,10 +307,11 @@ class _StreamWorker:
             # In-flight ids are excluded server-side (must_not ids), so a
             # fetch only needs to refill the queue.
             fetch_n = min(args.vlm_batch_size * args.concurrency * 2, 9000)  # one statement's cap
-            labelable = await self._labelable(projects)
+            ready = [r for r in projects if not self.outage.waiting(r.slug)]
+            labelable = await self._labelable(ready)
             share = max(1, fetch_n // max(1, len(labelable)))
             if not await self._fetch_cycle(labelable, share):
-                if await self._idle_cycle(projects):
+                if await self._idle_cycle(projects, held_back=len(ready) < len(projects)):
                     return
                 continue
             self.metrics['consecutive_empty_polls'] = 0
@@ -338,9 +340,10 @@ class _StreamWorker:
     ) -> None:
         t0 = time.monotonic()
         labelled = False
+        slug = record.slug
         try:
-            if self.backing_off:
-                return  # released untouched below; the producer's probe comes after the backoff
+            if self.outage.waiting(slug):
+                return  # released untouched below; the producer's probe comes after the pause
             result = await label_batch(
                 client,
                 api=self.args.api,
@@ -350,9 +353,9 @@ class _StreamWorker:
             )
             if result.get('vlm_unreachable'):
                 message = result.get('message') or 'no answer'
-                self._enter_outage('VLM endpoint', f'VLM endpoint unreachable: {message}')
+                self._enter_outage(slug, 'VLM endpoint', f'VLM endpoint unreachable: {message}')
                 return
-            self._leave_outage()
+            self._leave_outage(slug)
             if result.get('no_classes'):
                 if not self.metrics.get('no_classes_logged'):
                     print('[vlm-worker] project has no classes yet; idling until some exist')
@@ -362,17 +365,22 @@ class _StreamWorker:
             self._count_chunk(consumer_id, chunk, result, t0)
             labelled = True
         except httpx.HTTPError as exc:
+            if _is_job_busy(exc):
+                # One label job of a project runs at a time: another consumer's. Not a fault.
+                self.came_back = True
+                await asyncio.sleep(self.args.poll_interval)
+                return
             print(f'[vlm-worker] consumer {consumer_id} HTTP error: {exc}')
             if isinstance(exc, httpx.TransportError):
-                self._enter_outage('API', f'curation API unreachable: {exc}')
+                self._enter_outage(slug, 'API', f'curation API unreachable: {exc}')
             else:
-                self._enter_outage('API', f'curation API refused the batch: {exc}')
+                self._enter_outage(slug, 'API', f'curation API refused the batch: {exc}')
         except Exception as exc:
             # A failed job (its message names the endpoint and the provider's words when the
             # VLM refused the request) or one that never ended. The crops stay pending, so
             # without a pause they would be sent again at once, without end.
             print(f'[vlm-worker] consumer {consumer_id} error: {exc}')
-            self._enter_outage('labeling', str(exc))
+            self._enter_outage(slug, 'labeling', str(exc))
         finally:
             async with self.in_flight_lock:
                 for cid in chunk:
@@ -442,7 +450,7 @@ class _StreamWorker:
                         'consumers': any(not t.done() for t in cons_tasks),
                     },
                     self.stop_event,
-                    stall_fn=lambda: self.stall_reason,
+                    stall_fn=self.outage.reason,
                 )
             )
 
