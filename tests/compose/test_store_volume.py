@@ -135,9 +135,17 @@ def test_every_store_user_names_the_store_url(name: str) -> None:
     assert env(_services()[name])['OP_STORAGE_URL'] == STORE_URL
 
 
+# The web server names the bucket's address in its content security policy and never calls the
+# bucket itself: it reads the address settings and holds no credential.
+POLICY_ONLY = ('cropwright',)
+
+
 def _store_services() -> dict[str, dict[str, Any]]:
-    """Every service that carries OP_STORAGE_URL, computed from the parsed file."""
-    return {n: s for n, s in _services().items() if 'OP_STORAGE_URL' in env(s)}
+    """Every service that carries OP_STORAGE_URL, computed from the parsed file, but for the one
+    that only names it."""
+    return {
+        n: s for n, s in _services().items() if 'OP_STORAGE_URL' in env(s) and n not in POLICY_ONLY
+    }
 
 
 # The settings every store service lists (Compose: variable interpolation with a default,
@@ -222,6 +230,19 @@ def test_cropwright_keeps_its_read_only_store_mount_and_gets_no_credentials() ->
     service = _services()['cropwright']
     assert mounts(service)['/data/store']['read_only']
     assert CREDENTIAL_DIR not in mounts(service)
+
+
+def test_cropwright_is_told_where_a_direct_upload_goes() -> None:
+    found = env(_services()['cropwright'])
+    lines = {
+        **{
+            k: BUCKET_LINES[k]
+            for k in ('OP_STORAGE_URL', 'OP_STORAGE_S3_ENDPOINT', 'OP_STORAGE_S3_REGION')
+        },
+        **EXTRA_LINES['api-py'],
+    }
+    assert {name: found.get(name) for name in lines} == lines
+    assert not [name for name in found if 'ACCESS_KEY' in name]
 
 
 def test_no_other_service_mounts_the_credentials() -> None:

@@ -190,6 +190,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- With direct upload on, the web app's content security policy blocked the browser from sending files to the bucket. The bucket's address is now in `connect-src` (compose and Helm pass the settings to the web server).
 - An export whose pictures could not all be found or copied said nothing and became the current one, with label files that had no image. Such images are now left out and counted (`images_not_copied`), and the export is not made current.
 - **The release round finishes its cleanup when it is interrupted twice**, and refuses a limit (`ROUND_MAX_LOAD`, `ROUND_MIN_FREE_*`) that is
   not a number instead of passing it. `ROUND_HOST_LOCK=shared` runs the parts that measure no time beside

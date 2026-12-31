@@ -548,3 +548,22 @@ def test_only_the_engine_the_api_and_the_curation_workers_reach_the_segmenter() 
         'worker-jobs': {8000},
         'worker-open-vocab': {8000},
     }
+
+
+def test_cropwright_is_told_where_a_direct_upload_goes() -> None:
+    """Its content security policy must name the bucket's address, so it reads the same settings."""
+    docs = render(
+        'storage.url=s3://my-photos',
+        'storage.s3.region=eu-west-2',
+        'extraEnv.OP_UPLOAD_DIRECT=true',
+        'extraEnv.OP_STORAGE_S3_PUBLIC_ENDPOINT=https://files.example.org',
+        'extraEnv.YOLO_MODEL=my_detector',
+    )
+    spec = pod_spec(named(docs, 'Deployment', f'{FULLNAME}-cropwright'))
+    env = {e['name']: e['value'] for e in spec['containers'][0]['env']}
+    assert env['OP_STORAGE_URL'] == 's3://my-photos'
+    assert env['OP_STORAGE_S3_REGION'] == 'eu-west-2'
+    assert env['OP_STORAGE_S3_ENDPOINT'] == ''
+    assert env['OP_UPLOAD_DIRECT'] == 'true'
+    assert env['OP_STORAGE_S3_PUBLIC_ENDPOINT'] == 'https://files.example.org'
+    assert 'YOLO_MODEL' not in env  # the web server takes no other setting of the API
