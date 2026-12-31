@@ -361,6 +361,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   (`n_sidecars_not_written`); it was left out without a word.
 - **Culling weights saved while the message broker is away** still rank the stacks again, once the broker is back; the
   save answered with an error and the ranking never ran.
+- **A message broker that is away no longer loses background work**: the jobs a photo import or a tick starts wait and
+  run when it is back (the first stacks, face names from files, motion photos and plates after a one-time import never
+  ran), and saving the photo captions switch no longer answers with an error after it saved.
 - **A weekly refresh of a transcript that goes wrong no longer marks a finished transcript as failed.**
 - A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
 
