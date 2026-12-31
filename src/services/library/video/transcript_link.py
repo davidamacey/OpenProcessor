@@ -38,6 +38,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import (
     config as config_repo,
     library_video_reads as library_reads,
+    settings as settings_repo,
     video_transcripts as repo,
 )
 from src.db.repos.analysers import get_or_create_analyser
@@ -411,17 +412,28 @@ async def _fail_stuck(project_id: uuid.UUID, photo_key: int) -> None:
 
 
 async def queue_unsent(project_id: uuid.UUID, now: dt.datetime) -> int:
-    """Start the job of up to :data:`SWEEP_BATCH` analysed videos that have no transcript row yet (looked for among
-    the project's newest videos only, so a tick costs the same in any library size), or wait for the connection,
-    or whose upload was interrupted. Returns the jobs started."""
+    """Start the job of the analysed videos that have no transcript row yet, or wait for the connection, or whose
+    upload was interrupted: up to :data:`SWEEP_BATCH` among the newest videos, and those among the next
+    :data:`SWEEP_BATCH` further down the library (``transcripts_before``, a machine key, which starts again from the
+    top after the oldest), so every video is reached in time and a tick costs the same in any library size.
+    Returns the jobs started."""
+    from src.services.library.settings import read_values
+
     stale = now - dt.timedelta(seconds=UPLOAD_STALE_S)
     async with async_session_factory()() as session, project_tx(session, project_id):
+        before = (await read_values(session, project_id)).transcripts_before
         rows = await repo.to_send(session, project_id, stale, SWEEP_BATCH)
+        older, after = await repo.unsent_below(session, project_id, before, SWEEP_BATCH)
     started = 0
-    for _, image_id in rows:
+    for image_id in dict.fromkeys(image_id for _, image_id in (*rows, *older)):
         key = f'{JOB_KIND}:{image_id}:retry:{_hour(now)}'
         if await start_job_or_busy(project_id, JOB_KIND, key, params={'image_id': str(image_id)}):
             started += 1
+    if after != before:
+        async with async_session_factory()() as session, project_tx(session, project_id):
+            await settings_repo.merge_library_keys(
+                session, project_id, {'transcripts_before': after}, by=SWEEP_KIND
+            )
     return started
 
 
@@ -517,12 +529,13 @@ TRANSCRIPT_PROBLEMS: Final = {
 
 async def refresh(project_id: uuid.UUID, image_id: uuid.UUID) -> JobRefWire:
     """Read a transcript now (a finished one again, speakers named in OpenTranscribe since; or one whose sound is
-    there and whose captions were not ready), or send a failed video's sound again: the answer is the video's job.
+    there and whose captions were not ready), send a failed video's sound again, or send that of an analysed video
+    never sent: the answer is the video's job.
 
     Raises:
         RequestRejectedError: 404 ``video_not_found`` (no such video in this library, in its trash or in the
             locked folder: the one resolver of the video routes); 409 ``transcript_busy`` while the sound
-            waits to be sent or is being sent; 409 ``transcript_off`` / ``transcript_not_connected`` /
+            is being sent, or waits for its analysis, the connection or a free place; 409 ``transcript_off`` / ``transcript_not_connected`` /
             ``transcript_no_audio`` with the served words when there is nothing to do.
     """
     async with async_session_factory()() as session, project_tx(session, project_id):
@@ -530,9 +543,12 @@ async def refresh(project_id: uuid.UUID, image_id: uuid.UUID) -> JobRefWire:
         if video is None:
             raise RequestRejectedError(404, {'error': 'video_not_found'})
         shown = await read_transcript(session, project_id, video['photo_key'])
-        ledger = await repo.ledger_row(session, video['photo_key'])
-    sent = ledger is not None and ledger.reason == REASON_SUBMITTED
-    if shown.state == 'waiting' or (shown.state == 'transcribing' and not sent):
+        row = await repo.detail_row(session, video['photo_key'])
+    sent = row.ledger_reason == REASON_SUBMITTED
+    never_sent = row.ledger_state is None and row.analysed
+    if (shown.state == 'waiting' and not never_sent) or (
+        shown.state == 'transcribing' and not sent
+    ):
         raise RequestRejectedError(409, {'error': 'transcript_busy', 'message': shown.words})
     if shown.state in TRANSCRIPT_PROBLEMS:
         raise RequestRejectedError(

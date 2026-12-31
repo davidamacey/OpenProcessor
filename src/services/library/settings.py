@@ -121,6 +121,9 @@ class LibraryValues:
     captions_after: int = 0
     """A machine key (never patched, never on the wire): the ``photo_key`` the last run of the caption job tried
     last, where the next one goes on; ``0`` is the start of the list."""
+    transcripts_before: int = 0
+    """A machine key (never patched, never on the wire): the ``video_key`` the transcript sweep's walk down the
+    library goes on below; ``0`` starts at the newest video."""
     encoder: str | None = None
     """The library's encoder, ``pe`` or ``mobileclip``; ``None`` is the install's ``OP_CORE_ENCODER``. Set only by
     ``PUT {L}/encoder`` (:func:`set_encoder`), never by the settings patch;

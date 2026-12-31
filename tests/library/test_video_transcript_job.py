@@ -850,3 +850,48 @@ def test_the_speech_row_the_stored_track_and_a_language_change_go_through_the_ca
     assert [(r[1], r[3]) for r in track()] == [('fr', 0)]
     assert not store.local_path_for(key_of('fr')).exists()
     assert state() == [('done', None)]
+
+
+@pytest.mark.db
+def test_the_sweep_reaches_every_analysed_video_however_old_and_again_when_a_job_was_lost(
+    pg_env, bound_async_engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Transcripts switched on later: far more analysed videos than a sweep looks through. The job of a video
+    writes its ledger row first; one whose job is lost writes none and is found again on the next pass."""
+    from fixtures.job_rows import make_project
+
+    from src.db.repos.analysers import get_or_create_analyser
+    from src.db.session import async_session_factory, project_tx
+    from src.services.library.video import transcript_link as link
+
+    project = make_project(pg_env)
+    videos = [
+        seed_video(pg_env, project, path=f'source/photos/{n}.mov', analysed_at=NOW)
+        for n in range(11)
+    ]
+    keys = {image_id: photo_key for photo_key, image_id in videos}
+    oldest = videos[0][1]
+    started: list[uuid.UUID] = []
+
+    async def start(_project: uuid.UUID, _kind: str, _key: str, *, params: Any) -> bool:
+        image_id = uuid.UUID(params['image_id'])
+        started.append(image_id)
+        if image_id == oldest and started.count(oldest) == 1:
+            return True  # the job is lost before its first write
+        async with async_session_factory()() as session, project_tx(session, project):
+            analyser = await get_or_create_analyser(
+                session, kind=repo.KIND, name='opentranscribe', version='1', params={}
+            )
+            await repo.set_ledger(
+                session, project, keys[image_id], analyser, 'pending', 'submitted'
+            )
+        return True
+
+    monkeypatch.setattr(link, 'start_job_or_busy', start)
+    monkeypatch.setattr(link, 'SWEEP_BATCH', 2)
+
+    for _ in range(16):
+        asyncio.run(link.queue_unsent(project, NOW))
+
+    assert set(started) == set(keys)
+    assert started.count(oldest) == 2

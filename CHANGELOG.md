@@ -347,6 +347,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - A file edited in place no longer keeps the earlier people beside the new ones.
 - A few photos the caption model cannot describe no longer stop the captions for all the others; they are tried again
   once the rest of the library has had its turn.
+- **Transcripts switched on later reach your older videos.** Only the newest few hundred videos were ever looked at.
+  Refreshing the transcript of an analyzed video that was never sent now sends it, instead of saying it is busy.
 - A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
 
 ### Security

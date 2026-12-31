@@ -23,6 +23,7 @@ from src.db.repos import video_transcripts as repo
 from src.domain import video_transcript as rules
 from src.domain.video_transcript import link_words
 from src.services.erasure.transcripts import Removal
+from src.services.library import settings as library_settings
 from src.services.library.video import transcript_link as link
 from src.services.periodic import video_transcript as sweep_module
 
@@ -425,7 +426,18 @@ async def test_the_videos_to_send_are_started_with_the_hour_in_their_key(
         assert stale == NOW - dt.timedelta(minutes=5)
         return [(1, uuid.UUID(int=1)), (2, uuid.UUID(int=2))]
 
+    async def unsent_below(
+        _s: Any, _p: Any, before: int, n: int
+    ) -> tuple[list[tuple[int, uuid.UUID]], int]:
+        assert (before, n) == (0, 200)
+        return [(2, uuid.UUID(int=2))], 0  # listed by both, started once
+
+    async def read_values(_s: Any, _p: Any) -> Any:
+        return SimpleNamespace(transcripts_before=0)
+
     monkeypatch.setattr(repo, 'to_send', to_send)
+    monkeypatch.setattr(repo, 'unsent_below', unsent_below)
+    monkeypatch.setattr(library_settings, 'read_values', read_values)
     assert await link.queue_unsent(PROJECT, NOW) == 2
     assert [k for k, _ in jobs.started] == [
         f'library_video_transcript:{uuid.UUID(int=1)}:retry:2026120312',
@@ -834,7 +846,14 @@ def test_the_refresh_route_is_a_202_job_ref_on_the_one_video_resolver() -> None:
 @pytest.fixture
 def refresh_world(monkeypatch: pytest.MonkeyPatch) -> Any:
 
-    world = SimpleNamespace(video={'photo_key': 41}, state='done', reason=None, started=[])
+    world = SimpleNamespace(
+        video={'photo_key': 41},
+        state='done',
+        reason=None,
+        ledger='pending',
+        analysed=True,
+        started=[],
+    )
 
     @contextlib.asynccontextmanager
     async def session() -> Any:
@@ -853,9 +872,9 @@ def refresh_world(monkeypatch: pytest.MonkeyPatch) -> Any:
 
         return VideoTranscript(state=world.state, words=TRANSCRIPT_STATE_WORDS[world.state])
 
-    async def ledger_row(_s: Any, photo_key: int) -> repo.LedgerRow:
+    async def detail_row(_s: Any, photo_key: int) -> repo.DetailRow:
         assert photo_key == 41
-        return repo.LedgerRow('pending', world.reason, NOW)
+        return repo.DetailRow(world.ledger, world.reason, False, world.analysed)
 
     async def start(_s: Any, kind: str, project: Any, **kw: Any) -> Any:
         world.started.append((kind, kw['params'], kw['idempotency_key']))
@@ -865,7 +884,7 @@ def refresh_world(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(link, 'project_tx', tx)
     monkeypatch.setattr(link.library_reads, 'video_by_image_id', by_image)
     monkeypatch.setattr(link, 'read_transcript', shown)
-    monkeypatch.setattr(repo, 'ledger_row', ledger_row)
+    monkeypatch.setattr(repo, 'detail_row', detail_row)
     monkeypatch.setattr(link, 'start_job', start)
     return world
 
@@ -923,3 +942,26 @@ async def test_a_refresh_of_a_finished_failed_or_sent_transcript_starts_its_job_
     assert kind == 'library_video_transcript'
     assert params == {'image_id': str(uuid.UUID(int=9)), 'refresh': 'true'}
     assert key.startswith(f'library_video_transcript:{uuid.UUID(int=9)}:refresh:')
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_of_an_analysed_video_that_was_never_sent_sends_it(
+    refresh_world: Any,
+) -> None:
+    refresh_world.state, refresh_world.ledger = 'waiting', None
+    await link.refresh(PROJECT, uuid.UUID(int=9))
+    ((_kind, params, _key),) = refresh_world.started
+    assert params['image_id'] == str(uuid.UUID(int=9))
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_of_a_video_that_still_waits_for_its_analysis_stays_a_409(
+    refresh_world: Any,
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+
+    refresh_world.state, refresh_world.ledger, refresh_world.analysed = 'waiting', None, False
+    with pytest.raises(RequestRejectedError) as raised:
+        await link.refresh(PROJECT, uuid.UUID(int=9))
+    assert raised.value.detail['error'] == 'transcript_busy'
+    assert refresh_world.started == []
