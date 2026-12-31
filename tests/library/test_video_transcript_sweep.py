@@ -19,7 +19,7 @@ from pydantic import SecretStr
 
 from src.clients import opentranscribe as ot
 from src.config.opentranscribe import TranscribeSettings
-from src.db.repos import video_transcripts as repo
+from src.db.repos import jobs as jobs_repo, video_transcripts as repo
 from src.domain import video_transcript as rules
 from src.domain.video_transcript import link_words
 from src.services.erasure.transcripts import Removal
@@ -249,16 +249,25 @@ def jobs(monkeypatch: pytest.MonkeyPatch) -> Jobs:
     record = Jobs()
 
     async def start(
-        project: Any, kind: str, key: str, *, params: dict[str, str] | None = None, **_k: Any
+        project: Any,
+        kind: str,
+        key: str,
+        *,
+        params: dict[str, str] | None = None,
+        new_only: bool = False,
+        **_k: Any,
     ) -> bool:
-        if key in record.busy:
+        if key in record.busy or (new_only and any(k == key for k, _ in record.started)):
             return False
         record.started.append((key, params or {}))
         return True
 
+    async def run_sync(fn: Any) -> Any:
+        return fn(None)
+
     @contextlib.asynccontextmanager
     async def session() -> Any:
-        yield object()
+        yield SimpleNamespace(run_sync=run_sync)
 
     @contextlib.asynccontextmanager
     async def tx(_s: Any, _p: Any) -> Any:
@@ -266,6 +275,12 @@ def jobs(monkeypatch: pytest.MonkeyPatch) -> Jobs:
 
     async def analyser(_s: Any) -> int:
         return 1
+
+    async def none_held(*_a: Any) -> list[tuple[int, uuid.UUID]]:
+        return []
+
+    monkeypatch.setattr(repo, 'held', none_held)
+    monkeypatch.setattr(jobs_repo, 'active_param_values', lambda *_a: set())
 
     async def set_ledger(
         _s: Any, _p: Any, photo: int, _a: int, state: str, reason: str | None
@@ -502,6 +517,128 @@ async def test_the_videos_to_send_are_started_with_the_hour_in_their_key(
         f'library_video_transcript:{uuid.UUID(int=1)}:retry:2026120312',
         f'library_video_transcript:{uuid.UUID(int=2)}:retry:2026120312',
     ]
+
+
+class _Library:
+    """A library of analysed videos with the sweep's reads and the job start over it, and one worker of the media
+    queue in front of an OpenTranscribe that takes ``places`` files a sweep (``None``: every one)."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, old: int, places: int | None) -> None:
+        self.places = places
+        self.ledger: dict[int, str] = {}
+        """``video_key -> 'ot_busy' | 'done'``; a video with no entry was never sent."""
+        self.videos = list(range(1, old + 1))
+        self.queue: list[int] = []
+        self.keys: set[str] = set()
+        self.cursor = 0
+        self.sweeps = 0
+        self.sent_at: dict[int, int] = {}
+
+        async def to_send(_s: Any, _p: Any, _stale: Any, n: int) -> list[tuple[int, uuid.UUID]]:
+            window = sorted(self.videos, reverse=True)[: 2 * n]
+            return [_ref(k) for k in window if k not in self.ledger][:n]
+
+        async def unsent_below(
+            _s: Any, _p: Any, before: int, n: int
+        ) -> tuple[list[tuple[int, uuid.UUID]], int]:
+            window = sorted((k for k in self.videos if not before or k < before), reverse=True)[:n]
+            found = [_ref(k) for k in window if k not in self.ledger]
+            return found, window[-1] if len(window) == n else 0
+
+        async def held(_s: Any, _p: Any, n: int) -> list[tuple[int, uuid.UUID]]:
+            waiting = sorted((k for k, v in self.ledger.items() if v == 'ot_busy'), reverse=True)
+            return [_ref(k) for k in waiting[:n]]
+
+        async def start(
+            _p: Any, _kind: str, key: str, *, params: dict[str, str], new_only: bool = False
+        ) -> bool:
+            video = uuid.UUID(params['image_id']).int
+            if video in self.queue:
+                return False
+            if key in self.keys:
+                return not new_only
+            self.keys.add(key)
+            self.queue.append(video)
+            return True
+
+        async def read_values(_s: Any, _p: Any) -> Any:
+            return SimpleNamespace(transcripts_before=self.cursor)
+
+        async def merge(_s: Any, _p: Any, values: dict[str, int], **_k: Any) -> None:
+            self.cursor = values['transcripts_before']
+
+        def live(*_a: Any) -> set[str]:
+            return {str(uuid.UUID(int=k)) for k in self.queue}
+
+        monkeypatch.setattr(repo, 'to_send', to_send)
+        monkeypatch.setattr(repo, 'unsent_below', unsent_below)
+        monkeypatch.setattr(repo, 'held', held)
+        monkeypatch.setattr(link, 'start_job_or_busy', start)
+        monkeypatch.setattr(library_settings, 'read_values', read_values)
+        monkeypatch.setattr(link.settings_repo, 'merge_library_keys', merge)
+        monkeypatch.setattr(jobs_repo, 'active_param_values', live)
+
+    def upload(self, *, follow_up: bool) -> int:
+        """A new video; ``follow_up``: its analysis queued the transcript job itself."""
+        video = max(self.videos) + 1
+        self.videos.append(video)
+        if follow_up:
+            self.queue.append(video)
+        return video
+
+    async def sweep(self, *, worker_takes: int) -> None:
+        now = NOW + dt.timedelta(seconds=120 * self.sweeps)
+        self.sweeps += 1
+        await link.queue_held(PROJECT, now)
+        await link.queue_unsent(PROJECT, now)
+        taken, self.queue = self.queue[:worker_takes], self.queue[worker_takes:]
+        free = len(taken) if self.places is None else self.places
+        for video in taken:
+            if free:
+                free -= 1
+                self.ledger[video] = 'done'
+                self.sent_at[video] = self.sweeps
+            else:
+                self.ledger[video] = 'ot_busy'
+
+    @property
+    def held(self) -> int:
+        return sum(v == 'ot_busy' for v in self.ledger.values())
+
+
+def _ref(video: int) -> tuple[int, uuid.UUID]:
+    return video, uuid.UUID(int=video)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('places', 'worker_takes'), [(None, 10), (2, 100)], ids=['never_429', '429_beyond_two']
+)
+async def test_an_old_library_is_sent_a_few_at_a_time_and_new_videos_go_first(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch, places: int | None, worker_takes: int
+) -> None:
+    library = _Library(monkeypatch, old=1_000, places=places)
+    new: dict[int, int] = {}
+    lost: dict[int, int] = {}
+    queued, held = [], []
+    for sweep in range(800):
+        if sweep in (10, 40, 70):
+            new[library.upload(follow_up=True)] = sweep
+        if sweep == 55:
+            lost[library.upload(follow_up=False)] = sweep
+        await library.sweep(worker_takes=worker_takes)
+        queued.append(len(library.queue))
+        held.append(library.held)
+        if len(library.sent_at) == len(library.videos) and sweep > 70:
+            break
+
+    assert max(queued) <= 32, 'the media queue stays bounded'
+    assert max(held) <= 32, 'the library does not become waiting rows'
+    for video, at in new.items():
+        assert library.sent_at[video] - at <= 3, 'a new video goes ahead of the backlog'
+    for video, at in lost.items():
+        assert library.sent_at[video] - at <= 20, 'one whose job was lost is found soon'
+    assert len(library.sent_at) == 1_004, 'and every old one in the end'
 
 
 @pytest.mark.asyncio

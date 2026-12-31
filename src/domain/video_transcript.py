@@ -85,7 +85,11 @@ REFRESH_AFTER_S: Final = 7 * 24 * 3_600
 """A transcript is read again (speakers may have been named since) when last read this long ago."""
 SWEEP_BATCH: Final = 200
 SEND_PER_SWEEP: Final = 8
-"""The videos OpenTranscribe had no place for that one sweep starts again in a library, oldest first."""
+"""The videos OpenTranscribe had no place for that one sweep starts again in a library, newest first. While this
+many wait, the sweep queues no video that was not sent yet."""
+MAX_QUEUED: Final = 20
+"""The transcript jobs of a library the sweep's work list fills the media queue up to (playback remux waits on the
+same queue)."""
 SWEEP_POLL_BUDGET_S: Final = 90
 REFRESH_PER_PROJECT: Final = 2_000
 LINK_WRITE_EVERY_S: Final = 600

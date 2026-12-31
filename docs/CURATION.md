@@ -2775,8 +2775,9 @@ what these commands do, and cover the user-and-password way, which still goes in
    is not installed, or `OP_VIDEO_ANALYSE=off`) no transcript ever comes, and each video says that it waits for the analysis.
 
 A two-minute sweep checks the connection, asks OpenTranscribe how the files it was sent are doing, and sends the sound of the videos
-that are analyzed and not yet sent: the newest first, and the older ones a few hundred a sweep until all of them are sent, so videos
-from before the switch was turned on follow too. Each video says in words where its transcript stands: off, not connected (with what to set or
+that are analyzed and not yet sent: the newest first, then the older ones until all of them are sent, so videos from before the switch
+was turned on follow too. It keeps at most 20 transcript jobs of a library waiting, and while OpenTranscribe has no free place for eight
+or more videos it queues no further ones; the waiting videos are sent newest first. Each video says in words where its transcript stands: off, not connected (with what to set or
 what OpenTranscribe said), waiting, transcribing, done, failed (with the reason), or "no sound". A video in a locked folder is never
 sent. A video whose transcript is done keeps it while OpenTranscribe is down, and when reading it again goes wrong. A finished file whose captions are not ready yet (its
 redaction scan still runs) is asked for again every ten minutes. A file OpenTranscribe has not finished two days after it

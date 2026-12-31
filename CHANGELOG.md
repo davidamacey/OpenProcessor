@@ -349,7 +349,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   once the rest of the library has had its turn. A model that can describe nothing (one that does not read pictures) stops after 25 photos in a row instead of
   going through the whole library every hour.
 - **Transcripts switched on later reach your older videos.** Only the newest few hundred videos were ever looked at.
-  Refreshing the transcript of an analyzed video that was never sent now sends it, instead of saying it is busy.
+  Refreshing the transcript of an analyzed video that was never sent now sends it, instead of saying it is busy. The
+  older videos are queued at most 20 at a time, and none while several wait for a free place in OpenTranscribe, so
+  a new video does not wait behind the whole library.
 - **A message broker that is away no longer loses what follows a video's analysis.** Subtitles, face tracks and the
   highlight were never made and the analysis showed as failed; they now wait in the queue until the broker is back.
 - **A time shift of a huge number of minutes, or a title or caption with a NUL character,** answered with a server

@@ -41,6 +41,7 @@ from src.config.opentranscribe import PASSWORD_FILE_ENV, URL_ENV, USERNAME_ENV, 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import (
     config as config_repo,
+    jobs as jobs_repo,
     library_video_reads as library_reads,
     settings as settings_repo,
     video_transcripts as repo,
@@ -52,6 +53,7 @@ from src.domain.video_transcript import (
     LINK_RETRY_AFTER_S,
     LINK_STATES,
     LINK_WRITE_EVERY_S,
+    MAX_QUEUED,
     MAX_SPEAKERS,
     READ_AGAIN_AFTER_S,
     REASON_STUCK,
@@ -438,34 +440,58 @@ async def _fail_stuck(project_id: uuid.UUID, photo_key: int) -> None:
         )
 
 
+async def _queue_unsent(project_id: uuid.UUID, image_id: uuid.UUID, now: dt.datetime) -> bool:
+    """Start the job of a video still to send; ``False`` when it has one already, live or of this hour."""
+    key = f'{JOB_KIND}:{image_id}:retry:{_hour(now)}'
+    params = {'image_id': str(image_id)}
+    return await start_job_or_busy(project_id, JOB_KIND, key, params=params, new_only=True)
+
+
 async def queue_unsent(project_id: uuid.UUID, now: dt.datetime) -> int:
     """Start the job of the analysed videos that have no transcript row yet, or wait for the connection, or whose
-    upload was interrupted: up to :data:`SWEEP_BATCH` among the newest videos, and those among the next
-    :data:`SWEEP_BATCH` further down the library (``transcripts_before``, a machine key, which starts again from the
-    top after the oldest), so every video is reached in time and a tick costs the same in any library size.
-    Returns the jobs started."""
+    upload was interrupted: those among the newest videos first, then those among the next :data:`SWEEP_BATCH`
+    further down the library (``transcripts_before``, a machine key, which moves past the videos taken and starts
+    again from the top after the oldest), so every video is reached in time and a tick costs the same in any
+    library size. It only fills the library's queue of this job kind up to :data:`MAX_QUEUED`, and queues
+    nothing while :data:`SEND_PER_SWEEP` videos wait for a free place: a server with no place to give gets no
+    more. Returns the jobs started."""
     from src.services.library.settings import read_values
 
     stale = now - dt.timedelta(seconds=UPLOAD_STALE_S)
     async with async_session_factory()() as session, project_tx(session, project_id):
+        held = await repo.held(session, project_id, SEND_PER_SWEEP)
+        live = await session.run_sync(
+            lambda sync: jobs_repo.active_param_values(sync, JOB_KIND, 'image_id')
+        )
+        room = MAX_QUEUED - len(live)
+        if room <= 0 or len(held) >= SEND_PER_SWEEP:
+            return 0
         before = (await read_values(session, project_id)).transcripts_before
         rows = await repo.to_send(session, project_id, stale, SWEEP_BATCH)
         older, after = await repo.unsent_below(session, project_id, before, SWEEP_BATCH)
     started = 0
-    for image_id in dict.fromkeys(image_id for _, image_id in (*rows, *older)):
-        key = f'{JOB_KIND}:{image_id}:retry:{_hour(now)}'
-        if await start_job_or_busy(project_id, JOB_KIND, key, params={'image_id': str(image_id)}):
-            started += 1
-    if after != before:
+    for _, image_id in rows:
+        if started == room:
+            break
+        started += await _queue_unsent(project_id, image_id, now)
+    reached = before
+    for video_key, image_id in older:
+        if started == room:
+            break
+        started += await _queue_unsent(project_id, image_id, now)
+        reached = video_key
+    else:
+        reached = after
+    if reached != before:
         async with async_session_factory()() as session, project_tx(session, project_id):
             await settings_repo.merge_library_keys(
-                session, project_id, {'transcripts_before': after}, by=SWEEP_KIND
+                session, project_id, {'transcripts_before': reached}, by=SWEEP_KIND
             )
     return started
 
 
 async def queue_held(project_id: uuid.UUID, now: dt.datetime) -> int:
-    """Start the job of up to :data:`SEND_PER_SWEEP` videos OpenTranscribe had no free place for, oldest first. The
+    """Start the job of up to :data:`SEND_PER_SWEEP` videos OpenTranscribe had no free place for, newest first. The
     key carries the minute: a place frees whenever a file is finished, so every sweep asks again. Returns the jobs
     started."""
     async with async_session_factory()() as session, project_tx(session, project_id):
