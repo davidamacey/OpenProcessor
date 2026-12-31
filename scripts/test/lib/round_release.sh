@@ -245,7 +245,11 @@ _release_shots_steps() {
 # No teardown recipe: the release owner tries this stack.
 _release_owner_stack_steps() {
     local -a folders=()
-    mapfile -t folders < <(_model_folder_args fresh)
+    mapfile -t folders < <(_model_folder_args)
+    if [[ -n $(_engine_store) ]]; then
+        _engines_step seed "$OUT/owner-stack" "$OWNER_GPU" "$INST_TIERS"
+        folders+=(--force-existing-dir)
+    fi
     stepn install 14400 scripts/release/owner_stack.sh --bundle "$OUT/release" --gpu "$OWNER_GPU" \
         --project-name "$OWNER_PROJECT" --image-tag "$ROUND_IMAGE_TAG" "${folders[@]}"
 }

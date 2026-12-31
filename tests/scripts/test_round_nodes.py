@@ -682,7 +682,7 @@ def test_every_install_is_given_the_model_store(
     """No round downloads or copies the published files again, the last one before a publish included."""
     inputs = tmp_path / 'inputs.env'
     store = _store(tmp_path)
-    inputs.write_text(f'OP_R3_MODEL_STORE={store}\nOP_R3_MODEL_CACHE={tmp_path}/cache\n')
+    inputs.write_text(f'OP_R3_MODEL_STORE={store}\n')
     plan = run_round(
         sandbox, '--dry-run', *flags, '--inputs', str(inputs), check_returncode=True
     ).stdout
@@ -690,13 +690,11 @@ def test_every_install_is_given_the_model_store(
     for lines in (_stage_lines(plan, 'installs-fresh'), small):
         install = next(ln for ln in lines if '] install:' in ln)
         assert _flag(install, '--model-store') == str(store)
-        assert ('--model-cache' in install) is not bool(flags)
+        assert '--model-cache' not in install
 
 
-def test_without_the_input_no_install_is_given_a_store(sandbox: Path, tmp_path: Path) -> None:
-    inputs = tmp_path / 'inputs.env'
-    inputs.write_text(f'OP_R3_MODEL_CACHE={tmp_path}/cache\n')
-    plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
+def test_without_the_input_no_install_is_given_a_store(sandbox: Path) -> None:
+    plan = run_round(sandbox, '--dry-run', check_returncode=True).stdout
     assert '--model-store' not in plan
     assert '--sources' not in plan
 
@@ -730,28 +728,6 @@ def test_the_preflight_of_the_engine_build_looks_in_the_store(
     )
     assert (done.returncode == 0) is passes, done.stdout + done.stderr
     assert passes or f'{store}/pytorch_models' in done.stdout
-
-
-def test_the_two_fresh_installs_keep_separate_model_caches(sandbox: Path, tmp_path: Path) -> None:
-    """They run side by side, and the engine builds of one cache folder would take each other's scratch folders."""
-    cache = tmp_path / 'cache'
-    cache.mkdir()
-    inputs = tmp_path / 'inputs.env'
-    inputs.write_text(f'OP_R3_MODEL_CACHE={cache}\n')
-    plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
-    small = next(ln for ln in plan_lines(plan, 'installs-small') if '] install:' in ln)
-    fresh = next(ln for ln in _stage_lines(plan, 'installs-fresh') if '] install:' in ln)
-    assert _flag(small.replace('\\', ''), '--model-cache') == f'{cache}/small'
-    assert _flag(fresh, '--model-cache') == f'{cache}/fresh'
-    copies = [ln.replace('\\', '') for ln in command_lines(plan) if 'cache_copy' in ln]
-    into = [c for c in copies if '] engine-cache:' in c]
-    back = [c for c in copies if '] engine-cache-back:' in c]
-    assert len(into) == 1
-    assert f'cache_copy {cache}/fresh ' in into[0]
-    assert f'cache_copy {cache}/v070 ' in into[0]
-    assert len(back) == 1
-    assert f' {cache}/v070 ' in back[0]
-    assert f'{cache}/fresh' not in back[0], 'nothing writes a cache that another install is using'
 
 
 # -- the device tests' card (OP_ROUND_DEVICE_CARD) -------------------------------------------------------------------

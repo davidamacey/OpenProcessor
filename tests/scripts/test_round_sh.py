@@ -1255,26 +1255,15 @@ def _install_lines(sandbox: Path, *args: str) -> dict[str, str]:
     return {name: next(ln for ln in lines if ln.startswith(head)) for name, head in wanted.items()}
 
 
-def test_only_the_fresh_install_keeps_its_model_downloads_in_the_cache_the_inputs_name(
+def test_only_the_installs_of_this_version_are_given_the_model_store(
     sandbox: Path, tmp_path: Path
 ) -> None:
-    """The fresh install puts the hub cache, the vLLM cache and the source weights in the host folder
-    OP_R3_MODEL_CACHE names (--model-cache, INSTALLATION.md "One folder for the model files"), so a round does
-    not download them again. The 0.7.0 install gets none: with a cache its ./pytorch_models would not be a folder
-    of the install, and the upgrade would no longer prove that it moves to ./cache."""
-    cache = tmp_path / 'model-cache'
-    cache.mkdir()
+    """The 0.7.0 install gets none: with one its ./pytorch_models would not be a folder of the install, and the upgrade
+    would no longer prove that it moves to ./cache (INSTALLATION.md "One folder for the model files")."""
     inputs = tmp_path / 'inputs.env'
-    inputs.write_text(f'OP_R3_MODEL_CACHE={cache}\n')
-    lines = _install_lines(sandbox, '--inputs', str(inputs))
-    for name, line in lines.items():
-        if name.startswith('installs-v070'):
-            assert '--model-cache' not in line, name
-        else:
-            assert f'--model-cache {cache}/fresh' in line, name
-    plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
-    assert 'weights-reset' not in plan
-    for name, line in _install_lines(sandbox).items():
+    inputs.write_text(f'OP_R3_MODEL_STORE={tmp_path}\n')
+    for name, line in _install_lines(sandbox, '--inputs', str(inputs)).items():
+        assert ('--model-store' in line) is not name.startswith('installs-v070'), name
         assert '--model-cache' not in line, name
 
 

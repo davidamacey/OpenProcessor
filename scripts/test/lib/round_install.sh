@@ -60,33 +60,38 @@ seed_root() { printf '%s/seed-source' "$OUT"; }
 # of the VLM, near duplicates, an export, a dataset import and a combine job. No training and no teardown.
 SEED_PHASES=project_create,library_ingest,exclusion_rule,send_to_project,detect_embed,cluster,vlm_label,confirm_labels,near_dup,holdout,export,dataset_import,combine
 
-# The downloaded model files (the hub cache, the vLLM cache, the source weights) are the same every round: the optional
-# input OP_R3_MODEL_CACHE names one host folder that outlives a round; each fresh install keeps its downloads in a
-# subfolder of its own (--model-cache, INSTALLATION.md "One folder for the model files"): `fresh` and `small` run side by
-# side, and the engine builds of one folder would take each other's scratch folders, which are named by the process id
-# inside the container. Unset, each downloads into its own folder under <out>. The 0.7.0 install gets no cache, on
-# purpose: the upgrade must prove that its ./pytorch_models moves to ./cache (acceptance_phases_upgrade.sh), which an
-# install with a cache folder would not show.
-# A round with --true-fresh (ROUND_TRUE_FRESH) uses nothing an earlier round built: every conversion and engine build is made again.
-_model_cache_root() { [[ -n ${ROUND_TRUE_FRESH:-} ]] || input_value OP_R3_MODEL_CACHE; }
 # The published model files never change, so every install of every round reads one copy: the optional input
 # OP_R3_MODEL_STORE names it (often on a network disk) and each install is given it as its read-only model store
-# (--model-store), a --true-fresh round's too. The 0.7.0 install gets none, for the reason above.
-# _model_folder_args NAME: the installer's model folder options for that install, one word per line.
+# (--model-store), a --true-fresh round's too. The 0.7.0 install gets none, on purpose: the upgrade must prove that its
+# ./pytorch_models moves to ./cache (acceptance_phases_upgrade.sh).
+# _model_folder_args: the installer's option for it, one word per line.
 _model_folder_args() {
-    local root store
-    root=$(_model_cache_root)
-    [[ -z $root ]] || printf '%s\n' --model-cache "$root/$1"
+    local store
     store=$(input_value OP_R3_MODEL_STORE)
     [[ -z $store ]] || printf '%s\n' --model-store "$store"
 }
 
-# _weights_step NAME: a step of lib/weights_store.sh (seed or save) between the cache and the fresh install's models. The small
-# install never gets one: it converts every model itself, in an empty folder, in every round.
-_weights_step() {
-    local root
-    root=$(_model_cache_root)
-    [[ -z $root ]] || step_sh "weights-$1" 1800 "source scripts/test/lib/weights_store.sh && key=\$(weights_key .) && weights_$1 $(_words "$root/weights")\"\$key\" $(_words "$(INST_DIR fresh)/models")"
+# The converted models and engines come from the engine store too (lib/engine_store.sh, input OP_TRT_TEST_MODELS), so an
+# installer run converts and builds only what the store lacks, and that is saved for the next run.
+# A round with --true-fresh (ROUND_TRUE_FRESH) uses and saves none of it: every conversion and engine build is made again.
+_engine_store() { [[ -n ${ROUND_TRUE_FRESH:-} ]] || input_value OP_TRT_TEST_MODELS; }
+
+# _engines_step seed DIR GPU TIERS [LEFT_OUT] | save DIR: the step before and after an installer run of the install in
+# DIR; an install that runs the installer again has the step again, since `--prune` took the engines of other batch sizes
+# away. LEFT_OUT is a model the install makes itself. The view of the 12 GB card's profile
+# (_card_models, round_stacks.sh) is read second: its batch sizes need engines of their own.
+_engines_step() {
+    local store view lib='source scripts/test/lib/engine_store.sh'
+    store=$(_engine_store)
+    [[ -n $store ]] || return 0
+    if [[ $1 == save ]]; then
+        step_sh engines-save 1800 "$lib && engine_store_save $(_words "$store" "$2/models" "$CUR_TIER")"
+        return 0
+    fi
+    view=$(_card_models)
+    step_sh engines-seed 1800 "$lib && names=\$(engine_store_models $(_words "$4")) && mapfile -t names < <(grep -vx $(_words -- "${5:-none}")<<< \"\$names\") && for store in $(_words \
+        "$store" "$view"); do [[ -d \$store || \$store != $(_words "$view")]] || continue; engine_store_seed \"\$store\" $(_words \
+            "$2/models" "$3")\"\${names[@]}\" || exit 1; done; echo $(_words "seeded for $CUR_TIER")"
 }
 
 # _seed_faces_args: the face set the seed folder takes its person from, as words, one per line (none when unset:
@@ -99,7 +104,7 @@ _seed_faces_args() {
 
 # _fresh_args: what every installer run of the fresh install carries besides its own options, one word per line.
 _fresh_args() {
-    _model_folder_args fresh
+    _model_folder_args
     printf '%s\n' --extra-source-root "seed=$(seed_root)"
 }
 
@@ -240,14 +245,12 @@ _setup_fresh() {
     fi
     local -a extra=()
     mapfile -t extra < <(_fresh_args)
-    _weights_step seed
+    _engines_step seed "$(INST_DIR fresh)" "$INST_GPU" "$INST_TIERS"
     # a seeded models/ makes the folder one the installer did not create
-    [[ -z $(_model_cache_root) ]] || extra+=(--force-existing-dir)
+    [[ -z $(_engine_store) ]] || extra+=(--force-existing-dir)
     stepn install 10800 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
         --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small --tiers "$INST_TIERS" \
         "${extra[@]}" --gpu-plan "$INST_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
-    [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
-    _weights_step save
 }
 
 # The owner key of an install, made through its own CLI (`openprocessor user setup-link`) and routes: the files are in
@@ -460,9 +463,12 @@ tier_card_cell() {
     esac
     [[ -z $footprint ]] || args+=(--footprint "$footprint")
     [[ -z $profile ]] || args+=(--profile "$profile")
+    # the fresh install stays on the rust executor here, which has no engines to build
+    [[ $name != op-r3-v070 ]] || _engines_step seed "$dir" "$gpu" "$INST_TIERS" "$UPGRADE_OWN_MODEL"
     stepn reinstall 14400 "${drop[@]}" env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$dir" \
         --project "$name" --port-base "$base" "${args[@]}" "${extra[@]}" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" \
         --image-tag "$ROUND_IMAGE_TAG"
+    [[ $name != op-r3-v070 ]] || _engines_step save "$dir"
     _card_checks "$name" "$dir" "$url" "$base" "$gpu" "$bar" "$expect" "${drop[@]}"
     junit_steps
 }
@@ -483,13 +489,16 @@ _setup_small() {
         return 0
     fi
     local -a extra=()
-    mapfile -t extra < <(_model_folder_args small)
+    mapfile -t extra < <(_model_folder_args)
     extra+=(${SMALL_EXTRA_ARGS[@]+"${SMALL_EXTRA_ARGS[@]}"})
-    # a cold model cache builds every engine of the card here: 90 minutes did not hold it on a loaded host
+    _engines_step seed "$(INST_DIR small)" "$SMALL_GPU" "$SMALL_TIERS"
+    [[ -z $(_engine_store) ]] || extra+=(--force-existing-dir)
+    # without the engine store every engine of the card is built here: 90 minutes did not hold it on a loaded host
     stepn install 10800 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR small)" \
         --project op-r3-small --port-base "$SMALL_BASE" --executor auto --layout home --footprint auto --tiers "$SMALL_TIERS" \
         "${extra[@]}" --gpu-plan "$SMALL_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
     [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
+    _engines_step save "$(INST_DIR small)"
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(small_url)/ready"
 }
 
@@ -535,6 +544,7 @@ tier_install_trt() {
     stepn reinstall 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
         --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt --footprint small --profile full "${extra[@]}" --gpu-plan "$INST_GPU_PLAN" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
+    _engines_step save "$(INST_DIR fresh)"
     _card_checks op-r3-inst "$(INST_DIR fresh)" "$(inst_url)" "$INST_BASE" "$INST_GPU" 46000 'small full tensorrt'
     junit_steps
 }
@@ -754,29 +764,12 @@ track_inst_fresh() {
     tier_run transcript-real
 }
 
-# The prepared graphs and engines of the round's model caches go into the 0.7.0 install's ./cache before the upgrade,
-# the fresh install's and those an earlier upgrade built (no product setting: the upgrade still proves that
-# ./pytorch_models moves). What the upgrade built is kept in a cache folder of its own, `v070`: the fresh install may
-# still be reading and writing `fresh`.
-_v070_cache_in() {
-    local root to from script
-    root=$(_model_cache_root) to="$(INST_DIR v070)/cache"
-    script="mkdir -p $(_words "$to")"
-    for from in fresh v070; do
-        script+="&& $(_v070_call cache_copy "$root/$from" "$to" "$(round_image postgres)")"
-    done
-    step_sh engine-cache 1800 "$script"
-}
-
-_v070_cache_out() {
-    local from to
-    from="$(INST_DIR v070)/cache" to="$(_model_cache_root)/v070"
-    step_sh engine-cache-back 1800 "mkdir -p $(_words "$to")&& $(_v070_call cache_copy "$from" "$to" "$(round_image postgres)")"
-}
-
-_v070_cache_back() {
-    [[ -z $(_model_cache_root) ]] || stage_run installs-v070-cache-back _v070_cache_out
-}
+# The models and engines this version makes of the 0.7.0 install, put in its models/ before the upgrade. The plate
+# detector is left out: the upgrade carries the one the person supplied, converts it and builds its engines, in every
+# round.
+UPGRADE_OWN_MODEL=plate_detector
+_v070_engines_in() { _engines_step seed "$(INST_DIR v070)" "$V070_GPU" "$INST_TIERS" "$UPGRADE_OWN_MODEL"; }
+_v070_engines_out() { _engines_step save "$(INST_DIR v070)"; }
 
 # -- one card for two installs (V070_GPU on INST_GPU) -------------------------------------------------------------
 # The 0.7.0 nodes start after the fresh install's tiers (round.sh); the fresh install is still up, so it is stopped
@@ -809,17 +802,16 @@ track_v070_setup() {
 }
 
 track_inst_v070() {
-    [[ -z $(_model_cache_root) ]] || stage_run installs-v070-cache _v070_cache_in
+    [[ -z $(_engine_store) ]] || stage_run installs-v070-engines _v070_engines_in
     tier_run acceptance-upgrade
+    [[ -z $(_engine_store) ]] || stage_run installs-v070-engines-save _v070_engines_out
     tier_run upgrade-card-48
     [[ -n ${NODE_ACTIVE['inst-v070-card12']:-} ]] && return 0
-    _v070_cache_back
     _fresh_back
 }
 
 track_inst_v070_card12() {
     tier_run upgrade-card-12
-    _v070_cache_back
     _fresh_back
 }
 

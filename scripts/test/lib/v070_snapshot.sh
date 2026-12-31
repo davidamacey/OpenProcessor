@@ -237,17 +237,3 @@ v070_fill() {
         *) return "$rc" ;;
     esac
 }
-
-# cache_copy FROM TO IMAGE: the prepared graphs and built engines of one model cache into another, entries the target
-# does not have. Copied, not linked: a link out of the folder would not resolve inside the containers that mount it.
-# Run as root in a container, because both caches hold files the product's containers wrote. tar --skip-old-files keeps
-# what is there and succeeds (GNU tar manual, "Overwriting Existing Files"; `cp -n` changed its status across releases).
-cache_copy() {
-    local from=$1 to=$2 image=$3
-    [[ -d $from && -d $to ]] || {
-        echo "cache_copy: nothing to copy from $from to $to"
-        return 0
-    }
-    docker run --rm --network none --user 0 -v "$from:/from:ro" -v "$to:/to" --entrypoint bash "$image" -c \
-        'set -euo pipefail; cd /from ; for d in prepared engines; do [ -d $d ] || continue; tar -cf - $d | tar -C /to --skip-old-files -xpf - ; done'
-}

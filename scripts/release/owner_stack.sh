@@ -16,8 +16,8 @@ Usage: scripts/release/owner_stack.sh --bundle DIR --gpu N --project-name NAME [
   --dir DIR            the install folder (default: owner-stack beside the bundle)
   --tiers LIST         default core,cropwright,render,curation,vlm,trainer
   --port-base N        first port of the stack (default 6100; the installer moves a port that is taken)
-  --model-cache DIR    the folder of downloaded model files
   --model-store DIR    a read-only folder of downloaded model files (the installer's --model-store)
+  --force-existing-dir  the install folder holds converted models and engines already (the installer's option)
   --dry-run            print the installer command and run nothing
 EOF
 }
@@ -27,7 +27,7 @@ die() {
     exit 2
 }
 
-bundle='' gpu='' project='' image_tag='' dir='' tiers=core,cropwright,render,curation,vlm,trainer port_base=6100 cache='' store='' dry_run=0
+bundle='' gpu='' project='' image_tag='' dir='' tiers=core,cropwright,render,curation,vlm,trainer port_base=6100 store='' adopt=0 dry_run=0
 while (($#)); do
     case "$1" in
         -h | --help)
@@ -39,7 +39,12 @@ while (($#)); do
             shift
             continue
             ;;
-        --bundle | --gpu | --project-name | --image-tag | --dir | --tiers | --port-base | --model-cache | --model-store) ;;
+        --force-existing-dir)
+            adopt=1
+            shift
+            continue
+            ;;
+        --bundle | --gpu | --project-name | --image-tag | --dir | --tiers | --port-base | --model-store) ;;
         *) die "unknown option $1 (--help)" ;;
     esac
     [[ -n ${2:-} ]] || die "$1 needs a value"
@@ -51,7 +56,6 @@ while (($#)); do
         --dir) dir=$2 ;;
         --tiers) tiers=$2 ;;
         --port-base) port_base=$2 ;;
-        --model-cache) cache=$2 ;;
         --model-store) store=$2 ;;
     esac
     shift 2
@@ -76,8 +80,8 @@ installer+=("$bundle/setup-openprocessor.sh" --unattended --dir "$dir" --project
     --port-base "$port_base" --gpu-plan "engine=$gpu,segmenter=$gpu,vlm=$gpu,trainer=$gpu"
     --release-dir "$bundle" --version "$version")
 [[ -z $image_tag ]] || installer+=(--image-tag "$image_tag")
-[[ -z $cache ]] || installer+=(--model-cache "$cache")
 [[ -z $store ]] || installer+=(--model-store "$store")
+((adopt == 0)) || installer+=(--force-existing-dir)
 
 if ((dry_run)); then
     printf '%q ' "${installer[@]}"

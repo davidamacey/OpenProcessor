@@ -179,8 +179,12 @@ tiers. The owner's stack takes card `OWNER_GPU` (2 by default).
 Tier `py-gpu` runs the real segmenter beside the engine of card 1, on card `OP_ROUND_SEGMENTER_CARD` (2 by default, or
 0), with the SAM 3 files of the input `OP_TEST_SAM3_DIR`. On the device card the GPU stack waits for the device tests.
 
-A round reuses the downloads, converted models and engines in `OP_R3_MODEL_CACHE`. The last round before a publish runs
-with `--true-fresh`, so its installs of this version convert and build everything again. The published model files never
+Every install of a round starts with the converted models and the TensorRT engines of its card, copied from the model
+repository of the device tests (`OP_TRT_TEST_MODELS` and its `-small` view; it may be on a network disk). The installer
+checks them as it checks its own, builds what is missing or does not fit, and the round saves a new engine there, so no
+engine is built twice. The plate detector of the 0.7.0 install is the exception: the upgrade converts and builds it. The
+last round before a publish runs with `--true-fresh`, so its installs convert and build everything as a new user's do,
+and nothing of it is saved. The published model files never
 change: the input `OP_R3_MODEL_STORE` names one folder (it may be on a network disk) that every install is given as its
 read-only model store (`--model-store`) and the engine builds read their source checkpoints from, so no round downloads
 or copies them again. Nothing writes the store and a file it lacks is refused: fill it before the round (a model cache

@@ -1,16 +1,14 @@
-"""What a round reuses of an earlier one's fresh install, and what `--true-fresh` makes again (lib/weights_store.sh)."""
+"""The converted models and engines a round's installs start with, and what `--true-fresh` makes again (lib/engine_store.sh)."""
 
 from __future__ import annotations
 
-import re
-import subprocess
+import json
 from typing import TYPE_CHECKING
 
 import pytest
 
 from tests.scripts.test_round_nodes import lib_shell
 from tests.scripts.test_round_sh import (
-    REPO,
     _flag,
     _stage_lines,
     command_lines,
@@ -21,11 +19,13 @@ from tests.scripts.test_round_sh import (
 
 
 if TYPE_CHECKING:
+    import subprocess
     from pathlib import Path
 
 
-STORE_LIB = 'source scripts/test/lib/weights_store.sh && '
-KEY, OLD_KEY = 'a' * 64, 'b' * 64
+STORE_LIB = 'source scripts/test/lib/engine_store.sh && '
+CARD, OTHER_CARD = 'Card A', 'Card B'
+SMI = f'nvidia-smi() {{ echo "{CARD}"; }}; '
 
 
 @pytest.fixture
@@ -33,19 +33,25 @@ def sandbox(tmp_path: Path) -> Path:
     return make_sandbox(tmp_path / 'repo')
 
 
-def installed_models(root: Path) -> Path:
-    """A model repository after an install: two converted pairs, a config, an engine and a pair without its weights."""
-    for name, text in {
-        'det/1/model.json': 'det manifest',
-        'det/1/model.safetensors': 'det weights',
-        'det/1/trt/k/a.engine': 'engine',
-        'det/config.pbtxt': 'config',
-        'face/1/model.json': 'face manifest',
-        'face/1/model.safetensors': 'face weights',
-        'half/1/model.json': 'no weights beside it',
-    }.items():
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text)
+def model(root: Path, name: str, weights: str, engines: dict[str, str]) -> None:
+    """One converted model with its engines, given as key and card."""
+    version = root / name / '1'
+    version.mkdir(parents=True)
+    (version / 'model.json').write_text(f'{name} manifest')
+    (version / 'model.safetensors').write_text(weights)
+    for key, card in engines.items():
+        (version / 'trt' / key).mkdir(parents=True)
+        (version / 'trt' / key / 'engine.json').write_text(json.dumps({'card': {'name': card}}))
+        (version / 'trt' / key / 'engine.plan').write_text(f'{key} plan')
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Path:
+    root = tmp_path / 'store'
+    model(root, 'det', 'det weights', {'k1': CARD, 'k2': OTHER_CARD})
+    model(root, 'face', 'face weights', {})
+    model(root, 'extra', 'not an install model', {'k3': CARD})
+    (root / 'det' / 'config.pbtxt').write_text('the store has its own profile')
     return root
 
 
@@ -53,124 +59,138 @@ def files(root: Path) -> list[str]:
     return sorted(str(p.relative_to(root)) for p in root.rglob('*') if p.is_file())
 
 
-def test_the_converted_pairs_of_one_install_seed_the_next_and_nothing_else_does(
-    tmp_path: Path,
+def seed(store: Path, models: Path, *names: str) -> subprocess.CompletedProcess[str]:
+    return lib_shell(STORE_LIB + SMI + f'engine_store_seed {store} {models} 1 {" ".join(names)}')
+
+
+def test_an_install_gets_its_models_and_the_engines_of_its_card_and_nothing_else(
+    store: Path, tmp_path: Path
 ) -> None:
-    models, store, target = installed_models(tmp_path / 'models'), tmp_path / 's', tmp_path / 'next'
-    (store / OLD_KEY).mkdir(parents=True)
-    (store / OLD_KEY / 'complete').write_text('')
-    (store / 'not-ours').mkdir()
-    done = lib_shell(STORE_LIB + f'weights_save {store} {KEY} {models}')
+    models = tmp_path / 'inst' / 'models'
+    done = seed(store, models, 'det', 'face', 'absent')
     assert done.returncode == 0, done.stderr
-    assert sorted(p.name for p in store.iterdir()) == [KEY, 'not-ours'], 'one key is kept'
-    assert lib_shell(STORE_LIB + f'weights_seed {store} {KEY} {target}/models').returncode == 0
-    assert files(target / 'models') == [
-        'det/1/model.json', 'det/1/model.safetensors', 'face/1/model.json', 'face/1/model.safetensors',
+    assert files(models) == [
+        'det/1/model.json', 'det/1/model.safetensors', 'det/1/trt/k1/engine.json', 'det/1/trt/k1/engine.plan',
+        'face/1/model.json', 'face/1/model.safetensors',
     ]  # fmt: skip
-    assert (target / 'models/det/1/model.safetensors').read_text() == 'det weights'
+    copied = models / 'det/1/trt/k1/engine.plan'
+    assert copied.read_text() == 'k1 plan'
+    assert not copied.is_symlink()
+    assert copied.stat().st_nlink == 1, 'an install that writes its file must not change the store'
+    assert 'no absent; the install converts it' in done.stdout
 
 
-def test_another_key_seeds_nothing_and_a_model_folder_that_exists_is_left_alone(
-    tmp_path: Path,
+def test_a_seed_adds_engines_to_an_install_and_replaces_nothing(
+    store: Path, tmp_path: Path
 ) -> None:
-    models, store = installed_models(tmp_path / 'models'), tmp_path / 's'
-    assert lib_shell(STORE_LIB + f'weights_save {store} {KEY} {models}').returncode == 0
-    other = tmp_path / 'other'
-    assert lib_shell(STORE_LIB + f'weights_seed {store} {OLD_KEY} {other}').returncode == 0
-    assert not other.exists()
-    other.mkdir()
-    assert lib_shell(STORE_LIB + f'weights_seed {store} {KEY} {other}').returncode == 0
-    assert files(other) == []
+    models = tmp_path / 'models'
+    model(models, 'det', 'det weights', {})
+    model(models, 'face', 'converted another way', {})
+    (store / 'face/1/trt/k4').mkdir(parents=True)
+    (store / 'face/1/trt/k4/engine.json').write_text(json.dumps({'card': {'name': CARD}}))
+    (store / 'face/1/trt/k4/engine.plan').write_text('of other weights')
+    assert seed(store, models, 'det', 'face').returncode == 0
+    assert (models / 'det/1/trt/k1/engine.plan').read_text() == 'k1 plan'
+    assert (models / 'face/1/model.safetensors').read_text() == 'converted another way'
+    assert not (models / 'face/1/trt').exists(), 'an engine of other weights'
+    (models / 'det/1/trt/k1/engine.plan').write_text('the install built it')
+    assert seed(store, models, 'det').returncode == 0
+    assert (models / 'det/1/trt/k1/engine.plan').read_text() == 'the install built it'
 
 
-def test_an_install_without_a_converted_model_saves_nothing(tmp_path: Path) -> None:
-    (tmp_path / 'models').mkdir()
-    done = lib_shell(STORE_LIB + f'weights_save {tmp_path}/s {KEY} {tmp_path}/models')
-    assert done.returncode != 0
-    assert not (tmp_path / 's' / KEY).exists()
-
-
-def test_the_key_follows_the_converter_and_only_the_converter(tmp_path: Path) -> None:
-    sources = lib_shell(STORE_LIB + 'printf "%s\\n" "${WEIGHTS_SOURCES[@]}"').stdout.split()
-    assert 'export' in sources
-    repo = tmp_path / 'repo'
-    git = ['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t']
-    for name in [*sources, 'README.md']:
-        path = repo / (f'{name}/pins.py' if name == 'export' else name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('one')
-    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
-
-    def key() -> str:
-        subprocess.run([*git, 'add', '-A'], check=True)
-        subprocess.run([*git, '-c', 'commit.gpgsign=false', 'commit', '-qm', 'x'], check=True)
-        done = lib_shell(STORE_LIB + f'weights_key {repo}')
-        assert re.fullmatch(r'[0-9a-f]{64}\n', done.stdout), done.stderr
-        return done.stdout
-
-    first = key()
-    (repo / 'README.md').write_text('two')
-    assert key() == first
-    (repo / 'export' / 'pins.py').write_text('two')
-    second = key()
-    assert second != first
-    (repo / 'Dockerfile').write_text('two')
-    assert key() not in {first, second}
-    (repo / 'Dockerfile').unlink()
-    subprocess.run([*git, 'commit', '-qam', 'gone', '--no-gpg-sign'], check=True)
-    assert lib_shell(STORE_LIB + f'weights_key {repo}').returncode != 0, (
-        'no key of half a converter'
-    )
-
-
-def test_the_key_covers_every_module_the_conversion_imports() -> None:
-    sources = lib_shell(STORE_LIB + 'printf "%s\\n" "${WEIGHTS_SOURCES[@]}"').stdout.split()
-    assert all((REPO / name).exists() for name in sources), sources
-    todo = [*(REPO / 'export' / 'weights').glob('*.py'), REPO / 'export' / 'install_weights.py']
-    todo += [REPO / name for name in sources if name.startswith('src/')]
-    imported = {
-        match.replace('.', '/') + '.py'
-        for path in todo
-        for match in re.findall(r'^\s*from (src\.[\w.]+) import', path.read_text(), re.M)
+def test_an_engine_an_install_had_to_build_is_saved_once(store: Path, tmp_path: Path) -> None:
+    models = tmp_path / 'models'
+    model(models, 'det', 'det weights', {'k1': CARD, 'new': CARD})
+    model(models, 'face', 'converted another way', {'k9': CARD})
+    model(models, 'uploaded', 'a model of the test', {'k8': CARD})
+    (models / 'det/1/trt/k1/engine.plan').write_text('built again')
+    half = models / 'det/1/trt/half'
+    half.mkdir()
+    (half / 'engine.json').write_text('{}')
+    before = set(files(store))
+    done = lib_shell(STORE_LIB + f'engine_store_save {store} {models} here')
+    assert done.returncode == 0, done.stderr
+    assert set(files(store)) - before == {
+        'det/1/trt/new/engine.json',
+        'det/1/trt/new/engine.plan',
     }
-    assert imported
-    assert imported <= set(sources), 'add the module to WEIGHTS_SOURCES (lib/weights_store.sh)'
+    assert (store / 'det/1/trt/k1/engine.plan').read_text() == 'k1 plan'
+    assert not list(store.rglob('.new-*'))
+
+
+def test_a_store_that_is_not_there_stops_the_step(tmp_path: Path) -> None:
+    done = seed(tmp_path / 'none', tmp_path / 'models', 'det')
+    assert done.returncode != 0
+    assert 'is missing' in done.stderr
+
+
+def test_the_models_of_an_install_come_from_its_tiers() -> None:
+    done = lib_shell(STORE_LIB + 'engine_store_models core,cropwright,render,curation')
+    names = done.stdout.split()
+    assert {'yolo26_small_trt', 'pe_image_encoder', 'plate_detector'} <= set(names), done.stderr
+    assert names == sorted(set(names))
+    assert 'mobileclip2_s2_image_encoder' not in names
 
 
 # -- the round's plan --------------------------------------------------------------------------------------------
 
 
 @pytest.fixture
-def inputs(tmp_path: Path) -> Path:
-    (tmp_path / 'cache').mkdir()
+def inputs(store: Path, tmp_path: Path) -> Path:
     file = tmp_path / 'inputs.env'
-    file.write_text(f'OP_R3_MODEL_CACHE={tmp_path / "cache"}\n')
+    file.write_text(f'OP_TRT_TEST_MODELS={store}\n')
     return file
 
 
-def test_the_fresh_install_is_seeded_and_the_small_one_converts_in_an_empty_folder(
-    sandbox: Path, inputs: Path
+def steps(lines: list[str]) -> dict[str, int]:
+    return {ln.split('] ', 1)[1].split(':', 1)[0]: i for i, ln in enumerate(lines)}
+
+
+@pytest.mark.parametrize(
+    ('tier', 'install', 'folder', 'seeds', 'saves'),
+    [
+        # runs on the rust executor: it only passes the engines on to install-trt
+        ('installs-fresh', 'install', 'fresh', True, False),
+        ('install-trt', 'reinstall', 'fresh', False, True),
+        ('installs-small', 'install', 'small', True, True),
+        ('upgrade-card-48', 'reinstall', 'v070', True, True),
+        ('upgrade-card-12', 'reinstall', 'v070', True, True),
+    ],
+)
+def test_every_installer_run_finds_the_engines_that_are_built_already(
+    sandbox: Path, inputs: Path, tier: str, install: str, folder: str, seeds: bool, saves: bool
 ) -> None:
     plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
-    lines = _stage_lines(plan, 'installs-fresh')
-    at = {name: i for i, ln in enumerate(lines) for name in [ln.split('] ')[1].split(':')[0]]}
-    assert at['weights-seed'] < at['install'] < at['weights-save']
+    lines = [ln.replace('\\', '') for ln in command_lines(plan) if ln.startswith(f'[{tier}] ')]
+    at = steps(lines)
+    assert ('engines-seed' in at) is seeds
+    if seeds:
+        assert at['engines-seed'] < at[install]
+        assert f'/inst/{folder}/models' in lines[at['engines-seed']]
+    assert ('engines-save' in at) is saves
+    if saves:
+        assert at[install] < at['engines-save']
+        assert f'/inst/{folder}/models' in lines[at['engines-save']]
     # the installer refuses a folder it did not make unless told; the seed is a models/ folder alone
-    assert '--force-existing-dir' in lines[at['install']]
-    small = [ln.replace('\\', '') for ln in plan_lines(plan, 'installs-small')]
-    assert not [ln for ln in small if 'weights_s' in ln or '--force-existing-dir' in ln]
+    if install == 'install':
+        assert '--force-existing-dir' in lines[at[install]]
 
 
-def test_without_a_model_cache_the_fresh_install_starts_from_nothing(sandbox: Path) -> None:
-    plan = run_round(sandbox, '--dry-run', check_returncode=True).stdout
-    assert 'weights_s' not in plan
-    assert '--force-existing-dir' not in plan
+def test_the_upgrade_makes_the_persons_own_detector_itself(sandbox: Path, inputs: Path) -> None:
+    plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
+    (line,) = _stage_lines(plan, 'installs-v070-engines')
+    assert 'grep -vx -- plate_detector' in line
+    assert plan.index('[installs-v070-engines] ') < plan.index('== tier acceptance-upgrade ')
+    assert plan.index('== tier acceptance-upgrade ') < plan.index('[installs-v070-engines-save] ')
 
 
-def test_true_fresh_reuses_nothing_of_an_earlier_round(sandbox: Path, inputs: Path) -> None:
-    args = ('--dry-run', '--true-fresh', '--inputs', str(inputs))
-    plan = run_round(sandbox, *args, check_returncode=True).stdout.replace('\\', '')
-    for word in ('weights_s', '--force-existing-dir', '--model-cache', 'cache_copy'):
+@pytest.mark.parametrize('flags', [(), ('--true-fresh',)])
+def test_an_install_starts_from_nothing_without_the_input_and_in_a_true_fresh_round(
+    sandbox: Path, inputs: Path, flags: tuple[str, ...]
+) -> None:
+    args = (*flags, '--inputs', str(inputs)) if flags else ()
+    plan = run_round(sandbox, '--dry-run', *args, check_returncode=True).stdout.replace('\\', '')
+    for word in ('engine_store', '--force-existing-dir', '--model-cache'):
         assert word not in plan, word
 
 

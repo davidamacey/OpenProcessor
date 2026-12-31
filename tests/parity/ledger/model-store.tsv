@@ -1,3 +1,16 @@
 # Lane model-store: the release round passes --model-store instead of linking a shared store into each install's cache.
 tests/scripts/test_round_nodes.py::test_every_install_reads_the_published_models_from_the_one_store	python: tests/scripts/test_round_nodes.py::test_every_install_is_given_the_model_store
 tests/scripts/test_round_nodes.py::test_the_store_is_linked_and_a_second_copy_is_refused_not_removed	gone: the round links nothing into an install any more, so there is no second copy to refuse; each install mounts the store read-only, which tests/compose/test_model_cache_mounts.py and tests/installer/test_model_cache_option.py check
+# The engine store: an install starts with the converted models and engines of the device tests' repository, so the
+# weights store and the model caches of a round are gone (scripts/test/lib/engine_store.sh).
+tests/scripts/test_round_weights.py::test_the_converted_pairs_of_one_install_seed_the_next_and_nothing_else_does	python: tests/scripts/test_round_weights.py::test_an_install_gets_its_models_and_the_engines_of_its_card_and_nothing_else
+tests/scripts/test_round_weights.py::test_another_key_seeds_nothing_and_a_model_folder_that_exists_is_left_alone	python: tests/scripts/test_round_weights.py::test_a_seed_adds_engines_to_an_install_and_replaces_nothing
+tests/scripts/test_round_weights.py::test_an_install_without_a_converted_model_saves_nothing	python: tests/scripts/test_round_weights.py::test_an_engine_an_install_had_to_build_is_saved_once
+tests/scripts/test_round_weights.py::test_the_key_follows_the_converter_and_only_the_converter	gone: there is no key of the converter; the installer checks each converted pair against its pinned source (export/install_weights.py), as for every install
+tests/scripts/test_round_weights.py::test_the_key_covers_every_module_the_conversion_imports	gone: there is no key of the converter; the installer checks each converted pair against its pinned source (export/install_weights.py), as for every install
+tests/scripts/test_round_weights.py::test_the_fresh_install_is_seeded_and_the_small_one_converts_in_an_empty_folder	python: tests/scripts/test_round_weights.py::test_every_installer_run_finds_the_engines_that_are_built_already
+tests/scripts/test_round_weights.py::test_without_a_model_cache_the_fresh_install_starts_from_nothing	python: tests/scripts/test_round_weights.py::test_an_install_starts_from_nothing_without_the_input_and_in_a_true_fresh_round
+tests/scripts/test_round_weights.py::test_true_fresh_reuses_nothing_of_an_earlier_round	python: tests/scripts/test_round_weights.py::test_an_install_starts_from_nothing_without_the_input_and_in_a_true_fresh_round
+tests/scripts/test_round_nodes.py::test_the_two_fresh_installs_keep_separate_model_caches	gone: no install of a round has a model cache folder outside it any more; each gets its own copy of the engines
+tests/scripts/test_round_sh.py::test_only_the_fresh_install_keeps_its_model_downloads_in_the_cache_the_inputs_name	python: tests/scripts/test_round_sh.py::test_only_the_installs_of_this_version_are_given_the_model_store
+tests/scripts/test_round_v070.py::test_the_model_cache_copy_adds_what_is_missing_and_never_overwrites	python: tests/scripts/test_round_weights.py::test_a_seed_adds_engines_to_an_install_and_replaces_nothing

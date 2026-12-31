@@ -72,7 +72,7 @@ def test_the_same_names_in_different_files_are_no_difference(tmp_path: Path) -> 
 
 def test_every_unexplained_name_of_either_side_is_named(tmp_path: Path) -> None:
     old = _install(tmp_path / 'up', f'OP_JOB_DRAIN_S={SECRET}\nOP_STOP_GRACE_JOBS=75\n')
-    new = _install(tmp_path / 'new', f'OP_NEW={SECRET}\nOP_MODEL_CACHE_DIR=/x\n', 'OP_OTHER=1\n')
+    new = _install(tmp_path / 'new', f'OP_NEW={SECRET}\nOP_MODEL_STORE_DIR=/x\n', 'OP_OTHER=1\n')
     done = _diff(old, new, SHIPPED_ALLOW)
     assert done.returncode == 1, done.stdout + done.stderr
     assert done.stdout.splitlines() == [
@@ -84,12 +84,12 @@ def test_every_unexplained_name_of_either_side_is_named(tmp_path: Path) -> None:
 
 
 def test_an_allow_row_explains_its_own_side_only(tmp_path: Path) -> None:
-    old = _install(tmp_path / 'up', 'OP_MODEL_CACHE_DIR=/x\n')
+    old = _install(tmp_path / 'up', 'OP_MODEL_STORE_DIR=/x\n')
     new = _install(tmp_path / 'new', 'OP_STOP_GRACE_JOBS=75\n')
     done = _diff(old, new, SHIPPED_ALLOW)
     assert done.returncode == 1
     assert done.stdout.splitlines() == [
-        'upgraded only: OP_MODEL_CACHE_DIR',
+        'upgraded only: OP_MODEL_STORE_DIR',
         'fresh only: OP_STOP_GRACE_JOBS',
     ]
 
@@ -150,7 +150,6 @@ def test_the_shipped_allow_file_holds_the_harness_and_person_rows() -> None:
     ]
     assert [(r[0], r[1]) for r in rows] == [
         ('OP_STOP_GRACE_JOBS', 'upgraded'),
-        ('OP_MODEL_CACHE_DIR', 'fresh'),
         ('OP_MODEL_STORE_DIR', 'fresh'),
         ('OP_SOURCE_EXTRA_ROOTS', 'fresh'),
         ('OP_FRAME_ENGINE_EXECUTOR', 'fresh'),

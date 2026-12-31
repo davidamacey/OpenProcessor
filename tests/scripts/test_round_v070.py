@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import sys
@@ -11,9 +10,8 @@ from xml.etree import ElementTree as ET  # nosec B405  reads a file this test wr
 
 import pytest
 
-from tests.scripts.test_round_nodes import lib_shell
 from tests.scripts.test_round_real import FAKE_NOOP, Round, make_executable, status_codes
-from tests.scripts.test_round_sh import command_lines, make_sandbox, plan_lines, run_round
+from tests.scripts.test_round_sh import make_sandbox, plan_lines, run_round
 
 
 if TYPE_CHECKING:
@@ -329,44 +327,17 @@ def test_an_install_is_not_adopted_onto_volumes_that_already_hold_data(v070: V07
     assert saved_snapshots(v070) == []
 
 
-def test_the_model_cache_copy_adds_what_is_missing_and_never_overwrites(tmp_path: Path) -> None:
-    bin_dir, volumes = tmp_path / 'bin', tmp_path / 'volumes'
-    bin_dir.mkdir()
-    volumes.mkdir()
-    make_executable(bin_dir / 'docker', FAKE_VOLUME_DOCKER.replace('__PYTHON__', sys.executable))
-    source, target = tmp_path / 'from', tmp_path / 'to'
-    for root, name, text in (
-        (source, 'engines/k1/a.plan', 'new'),
-        (source, 'prepared/m/k1/g.onnx', 'graph'),
-        (source, 'huggingface/token', 'not a cache entry'),
-        (target, 'engines/k1/a.plan', 'kept'),
-    ):
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text)
-    done = lib_shell(
-        f'source scripts/test/lib/v070_snapshot.sh && cache_copy {source} {target} img',
-        PATH=f'{bin_dir}:{os.environ["PATH"]}',
-        FAKE_LOG=str(tmp_path / 'docker.log'),
-        FAKE_VOLUMES=str(volumes),
-    )
-    assert done.returncode == 0, done.stderr
-    assert (target / 'engines/k1/a.plan').read_text() == 'kept'
-    assert (target / 'prepared/m/k1/g.onnx').read_text() == 'graph'
-    assert not (target / 'huggingface').exists()
-
-
 def test_the_frozen_0_7_0_install_is_restored_only_when_the_inputs_name_its_folder(
     sandbox: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store, cache, kept = tmp_path / 'store', tmp_path / 'cache', tmp_path / 'kept'
-    for folder in (store, cache, kept):
+    store, kept = tmp_path / 'store', tmp_path / 'kept'
+    for folder in (store, kept):
         folder.mkdir()
     plan = run_round(sandbox, '--dry-run', check_returncode=True).stdout
     assert 'v070_fill' not in plan
     assert 'v070_save' not in plan
-    assert 'cache_copy' not in plan
     inputs = tmp_path / 'inputs.env'
-    inputs.write_text(f'OP_R3_V070_SNAPSHOT={store}\nOP_R3_MODEL_CACHE={cache}\n')
+    inputs.write_text(f'OP_R3_V070_SNAPSHOT={store}\n')
     monkeypatch.setenv('ROUND_SNAPSHOT_FROM', str(kept))
     plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
     setup = [ln.replace('\\', '') for ln in plan_lines(plan, 'installs-v070')]
@@ -376,10 +347,3 @@ def test_the_frozen_0_7_0_install_is_restored_only_when_the_inputs_name_its_fold
     assert str(kept) in setup[0]
     save = next(ln for ln in plan_lines(plan, 'installs-v070-key') if '] snapshot:' in ln)
     assert 'v070_save' in save
-    unquoted = [ln.replace('\\', '') for ln in command_lines(plan)]
-    copies = [ln for ln in unquoted if 'cache_copy ' in ln]
-    assert len(copies) == 2
-    assert f'cache_copy {cache}/fresh ' in copies[0]
-    assert '/inst/v070/cache' in copies[0]
-    assert f' {cache}/v070 ' in copies[1].split('/inst/v070/cache', 1)[1]
-    assert plan.index(copies[0].split(' ')[0]) < plan.index('== tier acceptance-upgrade ')

@@ -40,7 +40,7 @@ MAX_FILES: Final = 300_000
 """Above this many files under one input path the tier has no key: walking it would cost more than it saves."""
 WRITTEN_BY_THE_ROUND: Final = frozenset(
     {
-        'OP_R3_HISTORY_DIR', 'OP_R3_SCAN_CACHE', 'OP_R3_MODEL_CACHE', 'OP_TRT_TEST_CACHE', 'OP_GATE_OUT',
+        'OP_R3_HISTORY_DIR', 'OP_R3_SCAN_CACHE', 'OP_TRT_TEST_CACHE', 'OP_GATE_OUT',
         'OP_GATE_CAPTURE', 'OP_GATE_TIMES', 'OP_GATE_COCO_OUT',
     }
 )  # fmt: skip
