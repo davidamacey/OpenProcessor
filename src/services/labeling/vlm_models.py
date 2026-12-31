@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.services.labeling.region_overlay import ConfidenceLevel, VlmBoxVerdict
 
 
-ClassReplyFailure = Literal['request_failed', 'unparseable']
+ClassReplyFailure = Literal['request_failed', 'unparseable', 'refused']
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +142,8 @@ class VlmClassPrediction(BaseModel):
         default=None,
         description=(
             "Why there is no answer for this crop: 'request_failed' (the call never "
-            "completed) or 'unparseable' (no usable entry for this crop in the reply). "
+            "completed), 'unparseable' (no usable entry for this crop in the reply) or "
+            "'refused' (the provider refused this picture). "
             'None when the reply was parsed -- even if its class is empty.'
         ),
     )
@@ -235,6 +236,11 @@ class VlmTransportError(Exception):
     """
 
 
+PICTURE_REJECTION_STATUSES = frozenset({400, 413, 422})
+"""The 4xx a provider may answer because of a picture in the request. Every other one (a bad key,
+no credit, an unknown model or route) is about the endpoint."""
+
+
 class VlmRequestRejectedError(Exception):
     """The provider answered a chat call with an HTTP 4xx: the request or the endpoint's
     configuration is wrong (a rejected parameter, a bad key, an unknown model), so retrying or
@@ -244,6 +250,10 @@ class VlmRequestRejectedError(Exception):
         super().__init__(f'HTTP {status}: {upstream_message}')
         self.status = status
         self.upstream_message = upstream_message
+
+    @property
+    def may_be_the_picture(self) -> bool:
+        return self.status in PICTURE_REJECTION_STATUSES
 
 
 class CombinedTransportError(CombinedParseFailureError, VlmTransportError):

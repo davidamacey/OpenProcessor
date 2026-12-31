@@ -344,6 +344,11 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - The crate rule guard prints what cargo said when `cargo metadata` fails, not a traceback.
 - The three-stack benchmark bed stops when it cannot read stack C's model conversions; it converted nothing and went on.
 
+- **One picture a VLM refuses no longer costs the answers of the others.** A hosted model that refused one picture failed
+  the whole batch: the answers already paid for were lost and the worker sent the same pictures again at once, without
+  end. The refused picture is now sent alone once, marked as tried and counted as `refused_pictures`. A wrong key, no
+  credit or an unknown model still fails the batch, and the worker waits (up to 60 seconds) with the provider's words as
+  its reason instead of calling again at once.
 - A file edited in place no longer keeps the earlier people beside the new ones.
 - A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
 

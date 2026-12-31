@@ -211,24 +211,32 @@ async def test_no_classes_idles_once_and_does_not_count_the_chunk(
 
 @pytest.mark.asyncio
 async def test_consumer_errors_are_logged_and_the_chunk_is_released(
-    fakes: Fakes, capsys: pytest.CaptureFixture[str]
+    fakes: Fakes, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fakes.pending['alpha'] = [['c1', 'c2', 'c3', 'c4', 'c5', 'c6']]
+    pending = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']  # like the record: pending until labelled
+    failures: dict[tuple[str, ...], Exception] = {
+        ('c1', 'c2'): httpx.DecodingError('refused'),
+        ('c3', 'c4'): ValueError('bad json'),
+    }
+
+    async def _fetch(**kw: Any) -> list[str]:
+        return [c for c in pending if c not in kw['exclude_ids']]
 
     def _script(_slug: str, ids: list[str]) -> dict[str, int]:
-        if ids == ['c1', 'c2']:
-            raise httpx.DecodingError('refused')
-        if ids == ['c3', 'c4']:
-            msg = 'bad json'
-            raise ValueError(msg)
+        if (failure := failures.pop(tuple(ids), None)) is not None:
+            raise failure
+        for crop_id in ids:
+            pending.remove(crop_id)
         return {'predicted': 2, 'updated': 2}
 
+    monkeypatch.setattr(vlm_worker, 'fetch_pending_ids', _fetch)
     fakes.label_script = _script
-    await asyncio.wait_for(vlm_worker.run(_args('--until-empty')), 10)
+    await asyncio.wait_for(vlm_worker.run(_args()), 10)
     out = capsys.readouterr().out
     assert 'HTTP error: refused' in out
     assert 'error: bad json' in out
-    assert 'processed=2 updated=2 chunks=1' in out
+    assert 'backing off, crops stay pending' in out
+    assert 'processed=6 updated=6 chunks=3' in out
 
 
 @pytest.mark.asyncio

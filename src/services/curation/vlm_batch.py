@@ -131,8 +131,9 @@ def unanswered(predictions: Sequence[Any]) -> bool:
 
 @asynccontextmanager
 async def fail_on_rejection(labeler: Any) -> AsyncIterator[None]:
-    """An HTTP 4xx from the provider is a configuration error, not an outage: fail the job with
-    the status, the provider's message and the endpoint, so nothing reports success."""
+    """An HTTP 4xx the labeler raises (not one picture's own) is a configuration error, not an
+    outage: fail the job with the status, the provider's message and the endpoint, so nothing
+    reports success."""
     try:
         yield
     except VlmRequestRejectedError as exc:
@@ -178,11 +179,14 @@ async def run_label_batch(labeler: Any, crop_ids: Sequence[str]) -> dict[str, An
         attempted=ctx.force_fit_bypass['attempted'],
         low_conf_skipped=ctx.force_fit_bypass['low_conf_skipped'],
     )
+    refused = sum(1 for p in predictions if p.failure == 'refused')
     return {
         'predicted': len(predictions),
         'updated': written,
         # Replies with no class: the attempt is recorded, no class opinion.
-        'empty_answers': sum(1 for r in rows.values() if r['outcome'] == 'empty'),
+        'empty_answers': sum(1 for r in rows.values() if r['outcome'] == 'empty') - refused,
+        # Pictures the provider refused: recorded the same way, so not sent again for a while.
+        'refused_pictures': refused,
         'new_class_proposals': proposals,
         'force_fit_bypass': dict(ctx.force_fit_bypass),
     }

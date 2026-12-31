@@ -49,6 +49,8 @@ class EmptyClassReason(StrEnum):
     """A class index outside the catalog it was shown."""
     UNPARSEABLE = 'unparseable'
     """The reply held no usable entry for this item."""
+    REFUSED = 'refused'
+    """The provider refused this item's picture."""
 
 
 def class_attempt_fields(now: str, reason: EmptyClassReason | None = None) -> dict[str, Any]:
@@ -85,6 +87,8 @@ def prediction_empty_reason(pred: VlmClassPrediction) -> EmptyClassReason | None
     it before asking."""
     if pred.failure == 'unparseable':
         return EmptyClassReason.UNPARSEABLE
+    if pred.failure == 'refused':
+        return EmptyClassReason.REFUSED
     name = pred.class_name.strip()
     if not name:
         return EmptyClassReason.NO_ANSWER

@@ -71,8 +71,9 @@ from src.services.projects.script_binding import (
 if TYPE_CHECKING:
     import argparse
 
-# Backoff after the VLM endpoint (or the API) stops answering: starts at the poll
-# interval, doubles per consecutive failed probe, capped here.
+# Backoff after a batch gets nowhere (the VLM endpoint or the API does not answer, or the job
+# fails, a refused key included): starts at the poll interval, doubles per consecutive failed
+# probe, capped here.
 _OUTAGE_BACKOFF_MAX_S = 60.0
 
 
@@ -147,11 +148,13 @@ class _StreamWorker:
         self.in_flight_lock = asyncio.Lock()
         # Where each project's next poll starts (by slug): the work already read is not read again.
         self.cursors: dict[str, SweepCursor] = {}
-        # Why the worker is making no progress (the VLM endpoint or the API does
-        # not answer), or None. While ``backing_off`` the producer sleeps and the
-        # consumers release their chunks untouched; when the sleep ends the next
-        # chunk is the probe. Crops are never written as failed for an outage.
+        # Why the worker is making no progress (see _OUTAGE_BACKOFF_MAX_S), or None.
+        # While ``backing_off`` the producer sleeps and the consumers release their
+        # chunks untouched; when the sleep ends the next chunk is the probe. Crops
+        # are never written as failed for an outage.
         self.stall_reason: str | None = None
+        # What the stall is about, for the line that says it is over.
+        self.stalled_on = ''
         # Slugs last seen without a class to label as, so the change is logged once.
         self.classless: set[str] = set()
         self.backing_off = False
@@ -249,8 +252,8 @@ class _StreamWorker:
                 )
         return labelable
 
-    def _enter_outage(self, reason: str) -> None:
-        """A chunk found the endpoint down: stall, and back off once for all consumers."""
+    def _enter_outage(self, what: str, reason: str) -> None:
+        """A chunk got nowhere because of ``what``: stall, and back off once for all consumers."""
         if self.backing_off:
             return
         self.outage_backoff_s = min(
@@ -260,11 +263,11 @@ class _StreamWorker:
         if reason != self.stall_reason:
             print(f'[vlm-worker] {reason}; backing off, crops stay pending')
         self.stall_reason = reason
+        self.stalled_on = what
 
     def _leave_outage(self) -> None:
         if self.stall_reason is not None:
-            what = 'API' if self.stall_reason.startswith('curation API') else 'VLM endpoint'
-            print(f'[vlm-worker] {what} recovered; resuming')
+            print(f'[vlm-worker] {self.stalled_on} recovered; resuming')
         self.stall_reason = None
         self.backing_off = False
         self.outage_backoff_s = 0.0
@@ -347,7 +350,7 @@ class _StreamWorker:
             )
             if result.get('vlm_unreachable'):
                 message = result.get('message') or 'no answer'
-                self._enter_outage(f'VLM endpoint unreachable: {message}')
+                self._enter_outage('VLM endpoint', f'VLM endpoint unreachable: {message}')
                 return
             self._leave_outage()
             if result.get('no_classes'):
@@ -361,9 +364,15 @@ class _StreamWorker:
         except httpx.HTTPError as exc:
             print(f'[vlm-worker] consumer {consumer_id} HTTP error: {exc}')
             if isinstance(exc, httpx.TransportError):
-                self._enter_outage(f'curation API unreachable: {exc}')
+                self._enter_outage('API', f'curation API unreachable: {exc}')
+            else:
+                self._enter_outage('API', f'curation API refused the batch: {exc}')
         except Exception as exc:
+            # A failed job (its message names the endpoint and the provider's words when the
+            # VLM refused the request) or one that never ended. The crops stay pending, so
+            # without a pause they would be sent again at once, without end.
             print(f'[vlm-worker] consumer {consumer_id} error: {exc}')
+            self._enter_outage('labeling', str(exc))
         finally:
             async with self.in_flight_lock:
                 for cid in chunk:

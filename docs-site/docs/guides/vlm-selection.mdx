@@ -288,13 +288,22 @@ The same settings for the built-in endpoint: `OP_VLM_PROVIDER`, `OP_VLM_JSON_MOD
 `OP_VLM_TEMPERATURE` (`none` sends no temperature); see
 [environment reference](../configuration/environment-reference.mdx).
 
-## Failed label batches
+## Refused requests and failed label batches
 
-A provider answering HTTP 4xx (a rejected parameter, a bad key, an unknown model) is a
-configuration error: `vlm_label_batch` ends `failed` with
-`error_code` `vlm_request_rejected` and a message naming the endpoint, the status and the
-provider's text. It is never retried and never `completed`. A 5xx, a timeout or no connection
-stays `vlm_unreachable` (`result.vlm_unreachable`).
+HTTP 400, 413 and 422 may be about one picture. When a call of several pictures is refused with
+one of them, each picture is sent alone once. A picture refused alone keeps the answers of the
+others: it is recorded with `vlm_class_empty_reason` `refused`, not sent again for 24 hours, and
+counted in the job result's `refused_pictures`.
+
+Any other 4xx (a bad key, no credit, an unknown model) is about the endpoint, and so is a
+refusal of every picture sent (of one lone picture, only when a test call is refused too):
+`vlm_label_batch` ends `failed` with `error_code` `vlm_request_rejected` and a message naming
+the endpoint, the status and the provider's text, and records nothing. It is never `completed`.
+
+The background worker waits after a failed batch: the pause starts at its poll interval,
+doubles up to 60 seconds, and its heartbeat shows the message. The items stay pending, so it
+goes on by itself once the endpoint is fixed. A 5xx, a timeout or no connection stays
+`vlm_unreachable` (`result.vlm_unreachable`).
 
 ## Scope and budget
 

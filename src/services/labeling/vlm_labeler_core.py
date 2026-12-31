@@ -34,6 +34,7 @@ from src.services.labeling.vlm_client import (
     _TokenBucket,
     build_auth_headers,
     build_http_client,
+    capture_chat,
     extract_message_content,
     post_chat_with_retry,
     record_chat_exchange,
@@ -327,6 +328,15 @@ class VlmLabelerCore:
         return response
 
     # ----- public API -----
+
+    async def refusal_is_of_the_picture(self, pictures: int) -> bool:
+        """For a batch whose every picture was refused: whether the pictures are still to blame.
+        Several refused together is the configuration; a lone one is the picture only while the
+        endpoint answers a probe."""
+        if pictures > 1:
+            return False
+        with capture_chat():  # the probe is not part of an exchange a caller is recording
+            return (await self.health()).reachable
 
     async def health(self) -> VlmHealth:
         """Return a lightweight reachability probe.
