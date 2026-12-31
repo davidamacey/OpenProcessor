@@ -13,6 +13,7 @@
 BACKOFF_DIR=${BACKOFF_DIR:-/run/op-backoff}
 BACKOFF_WINDOW_S=${BACKOFF_WINDOW_S:-60}
 METRICS_ROOT=${METRICS_ROOT:-/run/op-prom}
+DISK_TMP_ROOT=${DISK_TMP_ROOT:-/var/lib/openprocessor/tmp}
 
 # member_backoff_wait MEMBER: sleep before a start when MEMBER exited three or more times in the last
 # BACKOFF_WINDOW_S seconds: 5 s for three, then 10, 20, 40 and 60 s for seven or more.
@@ -78,4 +79,13 @@ member_metrics_dir() {
     mkdir -p "$METRICS_ROOT/$1"
     PROMETHEUS_MULTIPROC_DIR=$METRICS_ROOT/$1
     export PROMETHEUS_MULTIPROC_DIR
+}
+
+# member_disk_tmp MEMBER: temporary files of MEMBER on the state volume. /tmp is memory in this container, and a form
+# upload is spooled whole before the route sees it: a 2 GiB dataset archive would take half of the container's limit.
+member_disk_tmp() {
+    rm -rf "${DISK_TMP_ROOT:?}/$1"
+    mkdir -p "$DISK_TMP_ROOT/$1"
+    TMPDIR=$DISK_TMP_ROOT/$1
+    export TMPDIR
 }

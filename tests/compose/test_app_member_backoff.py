@@ -10,6 +10,7 @@ source the library under ``sh`` with a ``sleep`` that only writes down what it w
 from __future__ import annotations
 
 import os
+import re
 import stat
 import subprocess
 import time
@@ -17,8 +18,12 @@ from pathlib import Path
 
 import pytest
 
+from compose._members import run_text
 
-LIBRARY = Path(__file__).resolve().parents[2] / 'docker' / 'app' / 'lib' / 'member.sh'
+
+ROOT = Path(__file__).resolve().parents[2]
+HOME = ROOT / 'deploy' / 'compose' / 'docker-compose.home.yml'
+LIBRARY = ROOT / 'docker' / 'app' / 'lib' / 'member.sh'
 
 
 @pytest.fixture
@@ -128,3 +133,21 @@ def test_the_metrics_folder_of_a_member_starts_empty_on_every_start(
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == str(stale)
     assert list(stale.iterdir()) == []
+
+
+def test_the_python_apis_temporary_files_are_on_the_state_volume_and_start_empty(
+    sandbox: dict[str, str], tmp_path: Path
+) -> None:
+    """/tmp of the combined container is memory under its limit, and a dataset archive of 2 GiB is spooled whole."""
+    stale = tmp_path / 'disk' / 'api-py'
+    stale.mkdir(parents=True)
+    (stale / 'left').write_text('dead process')
+    done = _sh(
+        'member_disk_tmp api-py; echo "$TMPDIR"',
+        {**sandbox, 'DISK_TMP_ROOT': str(tmp_path / 'disk')},
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == str(stale)
+    assert list(stale.iterdir()) == []
+    assert re.search(r'^member_disk_tmp api-py$', run_text('api-py'), re.M)
+    assert '- openprocessor-state:/var/lib/openprocessor' in HOME.read_text()

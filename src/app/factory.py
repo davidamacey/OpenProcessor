@@ -34,6 +34,7 @@ from src.core.stream_disconnect import StreamDisconnectMiddleware
 from src.core.upload_limits import (
     UploadTooLargeError,
     enforce_file_cap,
+    own_cap,
     request_exceeds_ceiling,
     too_large_response,
     upload_too_large_handler,
@@ -127,7 +128,8 @@ def create_app() -> FastAPI:
         # An exception raised in this layer never reaches the exception handlers (it would
         # answer 500), so the 413 is returned. The per-file cap is enforce_file_cap.
         if request.method == 'POST' and request_exceeds_ceiling(request):
-            return too_large_response()
+            own = own_cap(request.url.path)
+            return too_large_response(None if own is None else own // (1024 * 1024))
 
         response = await call_next(request)
 

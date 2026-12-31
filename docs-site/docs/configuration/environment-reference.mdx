@@ -228,7 +228,7 @@ OP_UI_BIND_ADDRESS (default: the value of OP_BIND_ADDRESS) is the publish addres
 
 **`MAX_FILE_SIZE_MB`**
 
-Largest single uploaded file, in MB. The cap counts each file of a multipart request, not the request: /curation/projects/\{project\}/ingest/upload takes up to 128 images, and a request of 12-24 MP photos (median 9 MB, up to 35 MB each) is limited by the largest photo. A file over the cap answers 413 with \{"detail": "File too large. Maximum: &lt;N&gt;MB", "max_file_size_mb": &lt;N&gt;, "request_id": ...\}. A request body over the larger of this and OP_UPLOAD_MAX_BYTES_PER_REQUEST (512 MiB) is refused before it is read.
+Largest single uploaded file, in MB. A dataset archive (OP_DATASET_UPLOAD_MAX_BYTES), a model file (500 MB) and a music file (64 MB) have caps of their own. The cap counts each file of a multipart request, not the request: /curation/projects/\{project\}/ingest/upload takes up to 128 images, and a request of 12-24 MP photos (median 9 MB, up to 35 MB each) is limited by the largest photo. A file over the cap answers 413 with \{"detail": "File too large. Maximum: &lt;N&gt;MB", "max_file_size_mb": &lt;N&gt;, "request_id": ...\}. A request body over the larger of this and OP_UPLOAD_MAX_BYTES_PER_REQUEST (512 MiB) is refused before it is read.
 
 **`OMP_NUM_THREADS`**
 

@@ -190,6 +190,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- A dataset archive up to 2 GB, a model file up to 500 MB and a music file up to 64 MB can be uploaded again: the general
+  limit of 50 MB per file refused them after the whole file was sent. In the `home` layout an upload is now kept on disk
+  while it arrives, not in the container's memory.
 - **The release round finishes its cleanup when it is interrupted twice**, and refuses a limit (`ROUND_MAX_LOAD`, `ROUND_MIN_FREE_*`) that is
   not a number instead of passing it. `ROUND_HOST_LOCK=shared` runs the parts that measure no time beside
   other work on the machine.

@@ -60,7 +60,7 @@ async def test_a_gpx_file_over_its_cap_is_refused_as_too_large_not_invalid() -> 
 async def test_a_model_file_over_its_cap_is_refused_as_too_large_not_a_400(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(models_export, 'MAX_FILE_SIZE_BYTES', 10)
+    monkeypatch.setattr(models_export, 'MODEL_MAX_BYTES', 10)
 
     with pytest.raises(UploadTooLargeError) as refused:
         await models_export.upload_model(
@@ -71,4 +71,4 @@ async def test_a_model_file_over_its_cap_is_refused_as_too_large_not_a_400(
             auto_load=True,
         )
 
-    assert refused.value.cap_mb == models_export.MAX_FILE_SIZE_MB
+    assert refused.value.cap_mb == models_export.MODEL_MAX_MB

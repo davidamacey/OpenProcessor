@@ -6,12 +6,16 @@ carries. The body is refused early from its ``Content-Length`` only when it is
 larger than the biggest request any route accepts
 (:func:`request_exceeds_ceiling`); the per-file check runs once the form is
 parsed (:func:`enforce_file_cap`). Both answer ``413`` with the same body,
-naming the served cap. A route with a cap of its own (GPX, model files) raises
-``UploadTooLargeError(cap_mb)`` and gets the same body naming that cap, never a 4xx of
-its own.
+naming the served cap. A route with a smaller cap of its own (GPX) raises
+``UploadTooLargeError(cap_mb)`` and gets the same body naming that cap. A route
+that takes larger files (:data:`OWN_CAPS`: a dataset archive, a model file, a
+music file) is left out of the per-file check and enforces its cap itself.
 """
 
 from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING, Final
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -20,6 +24,11 @@ from starlette.datastructures import UploadFile
 from src.config import get_curation_config
 from src.config.settings import get_settings
 from src.core.logging import get_request_id
+from src.services.curation.dataset_import.limits import upload_max_bytes
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
 
 
 # Boundaries, part headers and the small form fields around the files.
@@ -29,6 +38,20 @@ GPX_MAX_MB = 20
 GPX_MAX_BYTES = GPX_MAX_MB * 1024 * 1024
 # `/batch` routes take whole photo libraries.
 BATCH_CEILING_BYTES = 10 * 1024 * 1024 * 1024
+MODEL_MAX_MB = 500
+MUSIC_MAX_BYTES = 64 * 1024 * 1024
+"""The largest music file an upload may hold (a 6 minute track at 320 kbit/s is about 15 MiB)."""
+OWN_CAPS: Final[Mapping[re.Pattern[str], Callable[[], int]]] = {
+    re.compile(r'^/curation/projects/[^/]+/datasets/uploads$'): upload_max_bytes,
+    re.compile(r'^/models/upload$'): lambda: MODEL_MAX_MB * 1024 * 1024,
+    re.compile(r'^/curation/projects/[^/]+/library/music$'): lambda: MUSIC_MAX_BYTES,
+}
+"""The routes whose file may be larger than ``MAX_FILE_SIZE_MB``, by path, with the most bytes each accepts."""
+
+
+def own_cap(path: str) -> int | None:
+    """The bytes the route of ``path`` accepts in one file, when it has a cap of its own."""
+    return next((cap() for pattern, cap in OWN_CAPS.items() if pattern.search(path)), None)
 
 
 class UploadTooLargeError(Exception):
@@ -63,8 +86,8 @@ def request_exceeds_ceiling(request: Request) -> bool:
     """Whether the declared body is larger than any upload this server accepts.
 
     A multipart body may carry many files, so it is bounded by the larger of
-    one file and the byte total the curation upload route accepts; anything
-    else (a JSON body) by one file's cap.
+    one file (the route's own cap where it has one) and the byte total the
+    curation upload route accepts; anything else (a JSON body) by one file's cap.
     """
     declared = request.headers.get('content-length')
     if not declared or not declared.isdigit():
@@ -73,7 +96,11 @@ def request_exceeds_ceiling(request: Request) -> bool:
     if '/batch' in request.url.path:
         ceiling = BATCH_CEILING_BYTES
     elif request.headers.get('content-type', '').startswith('multipart/form-data'):
-        ceiling = max(cap, get_curation_config().upload_max_bytes_per_request)
+        ceiling = max(
+            cap,
+            get_curation_config().upload_max_bytes_per_request,
+            own_cap(request.url.path) or 0,
+        )
         ceiling += MULTIPART_OVERHEAD_BYTES
     else:
         ceiling = cap
@@ -81,12 +108,15 @@ def request_exceeds_ceiling(request: Request) -> bool:
 
 
 async def enforce_file_cap(request: Request) -> None:
-    """App-level dependency: refuse any uploaded file over ``MAX_FILE_SIZE_MB``.
+    """App-level dependency: refuse any uploaded file over ``MAX_FILE_SIZE_MB``, except on a route of
+    :data:`OWN_CAPS`, which holds its file to its own cap.
 
     Runs after the form is parsed (FastAPI reads the body before it resolves
     dependencies), so ``request.form()`` is the cached parse, not a second one.
     """
     if not request.headers.get('content-type', '').startswith('multipart/form-data'):
+        return
+    if own_cap(request.url.path) is not None:
         return
     cap = get_settings().max_file_size_bytes
     for _name, value in (await request.form()).multi_items():

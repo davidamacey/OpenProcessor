@@ -66,3 +66,41 @@ def test_a_multipart_body_past_the_largest_accepted_request_is_refused_early(
 ) -> None:
     resp = client.post('/detect', files={'image': _jpeg(4 * MIB + 2 * MIB)})
     assert resp.status_code == 413
+
+
+@pytest.mark.parametrize(
+    ('path', 'field'),
+    [
+        ('/models/upload', 'file'),
+        ('/curation/projects/default/datasets/uploads', 'file'),
+        ('/curation/projects/default/library/music', 'file'),
+    ],
+)
+def test_a_route_with_a_larger_cap_of_its_own_is_not_held_to_the_general_one(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str, field: str
+) -> None:
+    """31 Dec 2026: a 130 MB model and a 300 MB dataset answered 413 "Maximum: 50MB", though the routes accept 500 MB
+    and 2 GiB. The body here is over the general cap (1 MiB) and over the largest photo request (4 MiB)."""
+    monkeypatch.setattr(limits, 'MODEL_MAX_MB', 8)
+    monkeypatch.setenv('OP_DATASET_UPLOAD_MAX_BYTES', str(8 * MIB))
+    monkeypatch.setattr(limits, 'MUSIC_MAX_BYTES', 8 * MIB)
+    resp = client.post(path, files={field: ('a.bin', b'\xff' * (6 * MIB), 'application/zip')})
+    assert resp.status_code != 413, resp.text
+
+
+@pytest.mark.parametrize('path', ['/models/upload', '/curation/projects/default/datasets/uploads'])
+def test_a_route_with_its_own_cap_refuses_early_above_it_and_names_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    monkeypatch.setattr(limits, 'MODEL_MAX_MB', 8)
+    monkeypatch.setenv('OP_DATASET_UPLOAD_MAX_BYTES', str(8 * MIB))
+    resp = client.post(path, files={'file': ('a.bin', b'\xff' * (10 * MIB), 'application/zip')})
+    assert resp.status_code == 413
+    assert resp.json()['max_file_size_mb'] == 8
+
+
+def test_the_own_caps_name_routes_that_exist() -> None:
+    """A renamed route would fall back to the general cap without a word."""
+    paths = [p for p, item in full_app().openapi()['paths'].items() if 'post' in item]
+    for pattern in limits.OWN_CAPS:
+        assert [p for p in paths if pattern.search(p)], pattern.pattern

@@ -6,6 +6,7 @@ set -eu
 . /etc/s6-overlay/lib/member.sh
 member_backoff_wait api-py
 member_metrics_dir api-py
+member_disk_tmp api-py
 OP_LOG_SOURCE=api-py
 OP_FRAME_ENGINE_QUEUE_CLASS=interactive
 WEB_CONCURRENCY=${API_WORKERS:-8}

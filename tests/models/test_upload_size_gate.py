@@ -20,14 +20,14 @@ class _Unread(io.BytesIO):
 
 @pytest.mark.asyncio
 async def test_a_file_over_the_cap_is_refused_without_reading_it() -> None:
-    upload = UploadFile(_Unread(), size=models_export.MAX_FILE_SIZE_BYTES + 1, filename='plates.pt')
+    upload = UploadFile(_Unread(), size=models_export.MODEL_MAX_BYTES + 1, filename='plates.pt')
 
     with pytest.raises(UploadTooLargeError) as refused:
         await models_export.upload_model(
             upload, purpose='wheels', served_name=None, max_batch=32, auto_load=True
         )
 
-    assert refused.value.cap_mb == models_export.MAX_FILE_SIZE_MB
+    assert refused.value.cap_mb == models_export.MODEL_MAX_MB
 
 
 @pytest.mark.asyncio
@@ -45,7 +45,7 @@ async def test_a_file_at_the_cap_is_not_refused_for_its_size(
     monkeypatch.setattr(models_export, '_require_worker', no_worker)
     upload = UploadFile(
         io.BytesIO(b'x' * models_export.MIN_PT_BYTES),
-        size=models_export.MAX_FILE_SIZE_BYTES,
+        size=models_export.MODEL_MAX_BYTES,
         filename='plates.pt',
     )
 

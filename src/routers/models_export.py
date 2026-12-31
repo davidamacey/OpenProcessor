@@ -22,7 +22,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
 from src.core.disk_space import DISK_GUARD
-from src.core.upload_limits import UploadTooLargeError
+from src.core.upload_limits import MODEL_MAX_MB, UploadTooLargeError
 from src.db.session import async_session_factory
 from src.domain.model_families import PURPOSE_MAX_CHARS
 from src.routers.curation._api_error import api_error
@@ -51,9 +51,7 @@ from src.services.models.model_export_jobs import (
 
 router = APIRouter()
 
-# File size limits
-MAX_FILE_SIZE_MB = 500
-MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
+MODEL_MAX_BYTES = MODEL_MAX_MB * 1024 * 1024
 
 _REFUSED: dict[int | str, dict[str, Any]] = {
     409: {
@@ -155,13 +153,13 @@ async def upload_model(
 
     # The multipart parser has counted the bytes while spooling the body (``UploadFile.size``), so a file
     # over the cap is refused before any of it is read into this process.
-    if file.size is not None and file.size > MAX_FILE_SIZE_BYTES:
-        raise UploadTooLargeError(cap_mb=MAX_FILE_SIZE_MB)
+    if file.size is not None and file.size > MODEL_MAX_BYTES:
+        raise UploadTooLargeError(cap_mb=MODEL_MAX_MB)
     content = await file.read()
 
     # The counted size is the parser's word; the body is held to the same cap.
-    if len(content) > MAX_FILE_SIZE_BYTES:
-        raise UploadTooLargeError(cap_mb=MAX_FILE_SIZE_MB)
+    if len(content) > MODEL_MAX_BYTES:
+        raise UploadTooLargeError(cap_mb=MODEL_MAX_MB)
 
     if len(content) < MIN_PT_BYTES:
         raise HTTPException(status_code=400, detail='File too small to be a valid model')

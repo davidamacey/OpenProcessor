@@ -588,7 +588,8 @@ kind = "tuning"
 default = "50"
 summary = "Largest single uploaded file, in MB (each file of a multipart request is counted)."
 detail = """
-Largest single uploaded file, in MB. The cap counts each file of a multipart request, not the request:
+Largest single uploaded file, in MB. A dataset archive (OP_DATASET_UPLOAD_MAX_BYTES), a model file (500 MB) and a music file
+(64 MB) have caps of their own. The cap counts each file of a multipart request, not the request:
 /curation/projects/{project}/ingest/upload takes up to 128 images, and a request of 12-24 MP photos (median
 9 MB, up to 35 MB each) is limited by the largest photo. A file over the cap answers 413 with {"detail":
 "File too large. Maximum: <N>MB", "max_file_size_mb": <N>, "request_id": ...}. A request body over the

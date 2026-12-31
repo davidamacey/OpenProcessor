@@ -7,7 +7,7 @@ recordings whose licence was read on the source page) is added to a library on f
 inserted by the first list or suggestion, and the suggestion starts the analysis job that fetches each file
 (size and SHA-1 checked, fail closed). A starter track cannot be deleted: it would come back on the next use.
 
-An upload is streamed to the store in bounded chunks and refused past :data:`MAX_BYTES`; the row and the
+An upload is streamed to the store in bounded chunks and refused past :data:`MUSIC_MAX_BYTES`; the row and the
 job are inserted in one transaction, so a track is never listed without its analysis queued. The client's
 file name is never used to store anything.
 """
@@ -24,6 +24,7 @@ from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.project_context import current_project
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
+from src.core.upload_limits import MUSIC_MAX_BYTES
 from src.db.repos import music_tracks as tracks
 from src.db.session import project_tx
 from src.domain.memory_timeline import MusicSeed, music_credit
@@ -63,13 +64,11 @@ MEDIA_TYPES: Final = {
     '.opus': 'audio/ogg',
 }
 """The ``Content-Type`` a stored track is served with, by the extension it was accepted under."""
-MAX_BYTES: Final = 64 * 1024 * 1024
-"""The largest music file an upload may hold (a 6 minute track at 320 kbit/s is about 15 MiB)."""
 MAX_TRACKS: Final = tracks.MAX_TRACKS
 
 
 class MusicTooLargeError(Exception):
-    """An upload is larger than :data:`MAX_BYTES`."""
+    """An upload is larger than :data:`MUSIC_MAX_BYTES`."""
 
 
 def to_wire(row: tracks.TrackRow) -> MusicTrack:
@@ -222,13 +221,13 @@ def _extension(fields: MusicTrackUpload, filename: str | None) -> str:
 
 async def _receive(stream: AsyncIterator[bytes], path: Path) -> int:
     """Write the stream to ``path`` in the order it comes, never holding more than a chunk; the bytes
-    written. Raises :class:`MusicTooLargeError` past :data:`MAX_BYTES`."""
+    written. Raises :class:`MusicTooLargeError` past :data:`MUSIC_MAX_BYTES`."""
     size = 0
     handle = await asyncio.to_thread(path.open, 'wb')
     try:
         async for chunk in stream:
             size += len(chunk)
-            if size > MAX_BYTES:
+            if size > MUSIC_MAX_BYTES:
                 raise MusicTooLargeError
             await asyncio.to_thread(handle.write, chunk)
     finally:
@@ -281,7 +280,9 @@ async def upload(
             size = await _receive(stream, path)
         except MusicTooLargeError:
             raise rejection(
-                413, 'music_too_large', f'a music file is at most {MAX_BYTES // (1024 * 1024)} MiB'
+                413,
+                'music_too_large',
+                f'a music file is at most {MUSIC_MAX_BYTES // (1024 * 1024)} MiB',
             ) from None
         if size == 0:
             raise rejection(422, 'validation_failed', 'the music file is empty')

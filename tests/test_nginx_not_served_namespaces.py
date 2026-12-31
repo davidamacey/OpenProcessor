@@ -15,7 +15,7 @@ from pathlib import Path
 
 from _full_app import full_app
 
-from src.routers.models_export import MAX_FILE_SIZE_MB
+from src.routers.models_export import MODEL_MAX_MB
 from tests._route_helpers import api_routes
 
 
@@ -105,8 +105,8 @@ def test_the_models_upload_location_allows_the_api_cap_and_names_the_same_cap_wh
     body = next(b for p, b in _regex_locations() if p.search('/models/upload'))
     limit = re.search(r'client_max_body_size (\d+)m;', body)
     assert limit, 'the /models location sets a body cap'
-    assert int(limit.group(1)) >= MAX_FILE_SIZE_MB
+    assert int(limit.group(1)) >= MODEL_MAX_MB
     refusal = re.search(r'location @model_too_large \{.*?"max_file_size_mb":(\d+)', CONF, re.DOTALL)
     assert refusal, 'the 413 refusal location of the models upload'
-    assert int(refusal.group(1)) == MAX_FILE_SIZE_MB
-    assert f'Maximum: {MAX_FILE_SIZE_MB}MB' in CONF
+    assert int(refusal.group(1)) == MODEL_MAX_MB
+    assert f'Maximum: {MODEL_MAX_MB}MB' in CONF
