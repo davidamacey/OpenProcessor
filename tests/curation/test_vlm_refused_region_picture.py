@@ -5,6 +5,7 @@ and holds the project back before they are fetched again."""
 from __future__ import annotations
 
 import asyncio
+import time
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -262,13 +263,18 @@ async def _poll_rounds(
 
     monkeypatch.setattr(RefusingEndpoint, '__call__', timed)
     real_sleep = asyncio.sleep
+    producer_task = asyncio.current_task()
 
     async def sleep(duration: float) -> None:
         clock.now += duration
         if recovers_at is not None and clock.now >= recovers_at:
             endpoint.refuses_above = None
-        if duration:  # a real pause, long enough for the stages to run everything they hold
-            await real_sleep(0.02)
+        await real_sleep(0)
+        # The producer's next poll comes after the stages finished or gave back all they hold, however slow the host.
+        waited_until = time.monotonic() + 20
+        while duration and asyncio.current_task() is producer_task and h.ctx.in_flight:
+            assert time.monotonic() < waited_until, f'the stages still hold {h.ctx.in_flight}'
+            await real_sleep(0.001)
         if clock.now >= seconds:
             h.ctx.stop_event.set()
 

@@ -46,6 +46,7 @@ SECTION_8_CODES = [
     'sign_in_busy',
     'photo_locked',
     'user_not_found',
+    'delete_grace_over',
     'model_share_other_owner',
     'server_settings_unreadable',
 ]
