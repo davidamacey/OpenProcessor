@@ -36,6 +36,8 @@
 # 1.94 GB) on top of the ModelOpt and ONNX tools; the 9 Dec bar was measured without TensorRT. frame_engine: the TensorRT
 # 11.5 runtime is baked in, as announced above: libnvinfer.so.11 825 MB and libnvinfer_plugin.so.11 47 MB (872 MB layer)
 # beside libcublasLt and libnvjpeg (523 MB layer). cropwright +518144: UI features of 0.8.0. Needed, not a defect.
+# 31 Dec 2026, measured on round v080-r5 (0.8.0-r3-55ac3354): export 5371497984 -> 5373000000 (5371501568 measured),
+# frame_engine 1562094080 -> 1563500000 (1562256896 measured: NVIDIA's license texts of cuBLAS and nvJPEG).
 # key	parent	max_bytes
 # 17 Dec 2026, measured with image_footprint.py on the round-4 build (0.8.0-r3-dfb13360): server 195304448 -> 196082688
 # (+778240: op_media now links the vendored LibRaw to read a camera RAW's develop size), frame_engine 1549956096 ->
@@ -47,11 +49,11 @@
 # 196082688 -> 196099584, cropwright 83807744 -> 83887104. No layer holds a file that should not ship.
 api	-	3109992960
 ml	api	6500000000
-export	ml	5371497984
+export	ml	5373000000
 trainer	ml	800000000
 library_render	ml	1200000000
 segmenter	-	748000000
-frame_engine	-	1562094080
+frame_engine	-	1563500000
 server	-	196099584
 cropwright	-	83887104
 postgres	-	559837184

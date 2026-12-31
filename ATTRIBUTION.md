@@ -441,7 +441,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
   environment: the sync client then runs on `requests`, which is already pinned. Release 3.7.0 itself requires `niquests`,
   which requires `urllib3-future`, and that package's `.pth` file overwrites `urllib3` for the whole deployment (the
   `requests` and Docker clients use it); a test fails if either ever appears in the environment. Its other requirements are
-  pinned too: `calendaring-config` 0.5.0, `dnspython` 2.9.2, `icalendar-searcher` 1.3.0, `lxml` 6.1.3.
+  pinned too: `calendaring-config` 0.5.0, `dnspython` 2.9.2, `icalendar-searcher` 1.3.0, `lxml` 6.2.1.
 - **License:** `caldav` is offered as "GPL-3.0-or-later OR Apache-2.0"; this project takes it under Apache-2.0.
   `lxml` BSD-3-Clause; `dnspython` ISC; `icalendar-searcher` and `calendaring-config` are the same authors' packages,
   distributed under the same two-licence offer (Apache-2.0 taken).

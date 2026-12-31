@@ -50,6 +50,19 @@ REQUIREMENTS=(
 )
 ALLOWLIST=scripts/release/pip-audit-allowlist.txt
 
+# audit_one FILE LOG [OPTION...]: pip-audit over one file. pip downloads what it resolves, and a download that breaks off
+# is not a finding: such a run is tried again, three times in all. A run that found something is never repeated.
+audit_one() {
+    local file=$1 log=$2 try
+    shift 2
+    for try in 1 2 3; do
+        pip-audit --no-deps --progress-spinner off "$@" -r "$file" > "$log" 2>&1 && return 0
+        ! grep -qE '^Found [0-9]+ known vulnerabilit' "$log" || return 1
+        ((try == 3)) || sleep "${AUDIT_RETRY_SECONDS:-10}"
+    done
+    return 1
+}
+
 audit_pip() {
     command -v pip-audit > /dev/null || {
         echo "pip-audit not found: pip install pip-audit==2.10.1" >&2
@@ -62,11 +75,12 @@ audit_pip() {
     # One pip-audit per file, side by side: each asks pip for its own wheels and waits on the network, so the
     # files do not compete for the CPU (nine in a row took 220 s, in parallel the slowest file sets the time).
     # `--disable-pip` would be faster still but audits only the lines of the file (118 packages of
-    # requirements-test.txt) and not what pip resolves from them (253).
+    # requirements-test.txt) and not what pip resolves from them (253): an old package that only another one
+    # asks for would pass.
     local out pids=() i=0
     out=$(mktemp -d)
     for file in "${REQUIREMENTS[@]}"; do
-        pip-audit --no-deps --progress-spinner off ${ignores[@]+"${ignores[@]}"} -r "$file" > "$out/$i.log" 2>&1 &
+        audit_one "$file" "$out/$i.log" ${ignores[@]+"${ignores[@]}"} &
         pids+=($!)
         i=$((i + 1))
     done
