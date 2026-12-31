@@ -785,15 +785,16 @@ keys_dir() { printf '%s/keys/%s' "$OUT" "$1"; }
 free_gb() { df --output=avail -BG "$OUT" | tail -1 | tr -dc '0-9'; }
 
 # One line a minute: epoch, 1-minute load, used RAM (MB), used GPU memory per card (MB, comma separated).
-# Bounded by the round's own timeout; stopped by round.sh's exit trap.
+# Bounded by the round's own timeout; stopped by round.sh's exit trap, and by itself when the round is gone: a killed
+# round runs no trap ($$ is the round's pid in this background shell too).
 sample_load() {
     local file=$1 bound=$2 end
     end=$((SECONDS + bound))
     printf 'epoch\tload1\tram_used_mb\tgpu_used_mb\n' > "$file"
-    while ((SECONDS < end)); do
+    while ((SECONDS < end)) && kill -0 "$$" 2> /dev/null; do
         printf '%s\t%s\t%s\t%s\n' "$(date +%s)" "$(cut -d' ' -f1 /proc/loadavg)" \
             "$(free -m | awk '/^Mem:/ {print $3}')" \
             "$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits 2> /dev/null | paste -sd, -)" >> "$file"
-        sleep 60
+        sleep "${ROUND_SAMPLE_SECONDS:-60}"
     done
 }

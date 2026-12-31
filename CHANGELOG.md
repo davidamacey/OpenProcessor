@@ -348,6 +348,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Security
 
+- **lxml 6.2.1**, which repairs two security fixes of 6.2.0. The check of the Python packages for known weaknesses tries a broken
+  download again; a finding is never tried again.
 - **The engine and segmenter images carry NVIDIA's own license texts** for cuBLAS and nvJPEG (`/usr/share/licenses/`), as they did for TensorRT, and
   the license page names every image that holds an NVIDIA library.
 - **The build uses every third-party action and commit hook at a fixed commit**, so a moved tag cannot change what builds a release. Workflows hold only the token rights each job needs, no job keeps its checkout token, and zizmor audits them. A dependency update is a week old before it is proposed; security updates are not held back.

@@ -9,7 +9,9 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -88,12 +90,19 @@ export function render(
     env: { PATH: process.env.PATH ?? '', ...env },
     encoding: 'utf-8',
   });
-  return {
+  const pages = new Map(
+    readdirSync(html).map((name) => [name, readFileSync(path.join(html, name), 'utf-8')]),
+  );
+  const rendered: Rendered = {
     status: r.status,
     stderr: r.stderr,
     stdout: r.stdout,
     conf: readFileSync(conf, 'utf-8'),
-    html: (name) => readFileSync(path.join(html, name), 'utf-8'),
+    html: (name) => {
+      const text = pages.get(name);
+      if (text === undefined) throw new Error(`the entrypoint left no ${name}`);
+      return text;
+    },
     gateway: maybe(path.join(gatewayDir, 'gateway-subpaths.conf')),
     edge: {
       listen: maybe(path.join(edgeDir, 'listen.conf')),
@@ -102,6 +111,9 @@ export function render(
       csp: maybe(path.join(edgeDir, 'csp.conf')),
     },
   };
+  chmodSync(tlsDir, 0o700); // a folder nobody may read cannot be removed
+  rmSync(dir, { recursive: true });
+  return rendered;
 }
 
 /** Every `location` of a config text, name to body (one level: no nested braces). */

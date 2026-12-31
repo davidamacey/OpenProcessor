@@ -21,11 +21,11 @@ __all__ = ['rnd']  # the fixture, used by name
 pytestmark = pytest.mark.timeout(600)
 
 
-def _start(rnd: Round) -> subprocess.Popen[str]:
+def _start(rnd: Round, env: dict[str, str] | None = None) -> subprocess.Popen[str]:
     """A round whose test step hangs, with what a long round has written by then."""
     proc = subprocess.Popen(
         rnd.command('--only', 'py-live'),
-        env=rnd.env(FAKE_MODE='sleep'),
+        env=env or rnd.env(FAKE_MODE='sleep'),
         stdout=(rnd.root.parent / 'round.out').open(
             'w'
         ),  # not a pipe: a killed round's tracks hold it open
@@ -103,6 +103,23 @@ def test_the_next_round_cleans_up_after_one_that_was_killed(rnd: Round) -> None:
     assert 'down -v --remove-orphans' in rnd.calls()[calls:], 'its stack is taken down'
     with pytest.raises(ProcessLookupError):
         os.kill(step, 0)
+
+
+def test_the_load_sampler_ends_with_a_killed_round(rnd: Round) -> None:
+    rnd_env = rnd.env(FAKE_MODE='sleep', ROUND_SAMPLE_SECONDS='1')
+    proc = _start(rnd, rnd_env)
+    load = rnd.out / 'load.tsv'
+    proc.kill()
+    proc.wait(timeout=60)
+    time.sleep(3)
+    lines = len(load.read_text().splitlines())
+    time.sleep(3)
+    try:
+        assert lines > 1
+        assert len(load.read_text().splitlines()) == lines, 'the sampler outlived its round'
+    finally:
+        rnd.out = rnd.out.with_name('next')
+        rnd.run('--only', 'py-image')  # takes the killed round's step down
 
 
 def test_a_round_that_still_runs_is_left_alone(rnd: Round) -> None:

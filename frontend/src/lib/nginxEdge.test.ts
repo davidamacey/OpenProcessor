@@ -6,9 +6,10 @@
  * nginx docs: ngx_http_ssl_module, ngx_http_realip_module, ngx_http_headers_module (add_header is
  * inherited only by a location that sets none of its own), ngx_http_auth_request_module.
  */
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   gatewayConf,
@@ -27,6 +28,20 @@ const frontend = (name: string) =>
 const TLS = { certificate: 'both' } as const;
 const listens = (text: string) =>
   [...text.matchAll(/^\s*listen\s+[^;]+;/gm)].map((m) => m[0].trim());
+
+describe('the render helper', () => {
+  it('leaves no temp folder, also with a certificate folder nobody may read', () => {
+    const temp = mkdtempSync(path.join(tmpdir(), 'edge-test-'));
+    vi.stubEnv('TMPDIR', temp);
+    try {
+      render({}, { ...TLS, tlsMode: 0o000 });
+      expect(readdirSync(temp)).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(temp, { recursive: true });
+    }
+  });
+});
 
 describe('the listener', () => {
   it('is plain http on 8080 without a certificate, with no TLS directive anywhere', () => {
