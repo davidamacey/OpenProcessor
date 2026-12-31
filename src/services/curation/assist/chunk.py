@@ -138,7 +138,7 @@ async def process_chunk(
     else:
         preds = await ctx.labeler.attributes_batch(crops)
         out.predicted += len(preds)
-        out.failed += sum(1 for p in preds if p.failure == 'request_failed')
+        out.failed += sum(1 for p in preds if p.failure in ('request_failed', 'refused'))
         for p in preds:
             if p.failure is None:
                 classes[p.img_id] = (None, None)

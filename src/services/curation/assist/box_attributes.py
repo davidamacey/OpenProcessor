@@ -57,7 +57,7 @@ async def box_attributes_chunk(
         return out
     preds = await labeler.attributes_batch(crops, applies_to='box')
     out.predicted += len(preds)
-    out.failed += sum(1 for p in preds if p.failure == 'request_failed')
+    out.failed += sum(1 for p in preds if p.failure in ('request_failed', 'refused'))
     by_crop: dict[str, dict[str, list[dict[str, str]]]] = {}
     for p in preds:
         if p.failure is not None:
