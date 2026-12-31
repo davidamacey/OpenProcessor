@@ -17,6 +17,8 @@ _VLM_SWITCH_SH_DIR="${BASH_SOURCE[0]}"
 [[ "$_VLM_SWITCH_SH_DIR" == */* ]] && _VLM_SWITCH_SH_DIR="${_VLM_SWITCH_SH_DIR%/*}" || _VLM_SWITCH_SH_DIR=.
 # shellcheck source=env_generator.sh
 source "${_VLM_SWITCH_SH_DIR}/env_generator.sh"
+# shellcheck source=bind_dirs.sh
+source "${_VLM_SWITCH_SH_DIR}/bind_dirs.sh"
 
 # The alias the API always sends, whatever model the container serves.
 VLM_ALIAS="local-vlm"
@@ -357,6 +359,7 @@ _vlm_switch() {
         || {
             log_error "the catalog row '${id}' has no 40-hex revision; a model is only served at a pinned commit"; return 1
         }
+    model_store_vlm_check "$PROJECT_DIR" "$hf_repo" "$revision" || return 1
     vram_gb="$(vlm_catalog_field "$id" vram_gb)"
     gated="$(vlm_catalog_field "$id" gated)"
     image_key="$(vlm_catalog_field "$id" vllm_image_key)"

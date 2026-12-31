@@ -194,6 +194,16 @@ commit, never a branch; the VLM catalog column is `revision`), so two installs g
 every pinned model is already in the cache, `--offline-models` (`HF_HUB_OFFLINE=1`) starts the stack with no
 call to the Hugging Face hub.
 
+**A read-only model store.** Several installs on one host can also read the downloaded files from one folder that
+none of them writes: `--model-store DIR` (or `OP_MODEL_STORE_DIR` in `.env`), an absolute path outside the install
+folder and the model cache. `DIR` holds `pytorch_models/`, `huggingface/`, `vllm/` and `sam3/`, the four folders of
+a model cache that hold downloads, so a cache that an install has filled can serve as a store. The hub cache, the vLLM
+cache and the SAM 3 files are mounted from the store read-only, the export services read its publisher files and a
+supplied plate detector, and the Hugging Face libraries run offline. What an install builds (`engines/`, `prepared/`,
+`tensorrt_timing/`) and the weights you upload to it stay in the model cache. Install, upgrade and uninstall create,
+change and remove nothing in the store. A missing folder stops the installation and the start, and a model file the
+store lacks is refused, never downloaded, so fill the store first.
+
 ### The image engine alone
 
 `--tiers engine` installs the frame engine and nothing of the product: no database, no accounts, no web page.
@@ -315,6 +325,7 @@ Every flag also has an environment variable (the flag wins).
 | `--source-root DIR` | `OP_SOURCE_ROOT_HOST` | the host folder your photos are read from, mounted read-only at `/data/source` (absolute path; default `./data`) |
 | `--extra-source-root ALIAS=DIR` | `OP_SOURCE_EXTRA_ROOTS` | one more photo folder (a second drive, a share), mounted read-only into every service that reads sources; repeat the flag for each folder, or list `alias=/host/folder,...` in the variable (see [More than one source root](#more-than-one-source-root-and-your-own-compose-overrides)) |
 | `--model-cache DIR` | `OP_MODEL_CACHE_DIR` | one host folder for the downloaded model files: the Hugging Face hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`), the source weights (`DIR/pytorch_models`) and the engine build caches (`DIR/tensorrt_timing`, `DIR/prepared`, `DIR/engines`); installs that name the same folder share one copy (absolute, or relative to the install folder; default `./cache`, so `./cache/pytorch_models`). The engines an install serves (`./models`) and `./data` stay per install. Refused when it is a file or the folder is not writable by you |
+| `--model-store DIR` | `OP_MODEL_STORE_DIR` | a host folder of downloaded model files to read and never write: `pytorch_models/`, `huggingface/`, `vllm/` and `sam3/`, mounted read-only; an absolute path outside the install folder and the model cache; default unset. Refused when one of the four folders is missing |
 | `--offline-models` | `HF_HUB_OFFLINE` | the API, the segmenter and the VLM make no call to the Hugging Face hub and read the cache only; every pinned model revision must already be cached |
 | `--storage local\|bucket\|local-s3` | | where the product keeps its own files, chosen once (see [Where the product keeps its own files](#where-the-product-keeps-its-own-files)); default local folders |
 | `--storage-url s3://NAME` | `OP_STORAGE_URL` | the bucket, with `--storage bucket` (the name only, no path) |
