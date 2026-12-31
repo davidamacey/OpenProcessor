@@ -46,6 +46,13 @@ spec:
             - {name: API_UPSTREAM, value: "http://{{ $fn }}-front:8000"}
             # TLS ends at the ingress; the pod serves plain http.
             - {name: OP_TLS_HSTS, value: {{ if .Values.ingress.tlsSecretName }}"true"{{ else }}"false"{{ end }}}
+            # Where a direct upload goes, for the content security policy: the storage values, and these
+            # names (no others) from extraEnv, which wins. https://helm.sh/docs/chart_template_guide/function_list/
+            {{- $upload := pick (.Values.extraEnv | default dict) "OP_UPLOAD_DIRECT" "OP_STORAGE_URL" "OP_STORAGE_S3_ENDPOINT" "OP_STORAGE_S3_PUBLIC_ENDPOINT" "OP_STORAGE_S3_REGION" }}
+            {{- $upload = merge $upload (dict "OP_STORAGE_URL" .Values.storage.url "OP_STORAGE_S3_ENDPOINT" .Values.storage.s3.endpoint "OP_STORAGE_S3_REGION" .Values.storage.s3.region) }}
+            {{- range $name, $value := $upload }}
+            - {name: {{ $name }}, value: {{ $value | quote }}}
+            {{- end }}
           ports:
             - {name: http, containerPort: 8080}
           livenessProbe:

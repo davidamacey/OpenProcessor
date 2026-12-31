@@ -640,3 +640,17 @@ def test_only_the_combined_container_itself_reaches_the_python_api_over_loopback
     services = _all_home()
     assert {n: s['network_mode'] for n, s in services.items() if s.get('network_mode')} == {}
     assert [str(p['target']) for p in services['api']['ports']] == ['8000']
+
+
+def test_the_home_layout_tells_cropwright_where_a_direct_upload_goes() -> None:
+    """Its content security policy must name the bucket's address, so it reads the same settings."""
+    wanted = {
+        'OP_UPLOAD_DIRECT': 'true',
+        'OP_STORAGE_URL': 's3://my-photos',
+        'OP_STORAGE_S3_ENDPOINT': 'http://s3-local:9000',
+        'OP_STORAGE_S3_PUBLIC_ENDPOINT': 'http://files.example.org:4614',
+        'OP_STORAGE_S3_REGION': 'eu-west-2',
+    }
+    services = render({**_env('core'), **wanted}, BASE, HOME, profiles=('cropwright',))
+    got = services['cropwright']['environment']
+    assert {name: got.get(name) for name in wanted} == wanted

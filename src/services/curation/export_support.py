@@ -38,7 +38,7 @@ from src.services.curation.derived_files import (
     crop_store_keys,
     derived_bytes,
 )
-from src.services.curation.export_models import ARTIFACT_FILENAMES
+from src.services.curation.export_models import ARTIFACT_FILENAMES, MANIFEST_FILENAME
 from src.utils.task_group import run_all
 
 
@@ -333,6 +333,32 @@ class ImageJob:
     box: tuple[float, float, float, float] | None = None
 
 
+def plan_picture(
+    storage_key: str,
+    folder: Path,
+    stem: str,
+    image_id: str,
+    *,
+    suffix: str | None = None,
+    box: tuple[float, float, float, float] | None = None,
+) -> ImageJob | None:
+    """The copy of one picture to ``<folder>/<stem><suffix>`` (the source's suffix by default);
+    ``None``, logged, when the source cannot be found."""
+    source = _resolve_source_path(storage_key)
+    if source is None:
+        logger.warning('export_source_image_unresolved', image_id=image_id, image_path=storage_key)
+        return None
+    dest = folder / f'{stem}{suffix or source.suffix or ".jpg"}'
+    # A named folder built again may hold an earlier copy: a file there afterwards is this run's.
+    dest.unlink(missing_ok=True)
+    return ImageJob(str(source), str(dest), image_id, box)
+
+
+def has_picture(job: ImageJob | None) -> bool:
+    """Whether the copy of :func:`plan_picture` is on disk (ask after the copy step)."""
+    return job is not None and Path(job.dest).is_file()
+
+
 _WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
 _CopyOutcome = tuple[str, str | None]
 
@@ -350,6 +376,8 @@ def _copy_file(job: ImageJob, strip_gps: bool) -> _CopyOutcome:
         else:
             shutil.copyfile(job.src, job.dest)
     except OSError as exc:
+        # A file at the destination means the picture is there: a half copy must not stay.
+        Path(job.dest).unlink(missing_ok=True)
         return job.dest, str(exc)
     except ExifToolError as exc:
         Path(job.dest).unlink(missing_ok=True)
@@ -366,6 +394,7 @@ def _write_derived(keys: Sequence[str], dests: Sequence[str]) -> list[_CopyOutco
             Path(dest).parent.mkdir(parents=True, exist_ok=True)
             Path(dest).write_bytes(data)
         except OSError as exc:
+            Path(dest).unlink(missing_ok=True)
             outcomes.append((dest, str(exc)))
         else:
             outcomes.append((dest, None))
@@ -524,14 +553,38 @@ def allocate_export_dir(parent_key: str, now: datetime) -> str:
         return key
 
 
+class ExportNameTakenError(Exception):
+    """The name a person chose holds an export, or what an unfinished one left."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f'an export named {name!r} already exists or was left unfinished; choose another name'
+        )
+
+
 def claim_export_dir(parent_key: str, custom_key: str | None, now: datetime) -> str:
-    """The key of the folder a new export is built in: ``custom_key`` (a name the person chose; with
-    a bucket a scratch folder a crashed run left under it is removed, a local folder is reused as
-    it always was), else a fresh timestamped one under ``parent_key`` (:func:`allocate_export_dir`)."""
+    """The key of the folder a new export is built in: ``custom_key`` (a name the person chose), else
+    a fresh timestamped one under ``parent_key`` (:func:`allocate_export_dir`).
+
+    A name already in use is refused (:class:`ExportNameTakenError`): building over an export takes
+    the pictures from under a training that reads it. A local folder of that name takes it. With a
+    bucket a finished export (its manifest, sent last) takes it; what a crashed run left there or in
+    the scratch folder is cleared."""
     if custom_key is None:
         return allocate_export_dir(parent_key, now)
-    if export_store().remote(STORE_ROOT):
-        remove_inside(export_path(custom_key, write=True))
+    store = export_store()
+    folder = export_path(custom_key, write=True)
+    name = custom_key.rsplit('/', 1)[-1]
+    if store.remote(STORE_ROOT):
+        if store.exists(f'{custom_key}/{MANIFEST_FILENAME}'):
+            raise ExportNameTakenError(name)
+        remove_inside(folder)
+        return custom_key
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        folder.mkdir()
+    except FileExistsError:
+        raise ExportNameTakenError(name) from None
     return custom_key
 
 

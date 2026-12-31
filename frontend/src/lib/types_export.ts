@@ -151,6 +151,11 @@ export interface ExportResult {
   images_dropped_not_fully_labeled?: number | null;
   /** Validated items the export couldn't write, by reason. */
   skipped_items?: ExportSkippedItems | null;
+  /** Images left out because their picture could not be found or copied;
+   *  an export with any is not made current. */
+  images_not_copied?: number | null;
+  /** The served words of what was left out and what to do. */
+  warning?: string | null;
   dedup?: number | null;
   started_at?: string | null;
   finished_at?: string | null;
@@ -174,6 +179,9 @@ export interface SingleClassExportResult {
   positive_images?: number | null;
   background_images?: number | null;
   positives_zero_warning?: boolean | null;
+  /** As on `ExportResult`. */
+  images_not_copied?: number | null;
+  warning?: string | null;
   started_at?: string | null;
   finished_at?: string | null;
 }
@@ -228,6 +236,8 @@ export interface ExportDataset {
   /** Of `class_count` registry classes, how many have >=1 object (#36
    *  item 6). */
   classes_with_objects?: number | null;
+  /** Images left out because their picture could not be found or copied. */
+  images_not_copied?: number | null;
   is_current: boolean;
 }
 

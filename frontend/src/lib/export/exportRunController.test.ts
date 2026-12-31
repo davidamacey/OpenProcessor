@@ -16,6 +16,7 @@ beforeEach(() => {
   vi.spyOn(toastStore, 'error').mockImplementation(() => undefined as never);
   vi.spyOn(toastStore, 'success').mockImplementation(() => undefined as never);
   vi.spyOn(toastStore, 'info').mockImplementation(() => undefined as never);
+  vi.spyOn(toastStore, 'warn').mockImplementation(() => undefined as never);
 });
 
 describe('refreshPreview', () => {
@@ -174,5 +175,66 @@ describe('runExport', () => {
       'Export failed: nothing to export: empty',
     );
     expect(c.exportRunning).toBe(false);
+  });
+
+  it.each([
+    ['a gateway timeout', new ApiError(504, '/export/yolo', '<html>504</html>')],
+    ['no answer at all', new TypeError('Failed to fetch')],
+  ])('%s is not shown as a failed export', async (_name, refusal) => {
+    vi.mocked(exportYolo).mockRejectedValue(refusal);
+    const c = createExportRunController(async () => {});
+    c.exportState = { status: 'success', last_run: null, export_name: 'older' };
+    await c.runExport();
+    expect(toastStore.error).not.toHaveBeenCalled();
+    expect(toastStore.warn).toHaveBeenCalled();
+    expect(c.noAnswer).toContain('may still be working');
+    expect(c.noAnswer).toContain('Train page');
+    expect(c.exportModalOpen).toBe(true);
+    expect(c.exportRunning).toBe(false);
+  });
+
+  it('a refused export does not leave the dialog saying the earlier one completed', async () => {
+    vi.mocked(exportYolo).mockRejectedValue(
+      new ApiError(500, '/export/yolo', { detail: 'export failed' }),
+    );
+    const c = createExportRunController(async () => {});
+    c.exportState = { status: 'success', last_run: null, export_name: 'older' };
+    await c.runExport();
+    expect(c.exportModalOpen).toBe(false);
+    expect(c.noAnswer).toBeNull();
+    expect(toastStore.error).toHaveBeenCalledWith('Export failed: export failed');
+  });
+});
+
+describe('an export that left images out', () => {
+  const incompleteResult = {
+    status: 'success',
+    export_name: 'v2',
+    image_count: 5,
+    images_not_copied: 3,
+    warning: '3 images could not be found or copied and are not in this export.',
+  };
+
+  it('is a warning with the number, not "complete", though the status shows the current one', async () => {
+    vi.mocked(exportYolo).mockResolvedValue(incompleteResult as never);
+    const c = createExportRunController(async () => {
+      c.exportState = { status: 'success', last_run: null, export_name: 'v1' };
+    });
+    await c.runExport();
+    expect(c.incomplete).toEqual({
+      exportName: 'v2',
+      warning: incompleteResult.warning,
+    });
+    expect(toastStore.success).not.toHaveBeenCalled();
+    expect(toastStore.warn).toHaveBeenCalledWith(incompleteResult.warning);
+
+    vi.mocked(exportYolo).mockResolvedValue({
+      status: 'success',
+      images_not_copied: 0,
+      warning: null,
+    } as never);
+    await c.runExport();
+    expect(c.incomplete).toBeNull();
+    c.dispose();
   });
 });

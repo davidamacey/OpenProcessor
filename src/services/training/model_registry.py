@@ -179,6 +179,20 @@ async def require_consumers_owned(
         raise ModelShareOtherOwnerError(served_name)
 
 
+async def stop_shares_among(session: AsyncSession, project_ids: Collection[uuid.UUID]) -> None:
+    """Stop sharing the live models of these projects with one another, in the caller's deployment
+    transaction. A share with a project outside the set stays, and a second call changes nothing."""
+    for owner_id in sorted(project_ids):
+        shared = await repo.list_live_shares(session, owner_id)
+        for model_id in sorted({live.model.id for live, _consumer in shared}):
+            await repo.lock_model(session, model_id)
+            held = await repo.share_consumers(session, model_id)
+            kept = [consumer for consumer in held if consumer not in project_ids]
+            if len(kept) < len(held):
+                await repo.replace_shares(session, model_id, kept, 'account deletion')
+                await repo.bump_sharing_revision(session, model_id)
+
+
 async def set_sharing(
     owner_project_id: uuid.UUID,
     served_name: str,

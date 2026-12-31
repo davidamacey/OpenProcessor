@@ -26,7 +26,11 @@ the backend runs a dry run, the report and any blocking reasons (such as a
 running job) are shown, and you must type the project's slug. Combined
 projects show **Undo combine** instead, which is the same guarded delete.
 Deleting a project does not touch other projects or the projects it was
-combined from.
+combined from. If one of the project's folders cannot be removed (a permission, a read-only disk), the
+delete stops before any record is removed. The web app only shows the project as being deleted: the
+reason is in the server log, which names the folder, and in the delete job
+(`GET /curation/jobs/{job_id}`, the id the delete answered). The server tries again every ten minutes,
+so the delete completes once the cause is fixed.
 
 ## Shared models
 

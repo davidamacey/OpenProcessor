@@ -122,6 +122,7 @@ describe('UsersScreen', () => {
         state: 'deleting',
         state_label: 'Being deleted',
         delete_after: '2026-12-08',
+        delete_cancellable: true,
       }),
     );
     api.restoreAdminUser.mockResolvedValue(adminUser());

@@ -2324,7 +2324,8 @@ there with `422 export_not_found`. No answer or body carries a server path.
 `seed`, `skip_test_split`, `empty_bg_ratio`, `max_positive_images`,
 `dedup_threshold`, `image_mode` (`whole_frame` or `item_crop`),
 `img_max_side`, `copy_images`, `split_mode`. `export_name` null names the
-folder by the UTC timestamp. `POST /export/yolo` answers `export_name`;
+folder by the UTC timestamp. A name that already holds an export, or what an
+unfinished one left, is refused (`409 export_name_taken`). `POST /export/yolo` answers `export_name`;
 `POST /export/single_class` answers `profile_name` and `export_name`.
 
 Both exports refuse with `422 nothing to export: <reason>` when nothing is

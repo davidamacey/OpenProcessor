@@ -37,12 +37,13 @@ from src.routers.curation._export_models import (
 from src.routers.curation.near_dup_gate import require_near_dup_fresh
 from src.services.curation.export_datasets import read_manifest
 from src.services.curation.export_models import SingleClassExportProfile
-from src.services.curation.export_readiness import NothingToExportError
+from src.services.curation.export_readiness import NothingToExportError, images_not_copied_warning
 from src.services.curation.export_single_class import (
     SingleClassExportService,
     resolve_current_single_class_dir,
 )
 from src.services.curation.export_source import DbExportSource
+from src.services.curation.export_support import ExportNameTakenError
 from src.services.curation.plate_text_mode import PlateTextOffError
 from src.services.curation.training_set import UnknownDetectorError
 from src.services.near_duplicates.collapse import NoCurrentRunError
@@ -108,6 +109,8 @@ async def export_single_class(
         )
     except PlateTextOffError as exc:
         raise plate_text_off_error(exc) from exc
+    except ExportNameTakenError as exc:
+        raise api_error(409, 'export_name_taken', str(exc)) from exc
     except NothingToExportError as exc:
         # Nothing matched: refused before any directory or symlink is written.
         logger.warning('single_class_export_refused_empty', reason=str(exc))
@@ -146,6 +149,8 @@ async def export_single_class(
         # the response as well as the manifest so a caller that never opens
         # the export directory still sees it.
         'positives_zero_warning': result.positive_images == 0,
+        'images_not_copied': result.images_not_copied,
+        'warning': images_not_copied_warning(result.images_not_copied),
         'started_at': result.started_at or None,
         'finished_at': result.finished_at or None,
     }

@@ -90,6 +90,7 @@ def _view(person: admin.Person) -> AdminUserView:
         last_sign_in_at=None if row.last_sign_in_at is None else iso(row.last_sign_in_at),
         disabled_at=None if row.disabled_at is None else iso(row.disabled_at),
         delete_after=None if row.delete_after is None else iso(row.delete_after),
+        delete_cancellable=person.delete_cancellable,
         blocked_reason=(
             DELETE_BLOCKED.format(libraries=', '.join(person.waiting_on))
             if person.waiting_on
@@ -228,7 +229,8 @@ async def delete_user(user_id: uuid.UUID, request: Request) -> AdminUserView:
     dependencies=[StepUp],
 )
 async def restore_user(user_id: uuid.UUID, request: Request) -> AdminUserView:
-    """Cancel a scheduled deletion during the grace."""
+    """Cancel a scheduled deletion during the grace (409 `delete_grace_over` once the grace is over or a
+    library of the person is being deleted)."""
     try:
         person = await deletion.cancel(user_id, context=request_context(request))
     except admin.PersonNotFoundError:

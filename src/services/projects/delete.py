@@ -547,8 +547,8 @@ async def delete_project_finish(
     (``ModelNotPromotedError``, handled in :func:`_unload_owned_models`).
 
     Idempotent: safe to re-run after a crash between any two steps, because every step is itself
-    idempotent (model unload tolerates "already gone", ``rmtree(ignore_errors=True)``, a purge finds its finished tables empty, and a finished delete
-    is a retired slug)."""
+    idempotent (model unload tolerates "already gone", a folder already gone is not an
+    error, a purge finds its finished tables empty, and a finished delete is a retired slug)."""
     try:
         record = record_from_row(await get_row(slug))
     except RequestRejectedError:

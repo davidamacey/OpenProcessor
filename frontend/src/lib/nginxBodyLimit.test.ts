@@ -62,9 +62,9 @@ describe('nginx.conf body-size refusal', () => {
     const blocks = [
       ...rawConf.matchAll(/^ {4}location ([^{\n]+) \{\n([\s\S]*?)\n {4}\}/gm),
     ].filter((m) => m[2]!.includes('client_max_body_size __'));
-    // ingest, dataset upload, the general API location and the share upload; the 4k limit of the
+    // ingest, export builds, dataset upload, the general API location and the share upload; the 4k limit of the
     // three small visitor routes is a literal and is checked in nginxShare.test.ts
-    expect(blocks.length).toBe(4);
+    expect(blocks.length).toBe(5);
     for (const [, loc, body] of blocks) {
       const cap = body!.match(/client_max_body_size (__[A-Z_]+__)m;/)![1]!;
       const page = body!.match(/error_page 413 @(\w+);/);

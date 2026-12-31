@@ -104,6 +104,7 @@ export interface AdminUserView {
   last_sign_in_at: string | null;
   disabled_at: string | null;
   delete_after: string | null;
+  delete_cancellable: boolean;
   blocked_reason: string | null;
 }
 

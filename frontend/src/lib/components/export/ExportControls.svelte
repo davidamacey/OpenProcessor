@@ -22,9 +22,11 @@
     /** The served `GET {API_PREFIX}/export/datasets` list holds a current
      *  multi-class (`yolo`) export; gates the registry downloads. */
     hasMulticlassExport: boolean;
+    /** An export newer than the current one left images out. */
+    newerLeftOut?: boolean;
   }
 
-  let { run, hasMulticlassExport }: Props = $props();
+  let { run, hasMulticlassExport, newerLeftOut = false }: Props = $props();
 
   // The served counts an export with these options would write, re-read (debounced) when an
   // option or the filter changes.
@@ -167,6 +169,12 @@
 
   <ExportItemFilter state={run.exportFilter} />
 
+  {#if run.incomplete}
+    <p class="text-meta text-warn-text">
+      {run.incomplete.exportName}: {run.incomplete.warning}
+    </p>
+  {/if}
+
   {#if run.exportState}
     <div class="mt-3 text-meta text-fg-2">
       Last export: <span class="text-fg-1">
@@ -182,6 +190,12 @@
         · <span class="text-danger-text">{run.exportState.error}</span>
       {/if}
     </div>
+    {#if newerLeftOut}
+      <p class="mt-1 text-meta text-warn-text" data-testid="export-newer-left-out">
+        A newer export left images out. The one above stays current until an export is
+        complete.
+      </p>
+    {/if}
     {#if run.exportState.status === 'success'}
       <p class="mt-2 text-meta text-fg-2">
         Next: <a

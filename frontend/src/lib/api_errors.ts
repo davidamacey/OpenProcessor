@@ -156,7 +156,7 @@ export const NETWORK_ERROR_TEXT =
 const NETWORK_FAILURE =
   /failed to fetch|networkerror|load failed|network request failed/i;
 
-function isNetworkFailure(e: unknown): boolean {
+export function isNetworkFailure(e: unknown): boolean {
   return e instanceof TypeError && NETWORK_FAILURE.test(e.message);
 }
 

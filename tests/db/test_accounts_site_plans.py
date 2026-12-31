@@ -17,7 +17,14 @@ import pytest
 import test_accounts_plans as world
 from _site_plan import assert_plan, plan_of, plan_of_call
 
-from src.db.repos import account_pin, account_usage, accounts, api_keys, audit_events
+from src.db.repos import (
+    account_deletion,
+    account_pin,
+    account_usage,
+    accounts,
+    api_keys,
+    audit_events,
+)
 
 
 pytestmark = pytest.mark.db
@@ -155,6 +162,12 @@ CASES: tuple[tuple[str, Any, tuple[str, ...], tuple[str, ...]], ...] = (
         (USERS,),
     ),
     ('person_by_id', lambda s: accounts.person_by_id(s, PUBLIC), ('uq_users_id',), (USERS,)),
+    (
+        'person_by_id_locked',
+        lambda s: accounts.person_by_id(s, PUBLIC, lock=True),
+        ('uq_users_id',),
+        (USERS,),
+    ),
     ('user_key_of', lambda s: accounts.user_key_of(s, PUBLIC), ('uq_users_id',), (USERS,)),
     (
         'passkey_counts',
@@ -176,23 +189,28 @@ CASES: tuple[tuple[str, Any, tuple[str, ...], tuple[str, ...]], ...] = (
     ),
     (
         'schedule_deletion',
-        lambda s: accounts.schedule_deletion(s, USER, NOW, LATER),
+        lambda s: account_deletion.schedule_deletion(s, USER, NOW, LATER),
         ('pk_users',),
         (USERS,),
     ),
     (
         'cancel_deletion',
-        lambda s: accounts.cancel_deletion(s, USER, 'active', NOW),
+        lambda s: account_deletion.cancel_deletion(s, USER, 'active', NOW),
         ('pk_users',),
         (USERS,),
     ),
     (
         'people_due_for_deletion',
-        lambda s: accounts.people_due_for_deletion(s, NOW, 50),
+        lambda s: account_deletion.people_due_for_deletion(s, NOW, 50),
         ('ix_users_delete_after',),
         (USERS,),
     ),
-    ('tombstone_user', lambda s: accounts.tombstone_user(s, USER, NOW), ('pk_users',), (USERS,)),
+    (
+        'tombstone_user',
+        lambda s: account_deletion.tombstone_user(s, USER, NOW),
+        ('pk_users',),
+        (USERS,),
+    ),
     (
         'passkey_page',
         lambda s: accounts.passkey_page(s, USER, limit=20, after=(NOW, 5)),

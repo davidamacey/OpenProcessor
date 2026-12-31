@@ -129,6 +129,9 @@ WRITING_KINDS = sorted(name for name, kind in KINDS.items() if kind.writes_store
 def test_the_kinds_that_write_the_store_are_declared() -> None:
     assert {'library_print_export', 'library_print_sweep', 'library_zip'} <= set(WRITING_KINDS)
     assert set(OTHER_STORE_WRITERS) <= set(WRITING_KINDS)
+    # A project delete removes the export folders and `current` link the front's erasure leaves
+    # behind, with `shutil.rmtree`, which the call scan below does not see.
+    assert 'project_delete' in WRITING_KINDS
 
 
 @pytest.mark.parametrize('kind', WRITING_KINDS)

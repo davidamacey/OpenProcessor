@@ -224,6 +224,8 @@ def test_export_yolo_response_keeps_every_key() -> None:
         'images_with_unlabeled_items': 0,
         'images_dropped_not_fully_labeled': 0,
         'skipped_items': {'no_image_id': 0, 'no_usable_box_or_class': 0},
+        'images_not_copied': 0,
+        'warning': None,
         'collapse_near_duplicates': False,
         'started_at': None,
         'finished_at': 't',

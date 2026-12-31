@@ -142,6 +142,11 @@ the trainer's own run folder, the slideshow render and music folders, and logs a
   bucket ([S3 CORS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/cors.html)). Allow the origin of
   your frontend, the methods `POST` and `PUT`, and `ExposeHeaders: ETag`: the browser must read each
   part's `ETag`, and the upload stops without it.
+- **The web app's policy.** With direct upload on, Cropwright's server adds the bucket's address to its
+  Content Security Policy (`connect-src`): the public endpoint, else the storage endpoint, else the Amazon S3
+  host names of the bucket and region. Name the endpoint by host name or IPv4 address (the server refuses
+  to start on an IPv6 address, which browsers do not match in a policy), and restart Cropwright after a
+  change.
 
 ## Put the databases on SSD or NVMe (`OP_DATA_DIR`)
 

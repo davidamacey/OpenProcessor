@@ -45,11 +45,13 @@ PYTHON_SERVICES = (
 # The services that write exports (api-py) or training run files (api-py: the snapshot; the trainer)
 # and the prepared video versions (kind `video`) of the two media workers (the analysis worker keeps the stills
 # of a video's faces and poster under the same kind), and the files a restore puts back
-# (`restic restore --overwrite never`, only keys the store lacks) by the backup worker, and the library worker's
+# (`restic restore --overwrite never`, only keys the store lacks) by the backup worker, the export folders a
+# project delete removes by the jobs worker, and the library worker's
 # exports (the zip and the print export write them, the print sweep deletes them;
 # tests/compose/test_store_write_policy.py derives the writing job kinds from the code).
 STORE_WRITERS = (
     'api-py',
+    'jobs-worker',
     'curation-trainer',
     'media-remux-worker',
     'media-transcode-worker',
@@ -135,9 +137,17 @@ def test_every_store_user_names_the_store_url(name: str) -> None:
     assert env(_services()[name])['OP_STORAGE_URL'] == STORE_URL
 
 
+# The web server names the bucket's address in its content security policy and never calls the
+# bucket itself: it reads the address settings and holds no credential.
+POLICY_ONLY = ('cropwright',)
+
+
 def _store_services() -> dict[str, dict[str, Any]]:
-    """Every service that carries OP_STORAGE_URL, computed from the parsed file."""
-    return {n: s for n, s in _services().items() if 'OP_STORAGE_URL' in env(s)}
+    """Every service that carries OP_STORAGE_URL, computed from the parsed file, but for the one
+    that only names it."""
+    return {
+        n: s for n, s in _services().items() if 'OP_STORAGE_URL' in env(s) and n not in POLICY_ONLY
+    }
 
 
 # The settings every store service lists (Compose: variable interpolation with a default,
@@ -222,6 +232,19 @@ def test_cropwright_keeps_its_read_only_store_mount_and_gets_no_credentials() ->
     service = _services()['cropwright']
     assert mounts(service)['/data/store']['read_only']
     assert CREDENTIAL_DIR not in mounts(service)
+
+
+def test_cropwright_is_told_where_a_direct_upload_goes() -> None:
+    found = env(_services()['cropwright'])
+    lines = {
+        **{
+            k: BUCKET_LINES[k]
+            for k in ('OP_STORAGE_URL', 'OP_STORAGE_S3_ENDPOINT', 'OP_STORAGE_S3_REGION')
+        },
+        **EXTRA_LINES['api-py'],
+    }
+    assert {name: found.get(name) for name in lines} == lines
+    assert not [name for name in found if 'ACCESS_KEY' in name]
 
 
 def test_no_other_service_mounts_the_credentials() -> None:

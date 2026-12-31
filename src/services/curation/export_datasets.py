@@ -61,6 +61,7 @@ def dataset_row(
         # this field existed serve null, never a fabricated 0.
         'class_count': meta.get('class_count'),
         'classes_with_objects': meta.get('classes_with_objects'),
+        'images_not_copied': meta.get('images_not_copied'),
         'is_current': is_current,
     }
 

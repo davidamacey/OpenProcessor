@@ -237,6 +237,83 @@ describe('content security policy', () => {
     });
   }
 
+  describe('direct upload to the bucket', () => {
+    const on = { OP_UPLOAD_DIRECT: 'true', OP_STORAGE_URL: 's3://my-photos' };
+    const tiles = 'https://tile.openstreetmap.org';
+    const connect = (env: Record<string, string>) =>
+      directive(policy(env), 'connect-src');
+
+    it.each([
+      ['unset', { OP_STORAGE_URL: 's3://my-photos' }],
+      ['off', { ...on, OP_UPLOAD_DIRECT: 'false' }],
+      ['on with local folders', { ...on, OP_STORAGE_URL: 'file:///data/store' }],
+    ])('adds nothing while it is %s', (_name, env) => {
+      expect(
+        connect({ OP_STORAGE_S3_PUBLIC_ENDPOINT: 'https://files.example.org', ...env }),
+      ).toBe(`connect-src 'self' ${tiles}`);
+    });
+
+    it('allows the public address the browser sends to, port included', () => {
+      const env = {
+        ...on,
+        OP_STORAGE_S3_ENDPOINT: 'http://s3-local:9000',
+        OP_STORAGE_S3_PUBLIC_ENDPOINT: 'http://files.example.org:4614/',
+      };
+      expect(connect(env)).toBe(
+        `connect-src 'self' ${tiles} http://files.example.org:4614`,
+      );
+      expect(directive(policy(env), 'img-src')).not.toContain('files.example.org');
+    });
+
+    it('takes the store endpoint when no public one is set', () => {
+      expect(
+        connect({ ...on, OP_STORAGE_S3_ENDPOINT: 'https://192.0.2.7:9000/s3' }),
+      ).toBe(`connect-src 'self' ${tiles} https://192.0.2.7:9000`);
+    });
+
+    // Amazon S3, no endpoint: the signed address names the bucket in the host for a DNS name, and
+    // the path for one with a dot; a new bucket's global name may redirect to the regional one.
+    it.each([
+      [
+        'us-east-1 by default',
+        {},
+        'https://my-photos.s3.amazonaws.com https://my-photos.s3.us-east-1.amazonaws.com',
+      ],
+      [
+        'another region',
+        { OP_STORAGE_S3_REGION: 'eu-south-1' },
+        'https://my-photos.s3.amazonaws.com https://my-photos.s3.eu-south-1.amazonaws.com',
+      ],
+      [
+        'a China region',
+        { OP_STORAGE_S3_REGION: 'cn-north-1' },
+        'https://my-photos.s3.cn-north-1.amazonaws.com.cn',
+      ],
+      [
+        'a bucket name with a dot',
+        { OP_STORAGE_URL: 's3://my.photos', OP_STORAGE_S3_REGION: 'eu-west-2' },
+        'https://s3.amazonaws.com https://s3.eu-west-2.amazonaws.com',
+      ],
+    ])('names the Amazon S3 hosts for %s', (_name, env, hosts) => {
+      expect(connect({ ...on, ...env })).toBe(`connect-src 'self' ${tiles} ${hosts}`);
+    });
+
+    it.each([
+      ['OP_STORAGE_S3_PUBLIC_ENDPOINT', 'https://files;x'],
+      ['OP_STORAGE_S3_PUBLIC_ENDPOINT', 'https://files.example.org"'],
+      ['OP_STORAGE_S3_PUBLIC_ENDPOINT', 'files.example.org'],
+      // Browsers do not match an IPv6 address written in a policy.
+      ['OP_STORAGE_S3_ENDPOINT', 'http://[::1]:9000'],
+      ['OP_STORAGE_URL', 's3://my photos'],
+      ['OP_STORAGE_S3_REGION', 'eu west'],
+      ['OP_UPLOAD_DIRECT', 'maybe'],
+    ])('refuses %s=%s', (name, value) => {
+      const r = render({ ...on, [name]: value });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain(name);
+    });
+  });
+
   it('is sent on the app document; the share pages carry their own, without a third-party origin', () => {
     const locs = locations(nginxConf);
     expect(locs.get('= /index.html')).toContain('include /etc/nginx/edge.d/csp.conf;');

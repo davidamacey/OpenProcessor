@@ -14,6 +14,11 @@ title: Export
 - An option to export only images whose every object is labeled, with the
   served partial-frame counts shown when present.
 
+An export is one request, answered when the whole dataset is written. The web server waits ten
+minutes for it, and a browser may give up sooner. If no answer comes back, the screen says that the
+server may still be working: do not start the export again, look for it in the dataset versions on
+the Train page after a while (reload the page).
+
 Every count is the server's own — a field the backend hasn't started
 recording yet renders as "—", never a misleading 0.
 

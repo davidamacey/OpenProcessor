@@ -55,6 +55,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import shutil
 import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -74,7 +75,11 @@ from src.services.curation.export_current import (
     flip_current,
     publish_export,
 )
-from src.services.curation.export_images import copy_export_images, select_export_images
+from src.services.curation.export_images import (
+    copy_export_images,
+    image_file_stem,
+    select_export_images,
+)
 from src.services.curation.export_models import (
     ARTIFACT_FILENAMES,
     ExportPreview,
@@ -87,7 +92,11 @@ from src.services.curation.export_negatives import (
     plan_multi_class_negatives,
     write_negative_frames,
 )
-from src.services.curation.export_readiness import NO_VALIDATED_ITEMS_REASON, NothingToExportError
+from src.services.curation.export_readiness import (
+    NO_VALIDATED_ITEMS_REASON,
+    NothingToExportError,
+    no_pictures_reason,
+)
 from src.services.curation.export_retention import prune_exports_after_write
 from src.services.curation.export_rows import dense_class_names, manifest_to_rows, to_dense_ids
 from src.services.curation.export_split import (
@@ -105,11 +114,12 @@ from src.services.curation.export_support import (
     export_store,
     exports_key,
     frozen_test_sha_of,
+    has_picture,
     label_content_sha,
+    plan_picture,
 )
 from src.services.curation.export_test_split import eval_summary
 from src.services.curation.export_writers import (
-    WrittenLabels,
     class_split_rows,
     source_frozen_manifest,
     write_data_yaml,
@@ -124,7 +134,6 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
 
     from src.domain.item_filter import ItemFilter
-    from src.domain.results import RegistrySnapshot
     from src.services.curation.export_images import _ExportImage
     from src.services.curation.export_source import ExportSource
 
@@ -313,42 +322,63 @@ class GenericYoloExportService:
                 pinned=pins_from_rows(split_rows, split_mode),
             )
 
-            written = write_image_labels(
-                images,
-                item_split,
-                names=names,
-                labels_root=labels_root,
-                images_root=images_root,
-                copy_images=copy_images,
-            )
-            negatives_written = 0
+            negatives: list[tuple[NegativeFrame, str]] = []
             negatives_skipped_partial = 0
-            kept_photo_keys = {
-                o.photo_key for image in images for o in image.objects if o.photo_key is not None
-            }
             if include_negative_frames:
-                negatives_written, negatives_skipped_partial, negative_keys = self._write_negatives(
+                negatives, negatives_skipped_partial = plan_multi_class_negatives(
                     selected.negatives,
-                    images,
-                    names,
-                    snapshot_of(selected.registry_file.classes),
-                    written,
-                    labels_root=labels_root,
-                    images_root=images_root,
+                    registry=snapshot_of(selected.registry_file.classes),
+                    exported_class_names={
+                        names[o.export_class_id] for im in images for o in im.objects
+                    },
+                    already_exported={im.image_id for im in images},
                     split_mode=split_mode,
                     seed=seed,
-                    copy_images=copy_images,
+                    train_ratio=self.profile.train_ratio,
+                    val_ratio=self.profile.val_ratio,
                 )
-                kept_photo_keys |= negative_keys
 
+            # The pictures first: only an image whose picture is there gets a label file.
+            image_jobs = {}
+            if copy_images:
+                planned = [
+                    (im.image_id, im.image_path, item_split[im.objects[0].item_id]) for im in images
+                ]
+                planned += [(f.image_id, f.image_path, split) for f, split in negatives]
+                image_jobs = {
+                    image_id: plan_picture(
+                        image_path, images_root / split, image_file_stem(image_id), image_id
+                    )
+                    for image_id, image_path, split in planned
+                }
             image_copy_stats = await copy_export_images(
-                written.image_jobs,
+                [job for job in image_jobs.values() if job is not None],
                 resize_mode=resize_mode,
                 image_size=image_size,
                 max_workers=max_image_workers,
                 # Read once per export: a `drop` project's byte copies lose their embedded GPS.
                 strip_gps=self._location_policy is None or await self._location_policy() == 'drop',
             )
+            selected_images, selected_count = len(images), len(images) + len(negatives)
+            if copy_images:
+                images = [im for im in images if has_picture(image_jobs[im.image_id])]
+                negatives = [n for n in negatives if has_picture(image_jobs[n[0].image_id])]
+            images_not_copied = selected_count - len(images) - len(negatives)
+            if selected_images and not images:
+                await asyncio.to_thread(shutil.rmtree, resolved_export_dir)
+                raise NothingToExportError(no_pictures_reason(selected_images))
+
+            written = write_image_labels(images, item_split, names=names, labels_root=labels_root)
+            negatives_written = write_negative_frames(
+                negatives,
+                labels_root=labels_root,
+                split_counts=written.counts,
+                test_stems=written.test_stems,
+            )
+            kept_photo_keys = {
+                o.photo_key for image in images for o in image.objects if o.photo_key is not None
+            }
+            kept_photo_keys |= {f.photo_key for f, _ in negatives if f.photo_key is not None}
 
             # Computed AFTER every label file is on disk — hashes what was
             # actually written (frames, splits, boxes), plus the ordered class
@@ -384,6 +414,7 @@ class GenericYoloExportService:
                 'test_label_sha': test_label_sha,
                 'image_count': len(images) + negatives_written,
                 'negative_images': negatives_written,
+                'images_not_copied': images_not_copied,
                 'negative_frames_skipped_partial': negatives_skipped_partial,
                 **split_stats.to_manifest(split_mode),
                 **source_frozen_manifest(written.test_stems),
@@ -434,9 +465,11 @@ class GenericYoloExportService:
                 photo_keys=kept_photo_keys,
             )
 
-            await asyncio.to_thread(
-                flip_current, export_store(), exports_key('current'), resolved_export_dir.name
-            )
+            # An export with pictures missing never becomes the one a training reads by default.
+            if not images_not_copied:
+                await asyncio.to_thread(
+                    flip_current, export_store(), exports_key('current'), resolved_export_dir.name
+                )
             await self._prune_old_exports()
 
             return ExportResult(
@@ -455,6 +488,7 @@ class GenericYoloExportService:
                 images_with_unlabeled_items=partial['images_with_unlabeled_items'],
                 images_dropped_not_fully_labeled=partial['images_dropped_not_fully_labeled'],
                 skipped_items=skipped_items,
+                images_not_copied=images_not_copied,
             )
         finally:
             await asyncio.to_thread(discard_build, resolved_export_dir)
@@ -571,44 +605,6 @@ class GenericYoloExportService:
                 f'{len(manifest)} validated items, but none has a box and a class id'
             )
         return rows, skipped_items, photo_items
-
-    def _write_negatives(
-        self,
-        frames: list[NegativeFrame],
-        images: list[_ExportImage],
-        names: list[str],
-        registry: RegistrySnapshot,
-        written: WrittenLabels,
-        *,
-        labels_root: Path,
-        images_root: Path,
-        split_mode: SplitMode,
-        seed: int,
-        copy_images: bool,
-    ) -> tuple[int, int, set[int]]:
-        """Reviewed-negative frames as empty labels; returns ``(written, skipped_partial,
-        photo keys of the frames written)``."""
-        planned, skipped_partial = plan_multi_class_negatives(
-            frames,
-            registry=registry,
-            exported_class_names={names[o.export_class_id] for im in images for o in im.objects},
-            already_exported={im.image_id for im in images},
-            split_mode=split_mode,
-            seed=seed,
-            train_ratio=self.profile.train_ratio,
-            val_ratio=self.profile.val_ratio,
-        )
-        negatives_written = write_negative_frames(
-            planned,
-            labels_root=labels_root,
-            images_root=images_root,
-            split_counts=written.counts,
-            test_stems=written.test_stems,
-            image_jobs=written.image_jobs,
-            copy_images=copy_images,
-        )
-        keys = {frame.photo_key for frame, _ in planned if frame.photo_key is not None}
-        return negatives_written, skipped_partial, keys
 
     async def _prune_old_exports(self) -> None:
         # ST-4: best-effort keep-last prune of auto-named export dirs.

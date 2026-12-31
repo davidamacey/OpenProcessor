@@ -39,8 +39,11 @@ export function datasetLabel(d: ExportDataset): string {
   const tag = d.version_tag ? ` · ${d.version_tag}` : '';
   const samp = d.sampling === 'stratified_even' ? ' · sampled' : '';
   const cur = d.is_current ? ' · current' : '';
+  const out = d.images_not_copied
+    ? ` · ${d.images_not_copied.toLocaleString()} left out`
+    : '';
   const when = d.exported_at ? d.exported_at.slice(0, 16).replace('T', ' ') : '';
-  return `${d.export_name} (${n} imgs${samp}${tag}${cur}) ${when}`.trim();
+  return `${d.export_name} (${n} imgs${out}${samp}${tag}${cur}) ${when}`.trim();
 }
 
 export function checkSeverityClass(s: PreflightCheck['severity']): string {
@@ -54,9 +57,21 @@ export function checkSeverityClass(s: PreflightCheck['severity']): string {
   }
 }
 
-/** The dataset picker's first option: the newest export, by its served time. */
-export function latestExportLabel(exportedAt: string | null | undefined): string {
+/** Whether an export newer than the current one left images out: `current` moves only to
+ *  a complete export, so the current one is then not the latest. */
+export function newerExportLeftImagesOut(datasets: ExportDataset[]): boolean {
+  const current = datasets.find((d) => d.is_current)?.exported_at ?? '';
+  return datasets.some((d) => !!d.images_not_copied && (d.exported_at ?? '') > current);
+}
+
+/** The dataset picker's first option: the current export, by its served time. */
+export function latestExportLabel(
+  exportedAt: string | null | undefined,
+  newerLeftOut = false,
+): string {
+  const at = exportedAt ? ` · ${exportedAt.slice(0, 16).replace('T', ' ')}` : '';
+  if (!newerLeftOut) return `Latest export${at}`;
   return exportedAt
-    ? `Latest export · ${exportedAt.slice(0, 16).replace('T', ' ')}`
-    : 'Latest export';
+    ? `Last complete export${at} (a newer one left images out)`
+    : 'No complete export (the newest left images out)';
 }

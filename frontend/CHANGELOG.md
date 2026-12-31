@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An export that left images out is marked in the dataset picker, and an older export is no longer shown as the latest one without saying so.
+- A person's deletion is no longer offered as cancelable once the time to cancel is over, and the Users screen says what an unfinished deletion is waiting on.
+- Direct upload to a bucket is no longer blocked by the page's content security policy.
+- An export that had to leave images out now says how many and what to do, and is not shown as complete.
+- A large export no longer shows "failed" while the server is still writing it: the web server waits ten minutes for the two export builds (it was two), and when no answer comes back the screen says the server may still be working and where the export will appear. An export that is refused no longer leaves the progress dialog saying the earlier one completed.
 - The tests of the nginx configuration remove their temporary folders.
 - The Detector label on the processing screen no longer spans the whole row (its press area was 22 px high, under the 24 px target); only the words are pressed.
 

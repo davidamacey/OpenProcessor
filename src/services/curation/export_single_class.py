@@ -47,6 +47,7 @@ import asyncio
 import hashlib
 import json
 import random
+import shutil
 from collections import defaultdict
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -69,7 +70,7 @@ from src.services.curation.export_models import (
     SingleClassExportResult,
     SplitCounts,
 )
-from src.services.curation.export_readiness import NothingToExportError
+from src.services.curation.export_readiness import NothingToExportError, no_pictures_reason
 from src.services.curation.export_single_class_rows import ImageMode, RowCollector, _FrameRow
 from src.services.curation.export_split import (
     SplitStats,
@@ -77,9 +78,7 @@ from src.services.curation.export_split import (
     stratified_split_with_stats,
 )
 from src.services.curation.export_support import (
-    ImageJob,
     _code_sha,
-    _resolve_source_path,
     atomic_write_text,
     claim_export_dir,
     even_stratified_sample,
@@ -87,7 +86,9 @@ from src.services.curation.export_support import (
     export_store,
     exports_key,
     frozen_test_sha_of,
+    has_picture,
     label_content_sha,
+    plan_picture,
     source_frozen_test_sha,
 )
 from src.services.curation.export_test_split import eval_summary
@@ -225,19 +226,6 @@ class SingleClassExportService:
         if collapse_near_duplicates:
             rows, dedup_stats = await collapse_rows(rows)
 
-        n_pos = sum(1 for r in rows if r.is_positive)
-        n_bg = len(rows) - n_pos
-        n_hard_neg = sum(1 for r in rows if not r.is_positive and r.is_hard_negative)
-        if n_pos == 0:
-            # A background-only dataset cannot train a detector. Surface it
-            # loudly here AND in the manifest, so an operator notices before
-            # committing GPU hours to a doomed run.
-            logger.warning(
-                'single_class_export_zero_positives',
-                background_images=n_bg,
-                hard_negative_images=n_hard_neg,
-            )
-
         export_key = claim_export_dir(
             self._exports_key(),
             self._exports_key(export_name) if export_name else None,
@@ -252,15 +240,47 @@ class SingleClassExportService:
             splits, split_stats = self._assign_splits(
                 rows, seed=seed, skip_test_split=skip_test_split
             )
-            counts, stratum_distribution, image_jobs = self._write_labels(
-                rows, splits, resolved_dir, copy_images=copy_images
-            )
+            # The pictures first: only a frame whose picture is there gets a label file.
+            image_jobs = {}
+            if copy_images:
+                image_jobs = {
+                    r.item_id: plan_picture(
+                        r.image_path,
+                        resolved_dir / 'images' / splits[r.item_id],
+                        r.item_id,
+                        r.image_id,
+                        suffix='.jpg',
+                        box=r.crop_norm,
+                    )
+                    for r in rows
+                }
             image_copy_stats = await copy_single_class_images(
-                image_jobs,
+                [job for job in image_jobs.values() if job is not None],
                 max_workers=self.max_image_workers,
                 img_max_side=img_max_side,
                 copy_images=copy_images,
             )
+            selected_count = len(rows)
+            if copy_images:
+                rows = [r for r in rows if has_picture(image_jobs[r.item_id])]
+            images_not_copied = selected_count - len(rows)
+            if selected_count and not rows:
+                await asyncio.to_thread(shutil.rmtree, resolved_dir)
+                raise NothingToExportError(no_pictures_reason(selected_count))
+
+            n_pos = sum(1 for r in rows if r.is_positive)
+            n_bg = len(rows) - n_pos
+            n_hard_neg = sum(1 for r in rows if not r.is_positive and r.is_hard_negative)
+            if n_pos == 0:
+                # A background-only dataset cannot train a detector. Surface it
+                # loudly here AND in the manifest, so an operator notices before
+                # committing GPU hours to a doomed run.
+                logger.warning(
+                    'single_class_export_zero_positives',
+                    background_images=n_bg,
+                    hard_negative_images=n_hard_neg,
+                )
+            counts, stratum_distribution = self._write_labels(rows, splits, resolved_dir)
 
             atomic_write_text(
                 resolved_dir / STRATUM_MAP_FILENAME,
@@ -318,6 +338,7 @@ class SingleClassExportService:
                 'stratum_count': len(stratum_distribution),
                 'image_count': counts.train + counts.val + counts.test,
                 'image_copy': image_copy_stats,
+                'images_not_copied': images_not_copied,
                 # that the readings were asked for, never a reading
                 'include_plate_text': include_plate_text,
                 **split_stats.to_manifest(self.profile.split_mode),
@@ -343,12 +364,14 @@ class SingleClassExportService:
                 photo_keys={r.photo_key for r in rows if r.photo_key is not None},
             )
 
-            await asyncio.to_thread(
-                flip_current,
-                export_store(),
-                self._exports_key(self.profile.current_link_name),
-                resolved_dir.name,
-            )
+            # An export with pictures missing never becomes the one a training reads by default.
+            if not images_not_copied:
+                await asyncio.to_thread(
+                    flip_current,
+                    export_store(),
+                    self._exports_key(self.profile.current_link_name),
+                    resolved_dir.name,
+                )
 
             logger.info(
                 'single_class_export_done',
@@ -369,6 +392,7 @@ class SingleClassExportService:
                 background_images=n_bg,
                 started_at=started.isoformat(),
                 finished_at=finished.isoformat(),
+                images_not_copied=images_not_copied,
             )
         finally:
             await asyncio.to_thread(discard_build, resolved_dir)
@@ -484,37 +508,19 @@ class SingleClassExportService:
     # ----------------------------------------------------------------- write
 
     def _write_labels(
-        self,
-        rows: list[_FrameRow],
-        splits: dict[str, str],
-        export_dir: Path,
-        *,
-        copy_images: bool,
-    ) -> tuple[SplitCounts, dict[str, dict[str, int]], list[ImageJob]]:
+        self, rows: list[_FrameRow], splits: dict[str, str], export_dir: Path
+    ) -> tuple[SplitCounts, dict[str, dict[str, int]]]:
         counts = SplitCounts()
         distribution: dict[str, dict[str, int]] = defaultdict(
             lambda: {'train': 0, 'val': 0, 'test': 0}
         )
-        image_jobs: list[ImageJob] = []
         for row in rows:
             split = splits[row.item_id]
             label_path = export_dir / 'labels' / split / f'{row.item_id}.txt'
             label_path.write_text(render_label(row.boxes), encoding='utf-8')
             setattr(counts, split, getattr(counts, split) + 1)
             distribution[row.stratum][split] += 1
-            if not copy_images:
-                continue
-            src_path = _resolve_source_path(row.image_path)
-            if src_path is None:
-                logger.warning(
-                    'single_class_export_source_unresolved',
-                    item_id=row.item_id,
-                    image_path=row.image_path,
-                )
-                continue
-            dest = export_dir / 'images' / split / f'{row.item_id}.jpg'
-            image_jobs.append(ImageJob(str(src_path), str(dest), row.image_id, row.crop_norm))
-        return counts, dict(distribution), image_jobs
+        return counts, dict(distribution)
 
 
 def resolve_current_single_class_dir(profile: SingleClassExportProfile) -> Path:

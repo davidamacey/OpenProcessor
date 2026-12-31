@@ -129,8 +129,9 @@ def current_artifact_key(artifact: str) -> str:
 
 def publish_export(folder: Path, key: str, *, replace: bool) -> None:
     """With a bucket, send the finished ``folder`` under ``key``, manifest last. ``replace`` (a
-    name the person chose) first deletes what the bucket already holds under it, so the bucket copy
-    equals the folder. A failed upload deletes what was sent, best effort, and raises. A local
+    name the person chose) first deletes what the bucket already holds under it (what a crashed
+    upload left, since a finished export keeps its name), so the bucket copy equals the folder. A
+    failed upload deletes what was sent, best effort, and raises. A local
     store has nothing to send: the folder is already where it lives."""
     store = export_store()
     if not store.remote(STORE_ROOT):

@@ -106,6 +106,19 @@ gateway_upstream() {
     printf '%s' "$value"
 }
 
+# The scheme, host and port of an http(s) URL for the content security policy, or a refusal: nothing
+# else may reach the configuration file. A source without a port means the scheme's default port; an
+# IPv6 address has no source that browsers match. https://www.w3.org/TR/CSP3/#framework-source-list
+policy_origin() {
+    var="$1"
+    origin="$(printf '%s' "$2" | sed -E 's#^(https?://[^/]+).*#\1#')"
+    if ! printf '%s' "$origin" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'; then
+        echo "[entrypoint] $var has a host this policy cannot name: $origin" >&2
+        exit 1
+    fi
+    printf '%s' "$origin"
+}
+
 mkdir -p "$GATEWAY_DIR"
 rm -f "$GATEWAY_DIR/gateway-subpaths.conf"
 if [ "$GATEWAY_ON" != 1 ]; then
@@ -198,16 +211,62 @@ printf '%s' "$REAL_IP" > "$EDGE_DIR/real-ip.conf"
 TILE_URL="${OP_MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}"
 case "$TILE_URL" in
     /*) TILE_ORIGIN="" ;;
-    http://* | https://*) TILE_ORIGIN="$(printf '%s' "$TILE_URL" | sed -E 's#^(https?://[^/]+).*#\1#')" ;;
+    http://* | https://*) TILE_ORIGIN="$(policy_origin OP_MAP_TILE_URL "$TILE_URL")" ;;
     *)
         echo "[entrypoint] OP_MAP_TILE_URL must be a path or an http(s) URL, got: $TILE_URL" >&2; exit 1
         ;;
 esac
-if [ -n "$TILE_ORIGIN" ] && ! printf '%s' "$TILE_ORIGIN" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'; then
-    echo "[entrypoint] OP_MAP_TILE_URL has a host this policy cannot name: $TILE_ORIGIN" >&2
-    exit 1
+
+# Direct upload: the browser sends each file to the bucket itself, at the address the API signs
+# (src/services/curation/direct_upload.py), so that address joins connect-src. Off, or a store in
+# local folders: nothing is added.
+UPLOAD_ORIGINS=""
+case "$(printf '%s' "${OP_UPLOAD_DIRECT:-}" | tr 'A-Z' 'a-z')" in
+    1 | true | yes | on) DIRECT_ON=1 ;;
+    '' | 0 | false | no | off) DIRECT_ON=0 ;;
+    *)
+        echo "[entrypoint] OP_UPLOAD_DIRECT must be true/false (1, true, yes, on / 0, false, no, off), got: ${OP_UPLOAD_DIRECT}" >&2
+        exit 1
+        ;;
+esac
+case "${OP_STORAGE_URL:-}" in
+    s3://*) ;;
+    *) DIRECT_ON=0 ;;
+esac
+if [ "$DIRECT_ON" = 1 ]; then
+    if [ -n "${OP_STORAGE_S3_PUBLIC_ENDPOINT:-}" ]; then
+        UPLOAD_ORIGINS=" $(policy_origin OP_STORAGE_S3_PUBLIC_ENDPOINT "$OP_STORAGE_S3_PUBLIC_ENDPOINT")"
+    elif [ -n "${OP_STORAGE_S3_ENDPOINT:-}" ]; then
+        UPLOAD_ORIGINS=" $(policy_origin OP_STORAGE_S3_ENDPOINT "$OP_STORAGE_S3_ENDPOINT")"
+    else
+        # Amazon S3. https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html
+        BUCKET="${OP_STORAGE_URL#s3://}"
+        REGION="${OP_STORAGE_S3_REGION:-us-east-1}"
+        if ! printf '%s' "$BUCKET" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+            echo "[entrypoint] OP_STORAGE_URL must be s3://<bucket>, got: $OP_STORAGE_URL" >&2
+            exit 1
+        fi
+        if ! printf '%s' "$REGION" | grep -Eq '^[a-z0-9-]+$'; then
+            echo "[entrypoint] OP_STORAGE_S3_REGION is not a region name, got: $REGION" >&2
+            exit 1
+        fi
+        # The signer names the global host; S3 may answer it with a redirect to the regional one,
+        # which the policy must allow too.
+        case "$REGION" in
+            cn-*) S3_HOSTS="s3.$REGION.amazonaws.com.cn" ;;
+            *) S3_HOSTS="s3.amazonaws.com s3.$REGION.amazonaws.com" ;;
+        esac
+        # A DNS name goes in front of the host; one with a dot or a capital stays in the path.
+        BUCKET_HOST=""
+        if printf '%s' "$BUCKET" | grep -Eq '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$'; then
+            BUCKET_HOST="$BUCKET."
+        fi
+        for host in $S3_HOSTS; do
+            UPLOAD_ORIGINS="$UPLOAD_ORIGINS https://$BUCKET_HOST$host"
+        done
+    fi
 fi
-sed "s|__MAP_TILE_ORIGIN__|${TILE_ORIGIN}|g" "$CSP_SNIPPET" > "$EDGE_DIR/csp.conf"
+sed "s|__MAP_TILE_ORIGIN__|${TILE_ORIGIN}|g; s|__UPLOAD_ORIGINS__|${UPLOAD_ORIGINS}|g" "$CSP_SNIPPET" > "$EDGE_DIR/csp.conf"
 
 find /usr/share/nginx/html -type f \( -name '*.js' -o -name '*.html' -o -name 'robots.txt' \) \
     -exec sed -i "s|__RUNTIME__|${TARGET_URL}|g; s|__INGEST_MAX_REQUEST_MB__|${INGEST_MAX_REQUEST_MB}|g; s|__DATASET_UPLOAD_MAX_MB__|${DATASET_UPLOAD_MAX_MB}|g" {} +

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.services.curation.export_images import image_file_stem
 from src.services.curation.export_split import SPLITS
-from src.services.curation.export_support import ImageJob, _resolve_source_path, hash_split
+from src.services.curation.export_support import hash_split
 
 
 if TYPE_CHECKING:
@@ -121,14 +121,11 @@ def write_negative_frames(
     planned: Iterable[tuple[NegativeFrame, str]],
     *,
     labels_root: Path,
-    images_root: Path,
     split_counts: Any,
     test_stems: list[tuple[str | None, str]],
-    image_jobs: list[ImageJob],
-    copy_images: bool,
 ) -> int:
-    """Write one empty label file per planned frame (and queue its image
-    copy); returns how many were written. ``split_counts`` is the exporter's
+    """Write one empty label file per planned frame; returns how many were
+    written. ``split_counts`` is the exporter's
     per-split image counter, ``test_stems`` its ``(import_source_stem, own
     stem)`` list for ``source_frozen_test_sha``."""
     written = 0
@@ -139,11 +136,6 @@ def write_negative_frames(
         written += 1
         if split == 'test':
             test_stems.append((frame.import_source_stem, stem))
-        if copy_images:
-            src_path = _resolve_source_path(frame.image_path)
-            if src_path is not None:
-                dest = images_root / split / f'{stem}{src_path.suffix or ".jpg"}'
-                image_jobs.append(ImageJob(str(src_path), str(dest), frame.image_id))
     return written
 
 

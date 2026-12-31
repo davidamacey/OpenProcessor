@@ -1045,7 +1045,8 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - *engine-client-secret
       - openprocessor-state:/var/lib/openprocessor
-      - openprocessor-store:/data/store:ro
+      # Read-write: a project delete (a job) removes the project's export folders.
+      - openprocessor-store:/data/store
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
@@ -2368,6 +2369,13 @@ services:
       - OP_TLS_HSTS=${OP_TLS_HSTS:-false}
       - OP_TRUSTED_PROXIES=${OP_TRUSTED_PROXIES:-}
       - OP_MAP_TILE_URL=${OP_MAP_TILE_URL:-}
+      # Direct upload (OP_UPLOAD_DIRECT) sends files from the browser to the bucket: its address joins
+      # the content security policy's connect-src.
+      - OP_UPLOAD_DIRECT=${OP_UPLOAD_DIRECT:-false}
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_PUBLIC_ENDPOINT=${OP_STORAGE_S3_PUBLIC_ENDPOINT:-}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
     ports:
       # A UI: OP_CROPWRIGHT_BIND_ADDRESS opens just this one to a LAN (the installer's default for
       # homelabs), OP_UI_BIND_ADDRESS opens it with the other UIs, and the API stays on loopback.

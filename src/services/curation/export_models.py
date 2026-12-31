@@ -115,6 +115,7 @@ class ExportResult:
     images_with_unlabeled_items: int = 0
     images_dropped_not_fully_labeled: int = 0
     skipped_items: dict[str, int] = field(default_factory=dict)
+    images_not_copied: int = 0
 
     @property
     def export_name(self) -> str:
@@ -189,6 +190,7 @@ class SingleClassExportResult:
     background_images: int
     started_at: str
     finished_at: str
+    images_not_copied: int = 0
 
     @property
     def export_name(self) -> str:

@@ -41,6 +41,7 @@
 
   function more(user: AdminUserView): MenuItem[] {
     if (user.state === 'deleting') {
+      if (!user.delete_cancellable) return [];
       return [
         {
           id: 'restore',
@@ -107,6 +108,11 @@
       {row.role_label}
     {:else if col.id === 'state'}
       <Chip tone={TONE[row.state] ?? 'neutral'}>{row.state_label}</Chip>
+      {#if row.blocked_reason}
+        <span class="mt-1 block max-w-xs text-meta text-fg-2" data-testid="user-blocked">
+          {row.blocked_reason}
+        </span>
+      {/if}
     {:else if col.id === 'space'}
       <span>
         {formatBytes(row.used_bytes)}
