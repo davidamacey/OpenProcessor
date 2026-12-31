@@ -19,6 +19,7 @@ from src.services.labeling.vlm_labeler_core import (
 )
 from src.services.labeling.vlm_models import ItemCrop, VlmClassPrediction
 from src.services.labeling.vlm_prompts import proposal_denied
+from src.services.labeling.vlm_refusals import PictureSplit, refused_class
 from src.services.labeling.vlm_reply_parse import (
     _class_reply_entries,
     _normalize_confidence,
@@ -63,13 +64,15 @@ class ClassifyOps(VlmLabelerCore):
         # The TokenBucket (requests_per_second) is the
         # actual global rate limit.
         calls = self._plan_calls(crops, self.max_images_per_call)
-        chunk_results_list = await run_chunks(
-            [self._label_chunk(c, class_names, on_sheet=on_sheet) for c, on_sheet in calls]
+
+        async def send(chunk: list[ItemCrop], on_sheet: bool) -> list[VlmClassPrediction]:
+            return await self._label_chunk(chunk, class_names, on_sheet=on_sheet)
+
+        split = PictureSplit(send, refused_class)
+        chunk_results_list = await run_chunks([split.call(c, on_sheet) for c, on_sheet in calls])
+        return await split.settle(
+            [p for cr in chunk_results_list for p in cr], self.accepts_a_picture
         )
-        results: list[VlmClassPrediction] = []
-        for cr in chunk_results_list:
-            results.extend(cr)
-        return results
 
     async def _label_chunk(
         self,
@@ -293,22 +296,21 @@ class ClassifyOps(VlmLabelerCore):
         else:
             per_call = self.open_images_per_call
         calls = self._plan_calls(crops, per_call)
-        chunk_results_list = await run_chunks(
-            [
-                self._label_chunk_open(
-                    c,
-                    class_names,
-                    class_catalog=class_catalog,
-                    cluster_hint=cluster_hint,
-                    on_sheet=on_sheet,
-                )
-                for c, on_sheet in calls
-            ]
+
+        async def send(chunk: list[ItemCrop], on_sheet: bool) -> list[VlmClassPrediction]:
+            return await self._label_chunk_open(
+                chunk,
+                class_names,
+                class_catalog=class_catalog,
+                cluster_hint=cluster_hint,
+                on_sheet=on_sheet,
+            )
+
+        split = PictureSplit(send, refused_class)
+        chunk_results_list = await run_chunks([split.call(c, on_sheet) for c, on_sheet in calls])
+        return await split.settle(
+            [p for cr in chunk_results_list for p in cr], self.accepts_a_picture
         )
-        results: list[VlmClassPrediction] = []
-        for cr in chunk_results_list:
-            results.extend(cr)
-        return results
 
     async def _label_chunk_open(
         self,

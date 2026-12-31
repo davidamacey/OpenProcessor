@@ -853,8 +853,9 @@ stored document:
 | anything else, including `vlm_unmatched` and every validated class | `null` | `null` |
 
 `vlm_class_attempted_at` and `vlm_class_empty_reason` record when a VLM was
-last asked and why it gave no class: `no_answer`, `no_match`, `invalid_index`
-or `unparseable`; `null` when it answered. An empty answer leaves every class
+last asked and why it gave no class: `no_answer`, `no_match`, `invalid_index`,
+`unparseable` or `refused` (the provider refused the picture); `null` when it
+answered. An empty answer leaves every class
 field as it was. It is not `vlm_unmatched`, which means the VLM named a label
 outside the registry (carried in `vlm_raw_class`). Such items stay out of the
 VLM selectors for 24 hours.

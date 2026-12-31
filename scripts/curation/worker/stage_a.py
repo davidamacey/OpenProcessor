@@ -345,6 +345,8 @@ async def stage_a_vlm_visible(ctx: PipelineContext, consumer_id: int) -> None:
     the safety net. An empty response is no verdict: those crops are
     left pending and retried (never stamped "no region visible"), up
     to the no-verdict cap; at the cap they fail open to ``sam_q``.
+    After a failed combined call (``ctx.vlm_outage``) the question is not
+    asked until one succeeds.
     """
     vlm_visible_q = ctx.vlm_visible_q
     out_q = ctx.out_q
@@ -389,7 +391,13 @@ async def stage_a_vlm_visible(ctx: PipelineContext, consumer_id: int) -> None:
                     continue
                 region_crops.append(RegionCrop(crop_id=t.crop_id, jpeg_bytes=t.crop_jpeg))
 
-            verdicts = await _visibility_verdicts(rt, chunk, region_crops, consumer_id)
+            # While the project's combined call gets no usable answer, its answer to "is a region
+            # visible" is never used and would be paid for again after every pause: everyone
+            # counts as visible until a combined call gets through.
+            unasked = ctx.vlm_outage.last_reason(chunk[0].project.slug) is not None
+            verdicts = (
+                {} if unasked else await _visibility_verdicts(rt, chunk, region_crops, consumer_id)
+            )
 
             for i, t in enumerate(chunk):
                 structlog.contextvars.bind_contextvars(request_id=t.request_id)
@@ -398,7 +406,10 @@ async def stage_a_vlm_visible(ctx: PipelineContext, consumer_id: int) -> None:
                         t.update_doc = unreadable_crop_update(t)
                         await out_q.put(t)
                         continue
-                    await _route_visibility_verdict(ctx, t, verdicts.get(t.crop_id))
+                    if unasked:
+                        await ctx.sam_q.put(t)
+                    else:
+                        await _route_visibility_verdict(ctx, t, verdicts.get(t.crop_id))
                 finally:
                     structlog.contextvars.unbind_contextvars('request_id')
         if poisoned:

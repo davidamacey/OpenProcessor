@@ -62,8 +62,11 @@ async def stage_b_combined(ctx: PipelineContext, consumer_id: int) -> None:
         proposed > rejected > empty). ``combined_bbox_wrong`` counts
         crops where at least one candidate's box was visible-
         elsewhere-rejected.
-      - the call itself failed (transport) -> every crop in the chunk
-        is retried, never counted toward the cap.
+      - the call itself failed (transport, or a refusal that is not one
+        picture's own) -> every crop in the chunk is retried after the
+        project's pause (``vlm_outage``), never counted toward the cap.
+      - a crop left out of the replies (the endpoint refused its call
+        beside answered ones) -> released, not counted either.
     """
     carry: list[_ItemTask] = []
     while True:
@@ -119,11 +122,14 @@ async def _process_chunk(ctx: PipelineContext, consumer_id: int, chunk: list[_It
                 t.update_doc = unreadable_crop_update(t)
                 await ctx.out_q.put(t)
                 continue
+            if t.crop_id not in replies_by_id:  # not sent: no attempt, a later poll takes it
+                await _release(ctx, [t])
+                continue
             await _resolve_task(
                 ctx,
                 rt,
                 t,
-                reply=replies_by_id.get(t.crop_id),
+                reply=replies_by_id[t.crop_id],
                 class_names=class_names,
                 name_to_id=name_to_id,
                 registry_loaded=registry_loaded,
@@ -167,7 +173,11 @@ async def _label_combined(
     class_names: list[str],
 ) -> dict[str, Any] | None:
     """The batched VLM call. ``None`` after a transport failure, with the
-    whole chunk released so the producer re-fetches it."""
+    whole chunk released so the producer re-fetches it after the pause."""
+    slug = chunk[0].project.slug
+    if ctx.vlm_outage.waiting(slug):
+        await _release(ctx, chunk)
+        return None
     batch_request_ids = [t.request_id for t in chunk]
     _vlm_t0 = time.monotonic()
     try:
@@ -178,6 +188,7 @@ async def _label_combined(
             combined_crops,
             class_names=class_names or None,
         )
+        ctx.vlm_outage.recovered(slug)
         # only a write this call actually
         # informed gets stamped `vlm_prompt_pack` downstream.
         for _t in chunk:
@@ -211,6 +222,8 @@ async def _label_combined(
         # state stays unchanged. Never counted toward the
         # no-verdict cap -- an outage must not turn into
         # terminal writes.
+        endpoint = rt.vlm_identity.endpoint_ref if rt.vlm_identity else 'unset'
+        ctx.vlm_outage.failed(slug, f'VLM endpoint {endpoint}: {exc}')
         await _release(ctx, chunk)
         return None
     return replies_by_id

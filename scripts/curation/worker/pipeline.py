@@ -7,12 +7,13 @@ The stage tasks (``stage_a``, ``stage_sam``, ``stage_b``, ``flow``) take a
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from scripts.curation.worker.combined_resolve import should_classify
 from scripts.curation.worker.state import RegionProfileNotConfiguredError, _ItemTask
 from scripts.curation.worker.verify import TaskBoxInput
+from scripts.curation.worker.vlm_outage import VlmOutage
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
 from src.services.detection.region_candidates import select_region_candidates
 
@@ -68,6 +69,7 @@ class PipelineContext:
     visible_no_verdict: NoVerdictCounter
     combined_no_verdict: NoVerdictCounter
     crop_gate: CropGate
+    vlm_outage: VlmOutage = field(default_factory=VlmOutage)
 
     def rt_for(self, t: _ItemTask) -> Any:
         """The runtime this item's own project is currently on. Never a

@@ -99,7 +99,7 @@ export interface Crop extends ItemProvenanceFields {
   /** The VLM's verbatim class answer, even when unmatched/unapplied. */
   vlm_raw_class?: string | null;
   vlm_class_attempted_at?: string | null;
-  /** `no_answer | no_match | invalid_index | unparseable | null`. */
+  /** `no_answer | no_match | invalid_index | unparseable | refused | null`. */
   vlm_class_empty_reason?: string | null;
   /** The VLM's registry-matched class for this crop when it did not
    *  auto-apply it (wire `vlm_proposed_class_id`/`_name`). Drives the

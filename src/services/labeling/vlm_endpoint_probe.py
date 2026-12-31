@@ -79,7 +79,7 @@ def _issue(
     }
 
 
-def _solid_jpeg(rgb: tuple[int, int, int]) -> bytes:
+def solid_jpeg(rgb: tuple[int, int, int]) -> bytes:
     buf = io.BytesIO()
     Image.new('RGB', (64, 64), rgb).save(buf, format='JPEG', quality=80)
     return buf.getvalue()
@@ -230,7 +230,7 @@ class _Probe:
                 'type': 'text',
                 'text': 'Reply with JSON {"color": <the colour of the square>}',
             },
-            _image_part(_solid_jpeg((255, 0, 0))),
+            _image_part(solid_jpeg((255, 0, 0))),
         ]
         resp = await self._send(
             'POST',
@@ -292,7 +292,7 @@ class _Probe:
         if cap <= 1:
             return
         content: list[dict[str, Any]] = [{'type': 'text', 'text': 'Reply with the single word OK'}]
-        content.extend(_image_part(_solid_jpeg((0, 0, 255))) for _ in range(cap))
+        content.extend(_image_part(solid_jpeg((0, 0, 255))) for _ in range(cap))
         resp = await self._send(
             'POST',
             '/chat/completions',

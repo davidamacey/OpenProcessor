@@ -40,7 +40,7 @@ export type RawCrop = ItemProvenanceFields & {
    *  registry class or wasn't auto-applied. */
   vlm_raw_class?: string | null;
   vlm_class_attempted_at?: string | null;
-  /** `no_answer | no_match | invalid_index | unparseable | null`. */
+  /** `no_answer | no_match | invalid_index | unparseable | refused | null`. */
   vlm_class_empty_reason?: string | null;
   /** The item's cluster in the serving partition (`ClusterRef`); null when it has none. */
   cluster?: ClusterRef | null;

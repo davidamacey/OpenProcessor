@@ -131,7 +131,13 @@ async def test_a_4xx_is_raised_once_with_the_provider_message_not_retried() -> N
         await _labeler(rec).label_or_propose_batch([CROP], ['cup'])
     assert caught.value.status == 400
     assert 'nope' in caught.value.upstream_message
-    assert len(rec.requests) == 1
+    # The picture once, then the probe that says whether the refusal is the picture's own: the same
+    # request with another picture.
+    first, probe = rec.chat_payloads()
+    assert {k: v for k, v in probe.items() if k != 'messages'} == {
+        k: v for k, v in first.items() if k != 'messages'
+    }
+    assert probe['messages'] != first['messages']
 
 
 @pytest.mark.asyncio

@@ -16,6 +16,7 @@ from src.services.curation.autolabel.run_params import labeler_resolution_args
 from src.services.curation.autolabel.run_state import Run, start_stage
 from src.services.curation.autolabel.run_vlm import job_endpoint, require_item_attributes
 from src.services.curation.autolabel.selection import SelectionCursor, count_unvalidated_remaining
+from src.services.curation.vlm_batch import fail_on_rejection
 from src.services.curation.vlm_class_batch import (
     ChunkResult,
     VlmContext,
@@ -31,6 +32,7 @@ from src.services.curation.vlm_record_write import (
 from src.services.curation.vlm_rows import assist_answer_row
 from src.services.labeling.run_labeler import get_vlm_labeler, resolve_pack
 from src.services.labeling.vlm_factory import assert_may_connect
+from src.services.labeling.vlm_models import VlmRequestRejectedError
 from src.utils.timeutil import now_iso
 
 
@@ -142,12 +144,13 @@ async def _label_all(
     start_stage(run, 'vlm', total=total)
     results: list[ChunkResult] = []
     stop: type[BaseException] | None = None
+    refusal: VlmRequestRejectedError | None = None
 
     async def worker() -> None:
         # A bounded set of workers pulls chunks, so a million-crop sweep is never a million
         # tasks. A cancel or pause stops the taking of new chunks; chunks in flight finish.
-        nonlocal stop
-        while True:
+        nonlocal stop, refusal
+        while refusal is None:
             if run.progress is not None:
                 if run.progress.cancelled:
                     stop = asyncio.CancelledError
@@ -158,13 +161,21 @@ async def _label_all(
             chunk = await cursor.take(batch_size)
             if not chunk:
                 return
-            results.append(await _label_chunk(ctx, chunk, meta))
+            try:
+                results.append(await _label_chunk(ctx, chunk, meta))
+            except VlmRequestRejectedError as exc:
+                # Not out of the group from here: that would cancel the chunks in flight and
+                # drop the answers they are about to be paid for.
+                refusal = exc
+                return
             if run.progress is not None:
                 run.progress.advance(len(chunk))
 
     async with asyncio.TaskGroup() as group:
         for _ in range(min(concurrency, max(1, total))):
             group.create_task(worker())
+    if refusal is not None:
+        raise refusal
     if stop is not None:
         raise stop
     return ChunkResult(
@@ -196,15 +207,16 @@ async def run_vlm_stage(
     attributes: bool = False,
 ) -> VlmStageResult:
     ctx, meta = await _build_vlm_context(attributes=attributes, **context_args)
-    labeled = await _label_all(
-        run,
-        ctx,
-        cursor,
-        total=selected,
-        batch_size=batch_size,
-        concurrency=concurrency,
-        meta=meta,
-    )
+    async with fail_on_rejection(ctx.labeler):
+        labeled = await _label_all(
+            run,
+            ctx,
+            cursor,
+            total=selected,
+            batch_size=batch_size,
+            concurrency=concurrency,
+            meta=meta,
+        )
     if cursor.taken and ctx.class_names and labeled.failed + labeled.unreadable >= cursor.taken:
         # Every selected crop failed: a "completed" run with predicted 0 would read as
         # "nothing to do". Fail closed with the counts.

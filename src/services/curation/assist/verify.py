@@ -27,7 +27,7 @@ from src.services.curation.image_serving import derived_photo
 from src.services.curation.region_verify import BoxVerdict, box_is_open, box_is_owned, plan_verify
 from src.services.curation.vlm_batch import CropRequest, vlm_crop_jpegs
 from src.services.curation.vlm_record_write import read_crops
-from src.services.labeling.vlm_models import RegionCrop
+from src.services.labeling.vlm_models import RegionCrop, VlmRequestRejectedError
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
 
@@ -87,6 +87,8 @@ async def verify_chunk(
     crops_by_id = await read_crops(ids)
     boxes = await read_item_boxes([c.item_key for c in crops_by_id.values()])
     verdicts_by_key: dict[int, list[BoxVerdict]] = {}
+    refusals: list[VlmRequestRejectedError] = []
+    endpoint_refusal: VlmRequestRejectedError | None = None
     for crop_id in ids:
         source = crops_by_id.get(crop_id)
         if source is None:
@@ -107,7 +109,19 @@ async def verify_chunk(
                 logger.warning('assist_verify_thumb_failed', crop_id=crop_id, box_id=box.box_id)
                 out.unreadable += 1
                 continue
-            verdict = await labeler.verify_region(RegionCrop(crop_id=crop_id, jpeg_bytes=jpeg))
+            if endpoint_refusal is not None:  # no further call: it would be refused too
+                out.failed += 1
+                continue
+            try:
+                verdict = await labeler.verify_region(RegionCrop(crop_id=crop_id, jpeg_bytes=jpeg))
+            except VlmRequestRejectedError as exc:
+                logger.warning('assist_verify_refused', crop_id=crop_id, box_id=box.box_id)
+                if exc.may_be_the_picture:
+                    refusals.append(exc)
+                else:
+                    endpoint_refusal = exc
+                out.failed += 1
+                continue
             if verdict is None:
                 out.failed += 1
                 continue
@@ -123,6 +137,14 @@ async def verify_chunk(
                     reason=verdict.reason,
                 )
             )
+    # A refusal costs only the boxes it hit: the verdicts already given are written. With none
+    # given, a refusal of the endpoint fails the run, and so do refused pictures when the same
+    # request with a neutral one is refused too.
+    if not out.verify_boxes:
+        if endpoint_refusal is not None:
+            raise endpoint_refusal
+        if refusals and not await labeler.accepts_a_picture(refusals[0].request):
+            raise refusals[0]
     if verdicts_by_key:
         _written, skipped = await write_verdicts(
             verdicts_by_key, model=labeler.identity.model, pack_stamp=pack_stamp

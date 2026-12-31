@@ -5,14 +5,18 @@ Split out of ``vlm_labeler.py``; the models carry no behaviour beyond validation
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.services.labeling.region_overlay import ConfidenceLevel, VlmBoxVerdict
 
 
-ClassReplyFailure = Literal['request_failed', 'unparseable']
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+
+ClassReplyFailure = Literal['request_failed', 'unparseable', 'refused']
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +146,8 @@ class VlmClassPrediction(BaseModel):
         default=None,
         description=(
             "Why there is no answer for this crop: 'request_failed' (the call never "
-            "completed) or 'unparseable' (no usable entry for this crop in the reply). "
+            "completed), 'unparseable' (no usable entry for this crop in the reply) or "
+            "'refused' (the provider refused this picture). "
             'None when the reply was parsed -- even if its class is empty.'
         ),
     )
@@ -235,15 +240,32 @@ class VlmTransportError(Exception):
     """
 
 
+PICTURE_REJECTION_STATUSES = frozenset({400, 403, 413, 422})
+"""The 4xx a provider may answer because of a picture in the request, though the same status can be
+the account's: 403 is a moderation flag on the input, but also a missing permission or a budget
+block (https://openrouter.ai/docs/api_reference/errors-and-debugging); 400 is also a self-set spend
+limit (https://platform.claude.com/docs/en/api/errors). So such a refusal counts against a picture
+only while the endpoint takes the same request with a neutral picture. Every other 4xx (a bad key, no credit, an
+unknown model or route) is about the endpoint."""
+
+
 class VlmRequestRejectedError(Exception):
     """The provider answered a chat call with an HTTP 4xx: the request or the endpoint's
     configuration is wrong (a rejected parameter, a bad key, an unknown model), so retrying or
     calling the endpoint unreachable would both be false. 5xx and timeouts are not this."""
 
-    def __init__(self, status: int, upstream_message: str) -> None:
+    def __init__(
+        self, status: int, upstream_message: str, request: Mapping[str, Any] | None = None
+    ) -> None:
         super().__init__(f'HTTP {status}: {upstream_message}')
         self.status = status
         self.upstream_message = upstream_message
+        #: The refused request: what a picture probe sends again, with other pictures.
+        self.request = dict(request or {})
+
+    @property
+    def may_be_the_picture(self) -> bool:
+        return self.status in PICTURE_REJECTION_STATUSES
 
 
 class CombinedTransportError(CombinedParseFailureError, VlmTransportError):

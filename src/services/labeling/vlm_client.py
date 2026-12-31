@@ -8,7 +8,9 @@ Design notes
 ------------
 - Per-process token-bucket rate limit so multiple labeler workers don't
   flood shared upstream capacity.
-- Retry-with-backoff (tenacity) on transient 5xx + connection errors.
+- Retry-with-backoff (tenacity) on transient 5xx, 408, 429 and connection errors; a 429 or 503
+  that names a wait (``Retry-After``) is waited for, and a 429 for used-up credit or a spend
+  limit is a refusal, not retried.
 - ``VlmLabeler`` (``vlm_labeler_core.py``) owns the actual ``httpx.AsyncClient``
   instance (tests patch it directly), so ``post_chat_with_retry`` takes
   the client + bucket as arguments rather than owning them itself.
@@ -27,7 +29,7 @@ import httpx
 from tenacity import (
     AsyncRetrying,
     RetryError,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential,
 )
@@ -37,10 +39,13 @@ from src.core.logging import get_logger
 from src.services.labeling.vlm_endpoint_body import ANTHROPIC_VERSION, Provider
 from src.services.labeling.vlm_models import VlmRequestRejectedError
 from src.services.labeling.vlm_pinning import PinnedTransport
+from src.utils.http_download import parse_retry_after
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from tenacity import RetryCallState
 
     from src.services.labeling.vlm_pinning import AddressPin
 
@@ -216,15 +221,111 @@ _RETRYABLE_HTTPX_EXCEPTIONS: tuple[type[Exception], ...] = (
 _RETRYABLE_4XX = frozenset({408, 429})
 _UPSTREAM_MESSAGE_CHARS = 500
 
+#: The codes of a 429 that waiting does not end, used-up credit or a spend limit, as ``error.code``
+#: or ``error.type`` (https://developers.openai.com/api/docs/guides/error-codes).
+#: ``error.details.error_code`` is documented for Claude's Messages API only
+#: (https://platform.claude.com/docs/en/api/errors). Its OpenAI compatibility endpoint, the one
+#: called here, keeps OpenAI's error format
+#: (https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk), so a Claude spend
+#: cap may carry no code there and is then retried like any 429.
+_FINAL_429_CODES = frozenset(
+    {
+        'credit_balance_exhausted',
+        'organization_spend_limit_exceeded',
+        'project_spend_limit_exceeded',
+        'api_key_spend_limit_exceeded',
+        'organization_usage_limit_exceeded',
+        'insufficient_quota',
+        'enforced_spend_limit_reached',
+    }
+)
 
-def _upstream_message(resp: httpx.Response) -> str:
-    """The provider's own error text: OpenAI-shaped ``error.message`` when present."""
+
+def _error_object(resp: httpx.Response) -> dict[str, Any]:
+    """The OpenAI-shaped ``error`` object of a refusal, or empty when the body has none."""
     try:
         error = resp.json().get('error')
     except (ValueError, AttributeError):
-        error = None
-    text = error.get('message') if isinstance(error, dict) else None
-    return str(text or resp.text)[:_UPSTREAM_MESSAGE_CHARS]
+        return {}
+    return error if isinstance(error, dict) else {}
+
+
+def _upstream_message(resp: httpx.Response) -> str:
+    """The provider's own error text: ``error.message`` when present."""
+    return str(_error_object(resp).get('message') or resp.text)[:_UPSTREAM_MESSAGE_CHARS]
+
+
+def _is_refusal(resp: httpx.Response) -> bool:
+    """Whether the provider refused this request, so that sending it again changes nothing."""
+    if not 400 <= resp.status_code < 500:
+        return False
+    if resp.status_code != 429:
+        return resp.status_code not in _RETRYABLE_4XX
+    error = _error_object(resp)
+    details = error.get('details')
+    codes = [error.get('code'), error.get('type')]
+    if isinstance(details, dict):
+        codes.append(details.get('error_code'))
+    return any(str(code) in _FINAL_429_CODES for code in codes)
+
+
+def _body_error(body: Any) -> Any:
+    """The failure a 200 reply reports: ``error`` with no ``choices``, or on the first choice beside
+    partial content (OpenRouter's ``response.error ?? response.choices[0].error``,
+    https://openrouter.ai/docs/api_reference/errors-and-debugging)."""
+    if not isinstance(body, dict):
+        return None
+    choices = body.get('choices')
+    if not choices:
+        return body.get('error')
+    first = choices[0] if isinstance(choices, list) else None
+    return first.get('error') if isinstance(first, dict) else None
+
+
+def _as_status(resp: httpx.Response) -> httpx.Response:
+    """A 200 that reports a failure, read as the status its ``error.code`` names; with no status it
+    can name, as a 502 (a failed call). Any other response as it is."""
+    if resp.status_code != 200:
+        return resp
+    try:
+        error = _body_error(resp.json())
+    except ValueError:
+        return resp
+    if not error:
+        return resp
+    if not isinstance(error, dict):
+        error = {'message': str(error)}
+    code = error.get('code')
+    if str(code) in _FINAL_429_CODES:
+        status = 429
+    else:
+        status = code if isinstance(code, int) and 400 <= code < 600 else 502
+    headers = {k: resp.headers[k] for k in ('Retry-After',) if k in resp.headers}
+    return httpx.Response(status, headers=headers, json={'error': error}, request=resp.request)
+
+
+def _asked_wait(exc: BaseException | None) -> float | None:
+    """The seconds a 429 or 503 asks to wait (``Retry-After``, RFC 9110 section 10.2.3)."""
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (429, 503):
+        return parse_retry_after(exc.response.headers.get('Retry-After'))
+    return None
+
+
+def _worth_retrying(exc: BaseException) -> bool:
+    """A connection error, 408, 429 or 5xx. Not one that asks for a longer wait than ours: that is
+    left to the caller's backoff."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        asked = _asked_wait(exc)
+        return asked is None or asked <= RETRY_WAIT_MAX_S
+    return isinstance(exc, _RETRYABLE_HTTPX_EXCEPTIONS)
+
+
+def _retry_wait(state: RetryCallState) -> float:
+    """The wait the provider named, else exponential backoff."""
+    asked = _asked_wait(state.outcome.exception() if state.outcome else None)
+    if asked is not None:
+        return asked
+    return wait_exponential(multiplier=RETRY_WAIT_MIN_S, max=RETRY_WAIT_MAX_S)(state)
 
 
 @dataclass(frozen=True)
@@ -272,18 +373,19 @@ async def post_chat_with_retry(
     *,
     attempts: int = RETRY_MAX_ATTEMPTS,
 ) -> dict[str, Any]:
-    """POST ``payload`` to ``url`` with rate limiting + retry on 5xx / connection errors.
+    """POST ``payload`` to ``url`` with rate limiting and retries (:func:`_worth_retrying`);
+    a refusal raises :class:`VlmRequestRejectedError` at once.
 
     ``attempts`` is the total tries; a reachability probe passes 1 so an endpoint
     that is not running is reported at once instead of after the retry backoff."""
 
     async def _attempt() -> dict[str, Any]:
         await bucket.acquire()
-        resp = await client.post(url, headers=headers, json=payload)
-        if 400 <= resp.status_code < 500 and resp.status_code not in _RETRYABLE_4XX:
+        resp = _as_status(await client.post(url, headers=headers, json=payload))
+        if _is_refusal(resp):
             # The provider refused this request: say so, and do not retry it.
-            raise VlmRequestRejectedError(resp.status_code, _upstream_message(resp))
-        # 5xx and 429 raise HTTPStatusError, which the retry below picks up.
+            raise VlmRequestRejectedError(resp.status_code, _upstream_message(resp), payload)
+        # 5xx, 408 and 429 raise HTTPStatusError, which the retry below picks up.
         resp.raise_for_status()
         typed: dict[str, Any] = resp.json()
         return typed
@@ -291,11 +393,8 @@ async def post_chat_with_retry(
     try:
         async for attempt in AsyncRetrying(
             stop=stop_after_attempt(attempts),
-            wait=wait_exponential(multiplier=RETRY_WAIT_MIN_S, max=RETRY_WAIT_MAX_S),
-            retry=(
-                retry_if_exception_type(_RETRYABLE_HTTPX_EXCEPTIONS)
-                | retry_if_exception_type(httpx.HTTPStatusError)
-            ),
+            wait=_retry_wait,
+            retry=retry_if_exception(_worth_retrying),
             reraise=True,
         ):
             with attempt:

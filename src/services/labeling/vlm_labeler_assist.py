@@ -11,8 +11,6 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-import httpx
-
 from src.core.logging import get_logger
 from src.services.labeling.vlm_attributes import (
     AppliesTo,
@@ -23,8 +21,13 @@ from src.services.labeling.vlm_attributes import (
 )
 from src.services.labeling.vlm_client import extract_message_content, extract_reasoning_content
 from src.services.labeling.vlm_labeler_classify import ClassifyOps
-from src.services.labeling.vlm_labeler_core import _RESULTS_ENVELOPE, class_call_content
+from src.services.labeling.vlm_labeler_core import (
+    _RESULTS_ENVELOPE,
+    CHAT_CALL_ERRORS,
+    class_call_content,
+)
 from src.services.labeling.vlm_models import ItemCrop, VlmAttributesPrediction, VlmClassPrediction
+from src.services.labeling.vlm_refusals import PictureSplit, refused_attributes, refused_class
 from src.services.labeling.vlm_reply_parse import (
     _class_reply_entries,
     _request_failed,
@@ -82,13 +85,20 @@ class AssistOps(ClassifyOps):
             return []
         if not class_names and not class_catalog:
             raise ValueError('class_names or class_catalog must be supplied')
+
+        async def send(chunk: list[ItemCrop], on_sheet: bool) -> list[VlmClassPrediction]:
+            return await self._assist_chunk(
+                chunk, class_names, class_catalog, specs, on_sheet=on_sheet
+            )
+
+        split = PictureSplit(send, refused_class)
         results = await asyncio.gather(
             *[
-                self._assist_chunk(c, class_names, class_catalog, specs, on_sheet=on_sheet)
+                split.call(c, on_sheet)
                 for c, on_sheet in self._plan_calls(crops, self._per_call(images_per_call))
             ]
         )
-        return [p for chunk in results for p in chunk]
+        return await split.settle([p for chunk in results for p in chunk], self.accepts_a_picture)
 
     async def _assist_chunk(
         self,
@@ -117,7 +127,7 @@ class AssistOps(ClassifyOps):
         }
         try:
             response = await self._post_chat(payload)
-        except (httpx.HTTPError, ValueError) as exc:
+        except CHAT_CALL_ERRORS as exc:
             logger.error(
                 'vlm_labeler.assist_chunk_failed',
                 chunk_size=len(chunk),
@@ -139,10 +149,15 @@ class AssistOps(ClassifyOps):
         specs = self._declared(applies_to, 'attributes_system', 'attributes_user_template')
         if not crops:
             return []
+
+        async def send(chunk: list[ItemCrop], _on_sheet: bool) -> list[VlmAttributesPrediction]:
+            return await self._attributes_chunk(chunk, specs)
+
+        split = PictureSplit(send, refused_attributes)
         results = await asyncio.gather(
-            *[self._attributes_chunk(c, specs) for c in self._chunks(crops, images_per_call)]
+            *[split.call(c) for c in self._chunks(crops, images_per_call)]
         )
-        return [p for chunk in results for p in chunk]
+        return await split.settle([p for chunk in results for p in chunk], self.accepts_a_picture)
 
     async def _attributes_chunk(
         self, chunk: list[ItemCrop], specs: list[AttributeSpec]
@@ -165,7 +180,7 @@ class AssistOps(ClassifyOps):
         }
         try:
             response = await self._post_chat(payload)
-        except (httpx.HTTPError, ValueError) as exc:
+        except CHAT_CALL_ERRORS as exc:
             logger.error(
                 'vlm_labeler.attributes_chunk_failed',
                 chunk_size=len(chunk),

@@ -355,6 +355,21 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - The crate rule guard prints what cargo said when `cargo metadata` fails, not a traceback.
 - The three-stack benchmark bed stops when it cannot read stack C's model conversions; it converted nothing and went on.
 
+- **One picture a VLM refuses no longer costs the answers of the others.** A hosted model that refused one picture failed
+  the whole batch: the answers already paid for were lost and the worker sent the same pictures again at once, without
+  end. The refused picture is now sent alone once. When the same request with a plain gray picture still gets through, it
+  is marked as tried and counted as `refused_pictures`, also when every picture left is one the model refuses. A wrong
+  key, no credit, an unknown model, a rejected setting or text the provider refuses (class names, the prompt) marks
+  nothing, and the job fails with the provider's words.
+- **A failed VLM call costs only its own pictures.** A timeout, a 5xx or a refusal of one call no longer drops the
+  replies of the calls beside it. A `200` reply that carries an error is read as that error, not as an answer.
+- **Used-up credit is reported as such.** A 429 for no credit or a spend limit was retried and then read as "the
+  endpoint did not answer". It now fails at once with the provider's words, and a `Retry-After` header is honored.
+- **The workers no longer call a refusing endpoint without end, and pause one project at a time.** The VLM and the
+  region worker hold back only the project whose call failed (up to 60 seconds, the reason in the heartbeat). A project
+  whose label job is already running is no longer reported as stalled. While the large region call is refused, the
+  region worker no longer pays for the "is a region visible" question after every pause.
+- An auto-label run stopped by a refusal now says what the provider said, not "unhandled errors in a TaskGroup".
 - A file edited in place no longer keeps the earlier people beside the new ones.
 - A few photos the caption model cannot describe no longer stop the captions for all the others; they are tried again
   once the rest of the library has had its turn. A model that can describe nothing (one that does not read pictures) stops after 25 photos in a row instead of

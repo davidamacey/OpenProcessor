@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import time
+from functools import cache
 from typing import TYPE_CHECKING, Any, Protocol, Self
 
 import httpx
@@ -34,11 +35,13 @@ from src.services.labeling.vlm_client import (
     _TokenBucket,
     build_auth_headers,
     build_http_client,
+    capture_chat,
     extract_message_content,
     post_chat_with_retry,
     record_chat_exchange,
     sampling_kwargs,
 )
+from src.services.labeling.vlm_endpoint_probe import solid_jpeg
 from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError
 from src.services.labeling.vlm_models import VlmHealth, VlmRequestRejectedError
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, PromptPack
@@ -48,7 +51,7 @@ from src.utils.upstream_errors import describe_upstream_error
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from src.domain.vlm_image_budget import ImageLimit
     from src.services.labeling.vlm_endpoint_body import Provider
@@ -67,8 +70,32 @@ CHAT_CALL_ERRORS: tuple[type[Exception], ...] = (
     VlmEndpointUnavailableError,
 )
 
-#: A health probe also reports a provider's 4xx (a bad key, a rejected parameter) as its reason.
-_HEALTH_ERRORS: tuple[type[Exception], ...] = (*CHAT_CALL_ERRORS, VlmRequestRejectedError)
+#: With a provider's 4xx: for the probes, which report it as their reason, and for a caller that
+#: must tell a refused call from a dead one.
+CHAT_ERRORS_AND_REFUSAL: tuple[type[Exception], ...] = (*CHAT_CALL_ERRORS, VlmRequestRejectedError)
+
+
+@cache
+def _neutral_picture_url() -> str:
+    """A 64 px gray JPEG, made once: what the picture probe sends instead of a crop."""
+    return f'data:image/jpeg;base64,{_b64_jpeg(solid_jpeg((128, 128, 128)))}'
+
+
+def _with_neutral_pictures(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """``payload``, a chat request, with every picture in it replaced by the neutral one."""
+
+    def neutral(part: dict[str, Any]) -> dict[str, Any]:
+        if part.get('type') != 'image_url':
+            return part
+        return {**part, 'image_url': {**part['image_url'], 'url': _neutral_picture_url()}}
+
+    messages = [
+        {**m, 'content': [neutral(part) for part in m['content']]}
+        if isinstance(m['content'], list)
+        else m
+        for m in payload['messages']
+    ]
+    return {**payload, 'messages': messages}
 
 
 # vLLM's ``json_object`` grammar only admits an object, so every batched
@@ -328,6 +355,24 @@ class VlmLabelerCore:
 
     # ----- public API -----
 
+    async def accepts_a_picture(self, refused: Mapping[str, Any]) -> bool:
+        """Whether ``refused``, a refused call, gets through with only its pictures replaced by a
+        neutral one. A refusal of its words, a parameter, the model, the key or the account fails
+        here too; only otherwise is it held against the pictures. One try."""
+        payload = _with_neutral_pictures(refused)
+        with capture_chat():  # the probe is not part of an exchange a caller is recording
+            try:
+                await self._post_chat(payload, attempts=1, record_usage=False)
+            except CHAT_ERRORS_AND_REFUSAL as exc:
+                logger.warning(
+                    'vlm_labeler.picture_probe_failed',
+                    model=self.model,
+                    error=str(exc),
+                    error_type=type(exc).__name__,
+                )
+                return False
+        return True
+
     async def health(self) -> VlmHealth:
         """Return a lightweight reachability probe.
 
@@ -345,7 +390,7 @@ class VlmLabelerCore:
             resp = await self._post_chat(payload, attempts=1, record_usage=False)
             _ = extract_message_content(resp)
             return VlmHealth(reachable=True, model=self.model, last_error=None)
-        except _HEALTH_ERRORS as exc:
+        except CHAT_ERRORS_AND_REFUSAL as exc:
             logger.warning(
                 'vlm_labeler.health_failed',
                 model=self.model,
