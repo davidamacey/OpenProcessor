@@ -63,6 +63,7 @@ from src.domain.video_transcript import (
     SEND_PER_SWEEP,
     STUCK_AFTER_S,
     SWEEP_BATCH,
+    UNREACHABLE_BEFORE_STOP,
     TranscriptFacts,
     link_words,
     transcript_view,
@@ -388,11 +389,12 @@ async def poll_waiting(
     kind is exclusive per video), and the 48 hours, which a read that found nothing does not move, end the asking.
     At most :data:`SWEEP_BATCH` files, and none once ``clock()`` has passed ``deadline`` (the sweep's poll
     budget, :data:`SWEEP_POLL_BUDGET_S`, counted from its start). A file that cannot be asked about is passed
-    over (it stays waiting); a refused sign-in or a request to slow down ends the asking. Returns the jobs
-    started."""
+    over (it stays waiting); a refused sign-in or a request to slow down ends the asking, and so does a server
+    that did not answer about :data:`UNREACHABLE_BEFORE_STOP` files in a row and does not say it is ready
+    (raises :class:`TranscribeUnreachableError`). Returns the jobs started."""
     async with async_session_factory()() as session, project_tx(session, project_id):
         waiting = await repo.waiting(session, project_id, SWEEP_BATCH)
-    started = 0
+    started = unreachable = 0
     for item in waiting:
         if clock() >= deadline:
             break
@@ -404,12 +406,19 @@ async def poll_waiting(
         except (TranscribeAnswerError, TranscribeHeldError, TranscribeUnreachableError) as exc:
             if isinstance(exc, TranscribeBusyError):
                 raise
+            unreachable = unreachable + 1 if isinstance(exc, TranscribeUnreachableError) else 0
+            if unreachable >= UNREACHABLE_BEFORE_STOP:
+                # A few files the server cannot serve answer like a lost server: its own word tells them apart.
+                if not await client.ready():
+                    raise
+                unreachable = 0
             logger.warning(
                 'opentranscribe_file_not_read image_id=%s error=%s',
                 item.image_id,
                 type(exc).__name__,
             )
             continue
+        unreachable = 0
         status = 'gone' if info is None else info.status
         if info is not None and status not in FILE_FINISHED:
             continue

@@ -20,7 +20,12 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.clients.opentranscribe import DELETE_SCOPE, TranscribeError
+from src.clients.opentranscribe import (
+    DELETE_SCOPE,
+    TranscribeBusyError,
+    TranscribeError,
+    TranscribeUnreachableError,
+)
 from src.config.advisory_locks import LIBRARY_VIDEO_TRANSCRIPT
 from src.config.opentranscribe import TranscribeSettings
 from src.config.project_context import bind_project
@@ -153,6 +158,10 @@ async def sweep(ctx: Any, *, refresh: bool, clock: Any = time.monotonic) -> dict
                     type(exc).__name__,
                 )
                 failed.append(project.slug)
+                if isinstance(exc, TranscribeUnreachableError) and not isinstance(
+                    exc, TranscribeBusyError
+                ):
+                    break  # the server is lost: no later library sends it anything in this sweep
     finally:
         await client.aclose()
     after = _link_after(new, found, complete=not failed and not cancelled)

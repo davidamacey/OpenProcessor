@@ -91,6 +91,8 @@ MAX_QUEUED: Final = 20
 """The transcript jobs of a library the sweep's work list fills the media queue up to (playback remux waits on the
 same queue)."""
 SWEEP_POLL_BUDGET_S: Final = 90
+UNREACHABLE_BEFORE_STOP: Final = 3
+"""Files in a row with no answer after which the sweep asks the server whether it is ready."""
 REFRESH_PER_PROJECT: Final = 2_000
 LINK_WRITE_EVERY_S: Final = 600
 """The link row is written again after this long even when nothing changed (its ``checked_at`` is the heartbeat)."""

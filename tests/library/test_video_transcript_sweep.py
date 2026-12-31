@@ -29,6 +29,7 @@ from src.services.periodic import video_transcript as sweep_module
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 NOW = dt.datetime(2026, 12, 3, 12, 0, tzinfo=dt.UTC)
@@ -377,6 +378,56 @@ async def test_one_file_that_cannot_be_asked_about_does_not_hold_up_the_others(
     assert [k for k, _ in jobs.started] == [
         f'library_video_transcript:{uuid.UUID(int=2)}:{fine}:completed:{SLOT}'
     ]
+
+
+def _waiting_files(
+    monkeypatch: pytest.MonkeyPatch, n: int, *, before: Callable[[FakeOpenTranscribe, int], None]
+) -> tuple[ot.OpenTranscribeClient, list[str]]:
+    """``n`` finished files that wait; ``before(fake, i)`` runs before the ``i``-th is asked about. Returns the
+    client and the ids asked about."""
+    fake = FakeOpenTranscribe()
+    rows = [waiting_row(k + 1, fake.add_file('completed').uuid) for k in range(n)]
+
+    async def waiting(_s: Any, _p: Any, _n: int) -> list[repo.Waiting]:
+        return rows
+
+    monkeypatch.setattr(repo, 'waiting', waiting)
+    client = client_for(fake)
+    ask = client.info
+    asked: list[str] = []
+
+    async def info(file_id: str) -> Any:
+        asked.append(file_id)
+        before(fake, len(asked))
+        return await ask(file_id)
+
+    monkeypatch.setattr(client, 'info', info)
+    return client, asked
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_dies_mid_sweep_ends_the_asking_after_three_files(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def dies_at_the_third(fake: FakeOpenTranscribe, asked: int) -> None:
+        fake.down = asked >= 3
+
+    client, asked = _waiting_files(monkeypatch, 10, before=dies_at_the_third)
+    with pytest.raises(ot.TranscribeUnreachableError):
+        await link.poll_waiting(PROJECT, client, NOW, deadline=1e9, clock=lambda: 0.0)
+    assert (len(asked), len(jobs.started)) == (5, 2)
+
+
+@pytest.mark.asyncio
+async def test_three_files_a_ready_server_cannot_answer_about_do_not_end_the_asking(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def the_oldest_three_break_it(_fake: FakeOpenTranscribe, asked: int) -> None:
+        if asked <= 3:
+            raise ot.TranscribeUnreachableError('the server answered 500')
+
+    client, _asked = _waiting_files(monkeypatch, 5, before=the_oldest_three_break_it)
+    assert await link.poll_waiting(PROJECT, client, NOW, deadline=1e9, clock=lambda: 0.0) == 2
 
 
 @pytest.mark.asyncio
@@ -912,6 +963,18 @@ async def test_nothing_is_done_for_a_library_while_the_connection_is_down(
     assert answer['link'] == 'unreachable'
     assert sweep_world.calls == []
     assert [w.state for w in sweep_world.writes] == ['unreachable']
+
+
+@pytest.mark.asyncio
+async def test_a_server_lost_in_one_library_gets_no_uploads_from_any_in_that_sweep(
+    sweep_world: SimpleNamespace,
+) -> None:
+    first, second = tick_project('first', True), tick_project('second', True)
+    sweep_world.projects = [first, second]
+    sweep_world.poll_fails = True
+    answer = await sweep_module.sweep(Ctx(), refresh=False)
+    assert sweep_world.calls == [('leftovers', first.id), ('poll', first.id)]
+    assert answer['failed_projects'] == ['first']
 
 
 @pytest.mark.asyncio
