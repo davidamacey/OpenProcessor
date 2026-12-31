@@ -33,6 +33,7 @@ from src.schemas.curation.library_organise import (
     example,
     sample,
 )
+from src.schemas.curation.wire_base import StoredText
 
 
 ShareRole = Literal['viewer', 'contributor', 'editor']
@@ -346,7 +347,7 @@ class LinkCreate(LibraryWire):
         max_length=MAX_LINK_PHOTOS,
         description='Set for a `photos` link.',
     )
-    title: str | None = Field(default=None, min_length=1, max_length=MAX_TITLE)
+    title: StoredText | None = Field(default=None, min_length=1, max_length=MAX_TITLE)
     password: str | None = Field(default=None, min_length=1, max_length=MAX_PASSWORD)
     slug: str | None = Field(
         default=None,
@@ -383,7 +384,7 @@ class LinkEdit(LibraryWire):
 
     model_config = example(expires_in_days=7, allow_download=False)
 
-    title: str | None = Field(default=None, min_length=1, max_length=MAX_TITLE)
+    title: StoredText | None = Field(default=None, min_length=1, max_length=MAX_TITLE)
     password: str | None = Field(
         default=None, min_length=1, max_length=MAX_PASSWORD, description='Set or change it.'
     )

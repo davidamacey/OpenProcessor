@@ -23,7 +23,7 @@ from src.db.queries.item_filter import FilterNotMovedError
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.schemas.curation.config_common import JobRefWire
-from src.schemas.curation.library_create import (
+from src.schemas.curation.library_meanings import (
     MeaningItem,
     MeaningPage,
     MeaningPhotosQuery,

@@ -24,7 +24,6 @@ from src.config.job_kinds.library_meanings import CAPTIONS_JOB_KIND
 from src.config.plate_text import plate_text_ceiling
 from src.config.project_context import try_current_project
 from src.config.storage import store_is_bucket
-from src.core.exceptions import RequestRejectedError
 from src.db.repos import (
     deployment_counters as counters,
     erasure_purges,
@@ -54,9 +53,9 @@ from src.schemas.curation.library_create import (
 from src.schemas.curation.library_organise import PlaceRef
 from src.services.core_encoder import install_encoder
 from src.services.curation.plate_text_mode import project_mode
-from src.services.jobs.service import start_job
 from src.services.labeling.vlm_url_policy import UrlSyntaxError, acompute_locality, on_this_host
 from src.services.library.memories.labeler import active_labeler
+from src.services.periodic.runner import start_job_or_busy
 from src.services.projects.counter_watch import get_counter_watch
 from src.services.rejections import rejection
 from src.services.server_settings import store as server_settings_store
@@ -118,6 +117,12 @@ class LibraryValues:
     captions_indexed_on: bool = True
     """A machine key (never patched, never on the wire): the state of ``machine_captions`` the search documents were
     last made with; a difference is work for the caption job."""
+    captions_after: int = 0
+    """A machine key (never patched, never on the wire): the ``photo_key`` the last run of the caption job tried
+    last, where the next one goes on; ``0`` is the start of the list."""
+    transcripts_before: int = 0
+    """A machine key (never patched, never on the wire): the ``video_key`` the transcript sweep's walk down the
+    library goes on below; ``0`` starts at the newest video."""
     encoder: str | None = None
     """The library's encoder, ``pe`` or ``mobileclip``; ``None`` is the install's ``OP_CORE_ENCODER``. Set only by
     ``PUT {L}/encoder`` (:func:`set_encoder`), never by the settings patch;
@@ -539,24 +544,16 @@ async def patch_settings(
             plates=plates,
         )
     if switched:
-        await _start_caption_resync(session, project_id, saved.revision)
+        await _start_caption_resync(project_id, saved.revision)
     return wire
 
 
-async def _start_caption_resync(
-    session: AsyncSession, project_id: uuid.UUID, revision: int
-) -> None:
+async def _start_caption_resync(project_id: uuid.UUID, revision: int) -> None:
     """Queue the caption job so the search documents follow the ``machine_captions`` switch at once. Best effort: a run
     already live (``job_busy``) ends and the next hourly tick finds the documents behind the switch and does it."""
-    try:
-        await start_job(
-            session,
-            CAPTIONS_JOB_KIND,
-            project_id,
-            params={},
-            requested_by='api',
-            idempotency_key=f'library_captions:switch:{project_id}:{revision}',
-        )
-    except RequestRejectedError as exc:
-        if not (isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'):
-            raise
+    await start_job_or_busy(
+        project_id,
+        CAPTIONS_JOB_KIND,
+        f'library_captions:switch:{project_id}:{revision}',
+        requested_by='api',
+    )

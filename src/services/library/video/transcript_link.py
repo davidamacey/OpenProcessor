@@ -28,7 +28,11 @@ from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.clients.opentranscribe import (
+    FileInfo,
     OpenTranscribeClient,
+    TranscribeAnswerError,
+    TranscribeBusyError,
+    TranscribeHeldError,
     TranscribeNotConfiguredError,
     TranscribeRefusedError,
     TranscribeUnreachableError,
@@ -37,7 +41,9 @@ from src.config.opentranscribe import PASSWORD_FILE_ENV, URL_ENV, USERNAME_ENV, 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import (
     config as config_repo,
+    jobs as jobs_repo,
     library_video_reads as library_reads,
+    settings as settings_repo,
     video_transcripts as repo,
 )
 from src.db.repos.analysers import get_or_create_analyser
@@ -47,6 +53,7 @@ from src.domain.video_transcript import (
     LINK_RETRY_AFTER_S,
     LINK_STATES,
     LINK_WRITE_EVERY_S,
+    MAX_QUEUED,
     MAX_SPEAKERS,
     READ_AGAIN_AFTER_S,
     REASON_STUCK,
@@ -56,6 +63,7 @@ from src.domain.video_transcript import (
     SEND_PER_SWEEP,
     STUCK_AFTER_S,
     SWEEP_BATCH,
+    UNREACHABLE_BEFORE_STOP,
     TranscriptFacts,
     link_words,
     transcript_view,
@@ -380,17 +388,37 @@ async def poll_waiting(
     with an unchanged key it would be handed back finished instead of a new one. Two are never live at once (the
     kind is exclusive per video), and the 48 hours, which a read that found nothing does not move, end the asking.
     At most :data:`SWEEP_BATCH` files, and none once ``clock()`` has passed ``deadline`` (the sweep's poll
-    budget, :data:`SWEEP_POLL_BUDGET_S`, counted from its start). Returns the jobs started."""
+    budget, :data:`SWEEP_POLL_BUDGET_S`, counted from its start). A file that cannot be asked about is passed
+    over (it stays waiting); a refused sign-in or a request to slow down ends the asking, and so does a server
+    that did not answer about :data:`UNREACHABLE_BEFORE_STOP` files in a row and does not say it is ready
+    (raises :class:`TranscribeUnreachableError`). Returns the jobs started."""
     async with async_session_factory()() as session, project_tx(session, project_id):
         waiting = await repo.waiting(session, project_id, SWEEP_BATCH)
-    started = 0
+    started = unreachable = 0
     for item in waiting:
         if clock() >= deadline:
             break
         if (now - item.updated_at).total_seconds() > STUCK_AFTER_S:
             await _fail_stuck(project_id, item.photo_key)
             continue
-        info = await client.info(item.external_ref)
+        try:
+            info = await _file_info(client, item.external_ref)
+        except (TranscribeAnswerError, TranscribeHeldError, TranscribeUnreachableError) as exc:
+            if isinstance(exc, TranscribeBusyError):
+                raise
+            unreachable = unreachable + 1 if isinstance(exc, TranscribeUnreachableError) else 0
+            if unreachable >= UNREACHABLE_BEFORE_STOP:
+                # A few files the server cannot serve answer like a lost server: its own word tells them apart.
+                if not await client.ready():
+                    raise
+                unreachable = 0
+            logger.warning(
+                'opentranscribe_file_not_read image_id=%s error=%s',
+                item.image_id,
+                type(exc).__name__,
+            )
+            continue
+        unreachable = 0
         status = 'gone' if info is None else info.status
         if info is not None and status not in FILE_FINISHED:
             continue
@@ -403,6 +431,17 @@ async def poll_waiting(
     return started
 
 
+async def _file_info(client: OpenTranscribeClient, file_id: str) -> FileInfo | None:
+    """:meth:`~src.clients.opentranscribe.OpenTranscribeClient.info`, where a refusal of this one file (403) is an
+    answer that cannot be used and not a refusal of this server."""
+    try:
+        return await client.info(file_id)
+    except TranscribeRefusedError as refused:
+        if refused.code != 'transcribe_not_allowed':
+            raise
+        raise TranscribeAnswerError('this file may not be read') from refused
+
+
 async def _fail_stuck(project_id: uuid.UUID, photo_key: int) -> None:
     async with async_session_factory()() as session, project_tx(session, project_id):
         await repo.set_ledger(
@@ -410,23 +449,58 @@ async def _fail_stuck(project_id: uuid.UUID, photo_key: int) -> None:
         )
 
 
+async def _queue_unsent(project_id: uuid.UUID, image_id: uuid.UUID, now: dt.datetime) -> bool:
+    """Start the job of a video still to send; ``False`` when it has one already, live or of this hour."""
+    key = f'{JOB_KIND}:{image_id}:retry:{_hour(now)}'
+    params = {'image_id': str(image_id)}
+    return await start_job_or_busy(project_id, JOB_KIND, key, params=params, new_only=True)
+
+
 async def queue_unsent(project_id: uuid.UUID, now: dt.datetime) -> int:
-    """Start the job of up to :data:`SWEEP_BATCH` analysed videos that have no transcript row yet (looked for among
-    the project's newest videos only, so a tick costs the same in any library size), or wait for the connection,
-    or whose upload was interrupted. Returns the jobs started."""
+    """Start the job of the analysed videos that have no transcript row yet, or wait for the connection, or whose
+    upload was interrupted: those among the newest videos first, then those among the next :data:`SWEEP_BATCH`
+    further down the library (``transcripts_before``, a machine key, which moves past the videos taken and starts
+    again from the top after the oldest), so every video is reached in time and a tick costs the same in any
+    library size. It only fills the library's queue of this job kind up to :data:`MAX_QUEUED`, and queues
+    nothing while :data:`SEND_PER_SWEEP` videos wait for a free place: a server with no place to give gets no
+    more. Returns the jobs started."""
+    from src.services.library.settings import read_values
+
     stale = now - dt.timedelta(seconds=UPLOAD_STALE_S)
     async with async_session_factory()() as session, project_tx(session, project_id):
+        held = await repo.held(session, project_id, SEND_PER_SWEEP)
+        live = await session.run_sync(
+            lambda sync: jobs_repo.active_param_values(sync, JOB_KIND, 'image_id')
+        )
+        room = MAX_QUEUED - len(live)
+        if room <= 0 or len(held) >= SEND_PER_SWEEP:
+            return 0
+        before = (await read_values(session, project_id)).transcripts_before
         rows = await repo.to_send(session, project_id, stale, SWEEP_BATCH)
+        older, after = await repo.unsent_below(session, project_id, before, SWEEP_BATCH)
     started = 0
     for _, image_id in rows:
-        key = f'{JOB_KIND}:{image_id}:retry:{_hour(now)}'
-        if await start_job_or_busy(project_id, JOB_KIND, key, params={'image_id': str(image_id)}):
-            started += 1
+        if started == room:
+            break
+        started += await _queue_unsent(project_id, image_id, now)
+    reached = before
+    for video_key, image_id in older:
+        if started == room:
+            break
+        started += await _queue_unsent(project_id, image_id, now)
+        reached = video_key
+    else:
+        reached = after
+    if reached != before:
+        async with async_session_factory()() as session, project_tx(session, project_id):
+            await settings_repo.merge_library_keys(
+                session, project_id, {'transcripts_before': reached}, by=SWEEP_KIND
+            )
     return started
 
 
 async def queue_held(project_id: uuid.UUID, now: dt.datetime) -> int:
-    """Start the job of up to :data:`SEND_PER_SWEEP` videos OpenTranscribe had no free place for, oldest first. The
+    """Start the job of up to :data:`SEND_PER_SWEEP` videos OpenTranscribe had no free place for, newest first. The
     key carries the minute: a place frees whenever a file is finished, so every sweep asks again. Returns the jobs
     started."""
     async with async_session_factory()() as session, project_tx(session, project_id):
@@ -517,12 +591,13 @@ TRANSCRIPT_PROBLEMS: Final = {
 
 async def refresh(project_id: uuid.UUID, image_id: uuid.UUID) -> JobRefWire:
     """Read a transcript now (a finished one again, speakers named in OpenTranscribe since; or one whose sound is
-    there and whose captions were not ready), or send a failed video's sound again: the answer is the video's job.
+    there and whose captions were not ready), send a failed video's sound again, or send that of an analysed video
+    never sent: the answer is the video's job.
 
     Raises:
         RequestRejectedError: 404 ``video_not_found`` (no such video in this library, in its trash or in the
             locked folder: the one resolver of the video routes); 409 ``transcript_busy`` while the sound
-            waits to be sent or is being sent; 409 ``transcript_off`` / ``transcript_not_connected`` /
+            is being sent, or waits for its analysis, the connection or a free place; 409 ``transcript_off`` / ``transcript_not_connected`` /
             ``transcript_no_audio`` with the served words when there is nothing to do.
     """
     async with async_session_factory()() as session, project_tx(session, project_id):
@@ -530,9 +605,12 @@ async def refresh(project_id: uuid.UUID, image_id: uuid.UUID) -> JobRefWire:
         if video is None:
             raise RequestRejectedError(404, {'error': 'video_not_found'})
         shown = await read_transcript(session, project_id, video['photo_key'])
-        ledger = await repo.ledger_row(session, video['photo_key'])
-    sent = ledger is not None and ledger.reason == REASON_SUBMITTED
-    if shown.state == 'waiting' or (shown.state == 'transcribing' and not sent):
+        row = await repo.detail_row(session, video['photo_key'])
+    sent = row.ledger_reason == REASON_SUBMITTED
+    never_sent = row.ledger_state is None and row.analysed
+    if (shown.state == 'waiting' and not never_sent) or (
+        shown.state == 'transcribing' and not sent
+    ):
         raise RequestRejectedError(409, {'error': 'transcript_busy', 'message': shown.words})
     if shown.state in TRANSCRIPT_PROBLEMS:
         raise RequestRejectedError(

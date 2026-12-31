@@ -61,7 +61,7 @@ from src.tasks.runtime.context import JobResult
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Container, Iterator, Mapping, Sequence
 
     from src.clients.storage.roots import RootedStore
     from src.tasks.runtime.context import JobContext
@@ -83,6 +83,8 @@ class _Tally:
     left_out: list[dict[str, str]] = field(default_factory=list)
     untagged: int = 0
     """Entries packed without the tags they were to get (ExifTool could not write them)."""
+    no_sidecar: int = 0
+    """Entries packed without the sidecar they were to get (ExifTool could not write it, or it could not be read)."""
 
     @property
     def video_pending(self) -> int:
@@ -302,6 +304,7 @@ def _write_slice(
     names: UniqueNames,
     plans: Sequence[_Plan],
     copies: _Copies,
+    wanted: Container[int],
     sidecars: dict[int, str],
     choice: str,
     tally: _Tally,
@@ -328,9 +331,12 @@ def _write_slice(
         }
         if isinstance(plan.source, zip_redaction.Burned):
             entry['redacted'] = True
-        sidecar_key = sidecars.get(plan.photo_key)
-        if sidecar_key is not None:
-            entry['sidecar'] = _add_sidecar(writer, store, names, plan.name, sidecar_key)
+        if plan.ordinary and plan.photo_key in wanted:
+            sidecar_key = sidecars.get(plan.photo_key)
+            if sidecar_key is not None:
+                entry['sidecar'] = _add_sidecar(writer, store, names, plan.name, sidecar_key)
+            if entry['sidecar'] is None:
+                tally.no_sidecar += 1
         tally.packed.append(entry)
         tally.packed_keys.append(plan.photo_key)
 
@@ -382,6 +388,8 @@ def _manifest(params: Any, tally: _Tally, now: dt.datetime, *, share: bool) -> b
         )
         if tally.untagged:
             body['n_tags_not_embedded'] = tally.untagged
+        if tally.no_sidecar:
+            body['n_sidecars_not_written'] = tally.no_sidecar
     if tally.video_pending:
         body[zip_redaction.VIDEO_PENDING] = tally.video_pending
     return manifest_bytes(body)
@@ -481,7 +489,16 @@ async def _write_zip(
                 client, project_key, work_dir, [p for p in kept if p.ordinary], slice_tags.sidecars
             )
             await asyncio.to_thread(
-                _write_slice, writer, store, names, kept, copies, side, choice, tally
+                _write_slice,
+                writer,
+                store,
+                names,
+                kept,
+                copies,
+                slice_tags.sidecars,
+                side,
+                choice,
+                tally,
             )
             await _discard(store, work_dir)
             done += len(keys)

@@ -31,7 +31,9 @@ With **Write short captions for photos** on, the vision model of your library wr
 background, only while that model runs on this computer. The photo's info shows it under your own caption, marked **Written by a
 model** with the model's name, and search finds its words. Your own caption is never changed. Hidden, locked and excluded photos
 get none. Turning the switch off stops the writing and hides these captions in the info and in search; turning it on again
-brings them back.
+brings them back. A photo the model cannot describe is left out and tried again after the rest of the library has had its turn.
+A run stops after 25 photos in a row that the model cannot describe, for example when it does not read pictures at all; the next
+run goes on after them.
 
 ## Camera clocks
 

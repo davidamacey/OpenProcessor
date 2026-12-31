@@ -35,7 +35,7 @@ from src.schemas.curation.library_organise import (
     sample,
 )
 from src.schemas.curation.privacy_display import PictureRedaction
-from src.schemas.curation.wire_base import examples
+from src.schemas.curation.wire_base import StoredText, examples
 
 
 PrintKind = Literal['book', 'calendar', 'prints', 'collage', 'contact_sheet']
@@ -414,7 +414,7 @@ class PrintCreate(LibraryWire):
     source: PrintSource
     profile_id: str
     page_size_id: str
-    title: str | None = Field(
+    title: StoredText | None = Field(
         default=None, max_length=200, description="Null: the source's own title."
     )
     options: PrintOptions
@@ -889,7 +889,7 @@ class TextEdit(LibraryWire):
     model_config = example(text_id='t1', text='Alfama at dusk')
 
     text_id: str
-    text: str = Field(
+    text: StoredText = Field(
         max_length=MAX_TEXT_CHARS, description="Checked against the box's `max_chars` on save."
     )
 
@@ -936,7 +936,7 @@ class PrintEdit(LibraryWire):
     )
 
     expected_revision: int = Field(ge=0)
-    title: str | None = Field(default=None, min_length=1, max_length=200)
+    title: StoredText | None = Field(default=None, min_length=1, max_length=200)
     page_order: list[str] | None = Field(
         default=None, max_length=MAX_EDIT_PAGES, description='Every page id, in the new order.'
     )

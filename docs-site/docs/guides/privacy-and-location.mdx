@@ -181,6 +181,7 @@ position under your location choice. Photos in formats ExifTool writes (JPEG, HE
 inside; a camera RAW other than DNG gets a sidecar beside it; other formats are packed as they are. A share's zip never
 carries these tags. If ExifTool cannot write the tags into a copy that only adds them, that entry is the original's own
 bytes and the manifest counts it as `n_tags_not_embedded`; a copy that rewrites the place is never sent unchanged.
+A sidecar that could not be written or read is counted as `n_sidecars_not_written`; the photo is in the zip without it.
 Names already written inside a photo's own file by another program stay in a copy that keeps the original's tags.
 
 ## Purge commands

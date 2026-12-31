@@ -27,6 +27,7 @@ from src.schemas.curation.library_organise import (
     page_example,
     sample,
 )
+from src.schemas.curation.wire_base import StoredText
 
 
 CalendarProvider = Literal['google', 'ics_file', 'ics_url', 'caldav']
@@ -150,8 +151,8 @@ class CaldavRequest(LibraryWire):
         password='app-password',  # nosec B106  example value, not a credential
     )
 
-    server_url: str = Field(min_length=1, max_length=2_000)
-    username: str = Field(min_length=1, max_length=200)
+    server_url: StoredText = Field(min_length=1, max_length=2_000)
+    username: StoredText = Field(min_length=1, max_length=200)
     password: SecretStr = Field(min_length=1, max_length=500)
 
 

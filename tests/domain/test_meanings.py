@@ -419,7 +419,7 @@ def test_the_wire_serves_the_two_threshold_sources_the_rule_resolves() -> None:
     from typing import get_args
 
     from src.domain.meanings import ThresholdSource
-    from src.schemas.curation.library_create import MeaningItem
+    from src.schemas.curation.library_meanings import MeaningItem
 
     served = MeaningItem.model_fields['threshold'].annotation
     assert get_args(served) == get_args(ThresholdSource)

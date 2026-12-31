@@ -18,6 +18,7 @@ import pytest
 from _exclusion_worlds import _sql, create_person_rule
 from _stack_worlds import GROUP_B, bound_project, seed_run, set_signals
 
+from src.clients import task_queue
 from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_stacks as stacks_repo
@@ -133,7 +134,13 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> dict[str, AsyncMock]:
         'start': AsyncMock(),
         'read': AsyncMock(return_value=PROFILE),
     }
+
+    @asynccontextmanager
+    async def tx(_session: Any, _project: uuid.UUID) -> Any:
+        yield
+
     monkeypatch.setattr(research_kinds, 'save_document', mocks['save'])
+    monkeypatch.setattr(culling, 'project_tx', tx)
     monkeypatch.setattr(culling, 'start_job', mocks['start'])
     monkeypatch.setattr(culling, 'get_profile', mocks['read'])
     return mocks
@@ -185,6 +192,44 @@ async def test_a_value_the_schema_refuses_is_a_422_with_its_reasons(
     assert refused.value.detail['reasons'] == [
         'weights.pixels: Input should be greater than or equal to 0'
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_save_with_the_broker_away_answers_and_leaves_the_ranking_queued(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The save is committed before the job is sent: a refused message must not fail the job or the request."""
+    inserted: list[str] = []
+    failed: list[uuid.UUID] = []
+
+    @asynccontextmanager
+    async def tx(_session: Any, _project: uuid.UUID) -> Any:
+        yield
+
+    async def insert(_session: Any, kind: str, _project: Any, **_fields: Any) -> Any:
+        inserted.append(kind)
+        job: Any = SimpleNamespace(id=uuid.uuid4(), kind=kind)
+        return job_service.StartResult(job, True)
+
+    def refuse(_kind: str, _job_id: uuid.UUID) -> None:
+        raise task_queue.QueueUnavailableError('the broker does not answer')
+
+    monkeypatch.setattr(research_kinds, 'save_document', AsyncMock())
+    monkeypatch.setattr(culling, 'get_profile', AsyncMock(return_value=PROFILE))
+    for module in (culling, job_service):
+        monkeypatch.setattr(module, 'project_tx', tx)
+    monkeypatch.setattr(job_service, '_insert', insert)
+    monkeypatch.setattr(job_service, 'wake', lambda _project: None)
+    monkeypatch.setattr(job_service.dispatching, 'dispatch', refuse)
+    monkeypatch.setattr(
+        job_service, '_fail_after_commit', lambda _s, job_id, _m: failed.append(job_id)
+    )
+    session = AsyncMock()
+    session.run_sync.side_effect = lambda fn: fn(None)
+
+    assert await culling.put_profile(session, PROJECT, PUT) is PROFILE
+    assert inserted == ['library_stack_rank']
+    assert failed == []
 
 
 # --- the ranking job and the job kinds -----------------------------------------------------------

@@ -33,6 +33,9 @@ if TYPE_CHECKING:
     from src.db.repos.library_metadata import EffectiveTime
     from src.domain.claims import ClaimDraft
 
+TAKEN_YEAR_MIN, TAKEN_YEAR_MAX = 1800, 2200
+"""The years a person may set as a capture time; at the ends of the date range an offset cannot be applied."""
+
 
 @dataclass(frozen=True)
 class EditOutcome:
@@ -62,6 +65,10 @@ class TimeChange:
         if len(given) != 1:
             msg = 'a time change is one of shift_minutes, set_offset_minutes, set_taken_local'
             raise ValueError(msg)
+        taken = self.set_taken_local
+        if taken is not None and not TAKEN_YEAR_MIN <= taken.year <= TAKEN_YEAR_MAX:
+            msg = f'a set time is between the years {TAKEN_YEAR_MIN} and {TAKEN_YEAR_MAX}'
+            raise ValueError(msg)
 
     def params(self) -> dict[str, Any]:
         return {
@@ -75,8 +82,9 @@ def new_time(
     change: TimeChange, now: EffectiveTime | None
 ) -> tuple[dt.datetime, int | None] | None:
     """The wall clock and offset a photo gets, or ``None`` when the change does not apply to it:
-    a shift or an offset needs a time to start from; the offset is kept as the photo has it, so a
-    photo whose offset is unknown stays floating and no offset is invented."""
+    a shift or an offset needs a time to start from; a shift that would leave the range of a date does
+    not apply; the offset is kept as the photo has it, so a photo whose offset is unknown stays
+    floating and no offset is invented."""
     local = None if now is None else now.taken_local
     offset = None if now is None else now.offset_minutes
     if change.set_taken_local is not None:
@@ -84,7 +92,10 @@ def new_time(
     if local is None:
         return None
     if change.shift_minutes is not None:
-        return local + dt.timedelta(minutes=change.shift_minutes), offset
+        try:
+            return local + dt.timedelta(minutes=change.shift_minutes), offset
+        except OverflowError:  # a file's time near year 1 or 9999
+            return None
     return local, change.set_offset_minutes
 
 

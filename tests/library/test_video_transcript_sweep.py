@@ -19,15 +19,17 @@ from pydantic import SecretStr
 
 from src.clients import opentranscribe as ot
 from src.config.opentranscribe import TranscribeSettings
-from src.db.repos import video_transcripts as repo
+from src.db.repos import jobs as jobs_repo, video_transcripts as repo
 from src.domain import video_transcript as rules
 from src.domain.video_transcript import link_words
 from src.services.erasure.transcripts import Removal
+from src.services.library import settings as library_settings
 from src.services.library.video import transcript_link as link
 from src.services.periodic import video_transcript as sweep_module
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 NOW = dt.datetime(2026, 12, 3, 12, 0, tzinfo=dt.UTC)
@@ -248,16 +250,25 @@ def jobs(monkeypatch: pytest.MonkeyPatch) -> Jobs:
     record = Jobs()
 
     async def start(
-        project: Any, kind: str, key: str, *, params: dict[str, str] | None = None, **_k: Any
+        project: Any,
+        kind: str,
+        key: str,
+        *,
+        params: dict[str, str] | None = None,
+        new_only: bool = False,
+        **_k: Any,
     ) -> bool:
-        if key in record.busy:
+        if key in record.busy or (new_only and any(k == key for k, _ in record.started)):
             return False
         record.started.append((key, params or {}))
         return True
 
+    async def run_sync(fn: Any) -> Any:
+        return fn(None)
+
     @contextlib.asynccontextmanager
     async def session() -> Any:
-        yield object()
+        yield SimpleNamespace(run_sync=run_sync)
 
     @contextlib.asynccontextmanager
     async def tx(_s: Any, _p: Any) -> Any:
@@ -265,6 +276,12 @@ def jobs(monkeypatch: pytest.MonkeyPatch) -> Jobs:
 
     async def analyser(_s: Any) -> int:
         return 1
+
+    async def none_held(*_a: Any) -> list[tuple[int, uuid.UUID]]:
+        return []
+
+    monkeypatch.setattr(repo, 'held', none_held)
+    monkeypatch.setattr(jobs_repo, 'active_param_values', lambda *_a: set())
 
     async def set_ledger(
         _s: Any, _p: Any, photo: int, _a: int, state: str, reason: str | None
@@ -317,6 +334,115 @@ async def test_a_finished_file_starts_its_video_job_a_running_one_does_not(
         f'library_video_transcript:{uuid.UUID(int=3)}:{failed.uuid}:error:{SLOT}',
     ]
     assert jobs.started[0][1] == {'image_id': str(uuid.UUID(int=1))}
+
+
+def _first_file_fails(
+    monkeypatch: pytest.MonkeyPatch, error: ot.TranscribeError
+) -> tuple[ot.OpenTranscribeClient, str]:
+    """Two waiting files; asking about the first raises ``error``. Returns the client and the second file's id."""
+    fake = FakeOpenTranscribe()
+    odd, fine = fake.add_file('completed'), fake.add_file('completed')
+
+    async def waiting(_s: Any, _p: Any, _n: int) -> list[repo.Waiting]:
+        return [waiting_row(1, odd.uuid), waiting_row(2, fine.uuid)]
+
+    monkeypatch.setattr(repo, 'waiting', waiting)
+    client = client_for(fake)
+    ask = client.info
+
+    async def info(file_id: str) -> Any:
+        if file_id == odd.uuid:
+            raise error
+        return await ask(file_id)
+
+    monkeypatch.setattr(client, 'info', info)
+    return client, fine.uuid
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'error',
+    [
+        ot.TranscribeAnswerError('a status OpenTranscribe does not define'),
+        ot.TranscribeHeldError('the file is held'),
+        ot.TranscribeUnreachableError('the server answered 500'),
+        ot.TranscribeRefusedError('transcribe_not_allowed'),
+    ],
+    ids=['odd_answer', 'held', 'server_error', 'not_allowed'],
+)
+async def test_one_file_that_cannot_be_asked_about_does_not_hold_up_the_others(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch, error: ot.TranscribeError
+) -> None:
+    client, fine = _first_file_fails(monkeypatch, error)
+    assert await link.poll_waiting(PROJECT, client, NOW, deadline=1e9, clock=lambda: 0.0) == 1
+    assert [k for k, _ in jobs.started] == [
+        f'library_video_transcript:{uuid.UUID(int=2)}:{fine}:completed:{SLOT}'
+    ]
+
+
+def _waiting_files(
+    monkeypatch: pytest.MonkeyPatch, n: int, *, before: Callable[[FakeOpenTranscribe, int], None]
+) -> tuple[ot.OpenTranscribeClient, list[str]]:
+    """``n`` finished files that wait; ``before(fake, i)`` runs before the ``i``-th is asked about. Returns the
+    client and the ids asked about."""
+    fake = FakeOpenTranscribe()
+    rows = [waiting_row(k + 1, fake.add_file('completed').uuid) for k in range(n)]
+
+    async def waiting(_s: Any, _p: Any, _n: int) -> list[repo.Waiting]:
+        return rows
+
+    monkeypatch.setattr(repo, 'waiting', waiting)
+    client = client_for(fake)
+    ask = client.info
+    asked: list[str] = []
+
+    async def info(file_id: str) -> Any:
+        asked.append(file_id)
+        before(fake, len(asked))
+        return await ask(file_id)
+
+    monkeypatch.setattr(client, 'info', info)
+    return client, asked
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_dies_mid_sweep_ends_the_asking_after_three_files(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def dies_at_the_third(fake: FakeOpenTranscribe, asked: int) -> None:
+        fake.down = asked >= 3
+
+    client, asked = _waiting_files(monkeypatch, 10, before=dies_at_the_third)
+    with pytest.raises(ot.TranscribeUnreachableError):
+        await link.poll_waiting(PROJECT, client, NOW, deadline=1e9, clock=lambda: 0.0)
+    assert (len(asked), len(jobs.started)) == (5, 2)
+
+
+@pytest.mark.asyncio
+async def test_three_files_a_ready_server_cannot_answer_about_do_not_end_the_asking(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def the_oldest_three_break_it(_fake: FakeOpenTranscribe, asked: int) -> None:
+        if asked <= 3:
+            raise ot.TranscribeUnreachableError('the server answered 500')
+
+    client, _asked = _waiting_files(monkeypatch, 5, before=the_oldest_three_break_it)
+    assert await link.poll_waiting(PROJECT, client, NOW, deadline=1e9, clock=lambda: 0.0) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'error',
+    [ot.TranscribeRefusedError('transcribe_login'), ot.TranscribeBusyError(30)],
+    ids=['refused_sign_in', 'asked_too_often'],
+)
+async def test_a_refusal_of_this_server_ends_the_asking(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch, error: ot.TranscribeError
+) -> None:
+    client, _fine = _first_file_fails(monkeypatch, error)
+    with pytest.raises(type(error)):
+        await link.poll_waiting(PROJECT, client, NOW, deadline=1e9, clock=lambda: 0.0)
+    assert jobs.started == []
 
 
 @pytest.mark.asyncio
@@ -425,12 +551,145 @@ async def test_the_videos_to_send_are_started_with_the_hour_in_their_key(
         assert stale == NOW - dt.timedelta(minutes=5)
         return [(1, uuid.UUID(int=1)), (2, uuid.UUID(int=2))]
 
+    async def unsent_below(
+        _s: Any, _p: Any, before: int, n: int
+    ) -> tuple[list[tuple[int, uuid.UUID]], int]:
+        assert (before, n) == (0, 200)
+        return [(2, uuid.UUID(int=2))], 0  # listed by both, started once
+
+    async def read_values(_s: Any, _p: Any) -> Any:
+        return SimpleNamespace(transcripts_before=0)
+
     monkeypatch.setattr(repo, 'to_send', to_send)
+    monkeypatch.setattr(repo, 'unsent_below', unsent_below)
+    monkeypatch.setattr(library_settings, 'read_values', read_values)
     assert await link.queue_unsent(PROJECT, NOW) == 2
     assert [k for k, _ in jobs.started] == [
         f'library_video_transcript:{uuid.UUID(int=1)}:retry:2026120312',
         f'library_video_transcript:{uuid.UUID(int=2)}:retry:2026120312',
     ]
+
+
+class _Library:
+    """A library of analysed videos with the sweep's reads and the job start over it, and one worker of the media
+    queue in front of an OpenTranscribe that takes ``places`` files a sweep (``None``: every one)."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, old: int, places: int | None) -> None:
+        self.places = places
+        self.ledger: dict[int, str] = {}
+        """``video_key -> 'ot_busy' | 'done'``; a video with no entry was never sent."""
+        self.videos = list(range(1, old + 1))
+        self.queue: list[int] = []
+        self.keys: set[str] = set()
+        self.cursor = 0
+        self.sweeps = 0
+        self.sent_at: dict[int, int] = {}
+
+        async def to_send(_s: Any, _p: Any, _stale: Any, n: int) -> list[tuple[int, uuid.UUID]]:
+            window = sorted(self.videos, reverse=True)[: 2 * n]
+            return [_ref(k) for k in window if k not in self.ledger][:n]
+
+        async def unsent_below(
+            _s: Any, _p: Any, before: int, n: int
+        ) -> tuple[list[tuple[int, uuid.UUID]], int]:
+            window = sorted((k for k in self.videos if not before or k < before), reverse=True)[:n]
+            found = [_ref(k) for k in window if k not in self.ledger]
+            return found, window[-1] if len(window) == n else 0
+
+        async def held(_s: Any, _p: Any, n: int) -> list[tuple[int, uuid.UUID]]:
+            waiting = sorted((k for k, v in self.ledger.items() if v == 'ot_busy'), reverse=True)
+            return [_ref(k) for k in waiting[:n]]
+
+        async def start(
+            _p: Any, _kind: str, key: str, *, params: dict[str, str], new_only: bool = False
+        ) -> bool:
+            video = uuid.UUID(params['image_id']).int
+            if video in self.queue:
+                return False
+            if key in self.keys:
+                return not new_only
+            self.keys.add(key)
+            self.queue.append(video)
+            return True
+
+        async def read_values(_s: Any, _p: Any) -> Any:
+            return SimpleNamespace(transcripts_before=self.cursor)
+
+        async def merge(_s: Any, _p: Any, values: dict[str, int], **_k: Any) -> None:
+            self.cursor = values['transcripts_before']
+
+        def live(*_a: Any) -> set[str]:
+            return {str(uuid.UUID(int=k)) for k in self.queue}
+
+        monkeypatch.setattr(repo, 'to_send', to_send)
+        monkeypatch.setattr(repo, 'unsent_below', unsent_below)
+        monkeypatch.setattr(repo, 'held', held)
+        monkeypatch.setattr(link, 'start_job_or_busy', start)
+        monkeypatch.setattr(library_settings, 'read_values', read_values)
+        monkeypatch.setattr(link.settings_repo, 'merge_library_keys', merge)
+        monkeypatch.setattr(jobs_repo, 'active_param_values', live)
+
+    def upload(self, *, follow_up: bool) -> int:
+        """A new video; ``follow_up``: its analysis queued the transcript job itself."""
+        video = max(self.videos) + 1
+        self.videos.append(video)
+        if follow_up:
+            self.queue.append(video)
+        return video
+
+    async def sweep(self, *, worker_takes: int) -> None:
+        now = NOW + dt.timedelta(seconds=120 * self.sweeps)
+        self.sweeps += 1
+        await link.queue_held(PROJECT, now)
+        await link.queue_unsent(PROJECT, now)
+        taken, self.queue = self.queue[:worker_takes], self.queue[worker_takes:]
+        free = len(taken) if self.places is None else self.places
+        for video in taken:
+            if free:
+                free -= 1
+                self.ledger[video] = 'done'
+                self.sent_at[video] = self.sweeps
+            else:
+                self.ledger[video] = 'ot_busy'
+
+    @property
+    def held(self) -> int:
+        return sum(v == 'ot_busy' for v in self.ledger.values())
+
+
+def _ref(video: int) -> tuple[int, uuid.UUID]:
+    return video, uuid.UUID(int=video)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('places', 'worker_takes'), [(None, 10), (2, 100)], ids=['never_429', '429_beyond_two']
+)
+async def test_an_old_library_is_sent_a_few_at_a_time_and_new_videos_go_first(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch, places: int | None, worker_takes: int
+) -> None:
+    library = _Library(monkeypatch, old=1_000, places=places)
+    new: dict[int, int] = {}
+    lost: dict[int, int] = {}
+    queued, held = [], []
+    for sweep in range(800):
+        if sweep in (10, 40, 70):
+            new[library.upload(follow_up=True)] = sweep
+        if sweep == 55:
+            lost[library.upload(follow_up=False)] = sweep
+        await library.sweep(worker_takes=worker_takes)
+        queued.append(len(library.queue))
+        held.append(library.held)
+        if len(library.sent_at) == len(library.videos) and sweep > 70:
+            break
+
+    assert max(queued) <= 32, 'the media queue stays bounded'
+    assert max(held) <= 32, 'the library does not become waiting rows'
+    for video, at in new.items():
+        assert library.sent_at[video] - at <= 3, 'a new video goes ahead of the backlog'
+    for video, at in lost.items():
+        assert library.sent_at[video] - at <= 20, 'one whose job was lost is found soon'
+    assert len(library.sent_at) == 1_004, 'and every old one in the end'
 
 
 @pytest.mark.asyncio
@@ -707,6 +966,18 @@ async def test_nothing_is_done_for_a_library_while_the_connection_is_down(
 
 
 @pytest.mark.asyncio
+async def test_a_server_lost_in_one_library_gets_no_uploads_from_any_in_that_sweep(
+    sweep_world: SimpleNamespace,
+) -> None:
+    first, second = tick_project('first', True), tick_project('second', True)
+    sweep_world.projects = [first, second]
+    sweep_world.poll_fails = True
+    answer = await sweep_module.sweep(Ctx(), refresh=False)
+    assert sweep_world.calls == [('leftovers', first.id), ('poll', first.id)]
+    assert answer['failed_projects'] == ['first']
+
+
+@pytest.mark.asyncio
 async def test_a_second_sweep_a_minute_later_writes_no_link_row(
     sweep_world: SimpleNamespace,
 ) -> None:
@@ -834,7 +1105,14 @@ def test_the_refresh_route_is_a_202_job_ref_on_the_one_video_resolver() -> None:
 @pytest.fixture
 def refresh_world(monkeypatch: pytest.MonkeyPatch) -> Any:
 
-    world = SimpleNamespace(video={'photo_key': 41}, state='done', reason=None, started=[])
+    world = SimpleNamespace(
+        video={'photo_key': 41},
+        state='done',
+        reason=None,
+        ledger='pending',
+        analysed=True,
+        started=[],
+    )
 
     @contextlib.asynccontextmanager
     async def session() -> Any:
@@ -853,9 +1131,9 @@ def refresh_world(monkeypatch: pytest.MonkeyPatch) -> Any:
 
         return VideoTranscript(state=world.state, words=TRANSCRIPT_STATE_WORDS[world.state])
 
-    async def ledger_row(_s: Any, photo_key: int) -> repo.LedgerRow:
+    async def detail_row(_s: Any, photo_key: int) -> repo.DetailRow:
         assert photo_key == 41
-        return repo.LedgerRow('pending', world.reason, NOW)
+        return repo.DetailRow(world.ledger, world.reason, False, world.analysed)
 
     async def start(_s: Any, kind: str, project: Any, **kw: Any) -> Any:
         world.started.append((kind, kw['params'], kw['idempotency_key']))
@@ -865,7 +1143,7 @@ def refresh_world(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(link, 'project_tx', tx)
     monkeypatch.setattr(link.library_reads, 'video_by_image_id', by_image)
     monkeypatch.setattr(link, 'read_transcript', shown)
-    monkeypatch.setattr(repo, 'ledger_row', ledger_row)
+    monkeypatch.setattr(repo, 'detail_row', detail_row)
     monkeypatch.setattr(link, 'start_job', start)
     return world
 
@@ -923,3 +1201,26 @@ async def test_a_refresh_of_a_finished_failed_or_sent_transcript_starts_its_job_
     assert kind == 'library_video_transcript'
     assert params == {'image_id': str(uuid.UUID(int=9)), 'refresh': 'true'}
     assert key.startswith(f'library_video_transcript:{uuid.UUID(int=9)}:refresh:')
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_of_an_analysed_video_that_was_never_sent_sends_it(
+    refresh_world: Any,
+) -> None:
+    refresh_world.state, refresh_world.ledger = 'waiting', None
+    await link.refresh(PROJECT, uuid.UUID(int=9))
+    ((_kind, params, _key),) = refresh_world.started
+    assert params['image_id'] == str(uuid.UUID(int=9))
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_of_a_video_that_still_waits_for_its_analysis_stays_a_409(
+    refresh_world: Any,
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+
+    refresh_world.state, refresh_world.ledger, refresh_world.analysed = 'waiting', None, False
+    with pytest.raises(RequestRejectedError) as raised:
+        await link.refresh(PROJECT, uuid.UUID(int=9))
+    assert raised.value.detail['error'] == 'transcript_busy'
+    assert refresh_world.started == []

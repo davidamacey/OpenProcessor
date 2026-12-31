@@ -62,6 +62,7 @@ from src.schemas.curation.library_organise import (
     page_example,
     sample,
 )
+from src.schemas.curation.wire_base import StoredText
 
 
 ExclusionSubjectKind = Literal[
@@ -100,7 +101,7 @@ class ClassSubject(LibraryWire):
 
     model_config = example(class_name='car')
 
-    class_name: str = Field(min_length=1, max_length=MAX_SUBJECT_TEXT)
+    class_name: StoredText = Field(min_length=1, max_length=MAX_SUBJECT_TEXT)
 
 
 class TextSubject(LibraryWire):
@@ -108,7 +109,7 @@ class TextSubject(LibraryWire):
 
     model_config = example(text='invoice')
 
-    text: str = Field(min_length=1, max_length=MAX_SUBJECT_TEXT)
+    text: StoredText = Field(min_length=1, max_length=MAX_SUBJECT_TEXT)
 
 
 class DateRangeSubject(LibraryWire):
@@ -169,8 +170,8 @@ class PlaceSubject(LibraryWire):
     model_config = example(country_code='PT', admin1='14', locality=None, bbox=None)
 
     country_code: str | None = Field(default=None, pattern=r'^[A-Z]{2}$')
-    admin1: str | None = Field(default=None, min_length=1, max_length=40)
-    locality: str | None = Field(
+    admin1: StoredText | None = Field(default=None, min_length=1, max_length=40)
+    locality: StoredText | None = Field(
         default=None, min_length=1, max_length=40, description='A geonames id.'
     )
     bbox: list[float] | None = Field(
@@ -241,7 +242,7 @@ class ExclusionRuleCreate(ExclusionPreviewRequest):
         subject_kind='person', subject=sample(PersonSubject), level='hide', note=None
     )
 
-    note: str | None = Field(default=None, max_length=MAX_NOTE)
+    note: StoredText | None = Field(default=None, max_length=MAX_NOTE)
 
 
 class ExclusionRulePatch(LibraryWire):
@@ -251,7 +252,7 @@ class ExclusionRulePatch(LibraryWire):
 
     level: ExclusionLevel | None = None
     enabled: bool | None = None
-    note: str | None = Field(default=None, max_length=MAX_NOTE)
+    note: StoredText | None = Field(default=None, max_length=MAX_NOTE)
     expected_revision: int = Field(description='The `revision` edited against; 409 on a mismatch.')
 
     @model_validator(mode='after')

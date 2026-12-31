@@ -37,6 +37,7 @@ from src.schemas.curation.library_organise import (
 from src.schemas.curation.library_photo_detail import PhotoFaceWire
 from src.schemas.curation.library_today import BirthDate
 from src.schemas.curation.library_trash import KeptForModels
+from src.schemas.curation.wire_base import StoredText
 
 
 PersonSort = Literal['photos', 'name', 'recent']
@@ -169,7 +170,7 @@ class Person(PersonCard):
 class PersonPatch(LibraryWire):
     model_config = example(name='Ana Maria', expected_revision=4)
 
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: StoredText | None = Field(default=None, min_length=1, max_length=200)
     hidden: bool | None = None
     cover_face_id: str | None = None
     birth_date: BirthDate | None = Field(
@@ -345,7 +346,7 @@ class SplitRequest(LibraryWire):
     model_config = example(face_ids=[FACE_ID], new_name='Ana (child)')
 
     face_ids: list[str] = Field(min_length=1, max_length=MAX_SELECTION_IDS)
-    new_name: str | None = Field(default=None, min_length=1, max_length=200)
+    new_name: StoredText | None = Field(default=None, min_length=1, max_length=200)
 
 
 class SplitResponse(LibraryResponse):
@@ -475,7 +476,7 @@ class PhotoFaceDrawRequest(LibraryWire):
         min_length=4, max_length=4, description='Normalized x1, y1, x2, y2 of the displayed photo.'
     )
     person_id: str | None = None
-    name: str | None = Field(
+    name: StoredText | None = Field(
         default=None, min_length=1, max_length=200, description='A new person.'
     )
 
@@ -522,7 +523,7 @@ class NewProject(LibraryWire):
     model_config = example(slug='cars', display_name='Cars')
 
     slug: str
-    display_name: str
+    display_name: StoredText
 
 
 class NewProjectTarget(LibraryWire):

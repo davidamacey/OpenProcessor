@@ -1653,7 +1653,8 @@ hosted text model (only when the library setting `vlm_titles` is `hosted_text_on
 the shipped table. The hosted model is asked with text only, never a picture: the dates, the place, how many people
 there are (never their names), the event words and up to three scene words; a private calendar entry's text is
 never sent. Its answer is checked and asked for once more if it is not a title and a subtitle of the right length,
-then the table answers. A chapter's caption is the table's line for what at least two of its photos are (a hike, a
+then the table answers. A memory that has a hosted title keeps it and the model is not asked about it again; one
+the table titled (no usable answer) is asked about again on a later build. A chapter's caption is the table's line for what at least two of its photos are (a hike, a
 picnic), when the library has things on.
 
 ## Albums from the calendar
@@ -2774,9 +2775,11 @@ what these commands do, and cover the user-and-password way, which still goes in
    is not installed, or `OP_VIDEO_ANALYSE=off`) no transcript ever comes, and each video says that it waits for the analysis.
 
 A two-minute sweep checks the connection, asks OpenTranscribe how the files it was sent are doing, and sends the sound of the videos
-that are analyzed and not yet sent. Each video says in words where its transcript stands: off, not connected (with what to set or
+that are analyzed and not yet sent: the newest first, then the older ones until all of them are sent, so videos from before the switch
+was turned on follow too. It keeps at most 20 transcript jobs of a library waiting, and while OpenTranscribe has no free place for eight
+or more videos it queues no further ones; the waiting videos are sent newest first. Each video says in words where its transcript stands: off, not connected (with what to set or
 what OpenTranscribe said), waiting, transcribing, done, failed (with the reason), or "no sound". A video in a locked folder is never
-sent. A video whose transcript is done keeps it while OpenTranscribe is down. A finished file whose captions are not ready yet (its
+sent. A video whose transcript is done keeps it while OpenTranscribe is down, and when reading it again goes wrong. A finished file whose captions are not ready yet (its
 redaction scan still runs) is asked for again every ten minutes. A file OpenTranscribe has not finished two days after it
 was sent fails with a note. `GET /ready` lists the connection under `services.opentranscribe` (configured, state, when it was last
 checked, how many files of erased videos are still there, and in `detail` whether OpenTranscribe refuses to delete them); it never

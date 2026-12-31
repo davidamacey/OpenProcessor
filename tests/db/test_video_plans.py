@@ -1165,6 +1165,27 @@ def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_
     assert rows_read(plan, 'library_videos') <= 2 * PAGE, plan
 
 
+def test_v37d_the_older_videos_to_send_are_one_window_below_the_cursor(world) -> None:
+    """V37d: ``n`` videos of ``ix_library_videos_recent`` below the cursor, wherever it stands in the library, each
+    ledger row by its primary key, each photo and state by key."""
+    from src.db.repos import video_transcripts as repo
+
+    conn, params = world
+    ((middle,),) = conn.execute(
+        'SELECT video_key FROM library_videos WHERE project_id = %s ORDER BY video_key '
+        'OFFSET (SELECT count(*) / 2 FROM library_videos WHERE project_id = %s) LIMIT 1',
+        (params['p'], params['p']),
+    ).fetchall()
+    bound = {**params, 'project': params['p'], 'before': middle, 'n': PAGE}
+    sql = psycopg_style(repo.UNSENT_BELOW_SQL)
+    assert_statement_plan(conn, bound, sql, 'library_videos', 'ix_library_videos_recent')
+    assert_statement_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
+    assert_statement_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
+    plan = plan_tree(conn, sql, bound, project=bound['p'])
+    assert int(plan['Actual Rows']) == PAGE
+    assert rows_read(plan, 'library_videos') <= 2 * PAGE, plan
+
+
 def test_v37b_the_transcripts_waiting_for_the_connection_walk_the_open_ledger_index(world) -> None:
     """V37b: the rows waiting for the connection or an interrupted upload through ``ix_analysis_ledger_open``,
     each video, photo and state by key, none of the 50,000 videos scanned."""

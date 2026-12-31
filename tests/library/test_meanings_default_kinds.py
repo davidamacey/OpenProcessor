@@ -3,7 +3,7 @@ whiteboards, slides) are collections a person can open, though they stay out of 
 
 from __future__ import annotations
 
-from src.schemas.curation.library_create import MeaningsQuery
+from src.schemas.curation.library_meanings import MeaningsQuery
 from src.services.library.meanings import browse
 
 

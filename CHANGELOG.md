@@ -350,6 +350,35 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - The three-stack benchmark bed stops when it cannot read stack C's model conversions; it converted nothing and went on.
 
 - A file edited in place no longer keeps the earlier people beside the new ones.
+- A few photos the caption model cannot describe no longer stop the captions for all the others; they are tried again
+  once the rest of the library has had its turn. A model that can describe nothing (one that does not read pictures) stops after 25 photos in a row instead of
+  going through the whole library every hour.
+- **Transcripts switched on later reach your older videos.** Only the newest few hundred videos were ever looked at.
+  Refreshing the transcript of an analyzed video that was never sent now sends it, instead of saying it is busy. The
+  older videos are queued at most 20 at a time, and none while several wait for a free place in OpenTranscribe, so
+  a new video does not wait behind the whole library.
+- **A message broker that is away no longer loses what follows a video's analysis.** Subtitles, face tracks and the
+  highlight were never made and the analysis showed as failed; they now wait in the queue until the broker is back.
+- **A time shift of a huge number of minutes, or a title or caption with a NUL character,** answered with a server
+  error. Both are now refused with a message; a shift can be at most 200 years. So are a NUL character in any other
+  text a library keeps (album, person, place and keyword names, notes and titles), and a set capture time outside
+  the years 1800 to 2200. An imported time in the year 1 or 9999 counts as no time; the item's other values are imported.
+- **A finished transcript OpenTranscribe no longer lets you read** stopped all transcript work for an hour, every day;
+  it now stays as it is and is asked for again a week later.
+- **An OpenTranscribe that stops answering in the middle of a sweep** is no longer asked about every waiting file, and
+  no uploads are started until it answers again.
+- **One file OpenTranscribe answers oddly about no longer holds up the other videos' transcripts** for two days.
+- **Hosted memory titles are asked for once.** With the hosted title option on, each nightly build asked the model
+  again about every suggested memory that already had its title, and threw the answer away; a title bought for a memory
+  that had the table's title is now shown.
+- **A sidecar file that could not be put in a library zip** is now counted in the zip's `manifest.json`
+  (`n_sidecars_not_written`); it was left out without a word.
+- **Culling weights saved while the message broker is away** still rank the stacks again, once the broker is back; the
+  save answered with an error and the ranking never ran.
+- **A message broker that is away no longer loses background work**: the jobs a photo import or a tick starts wait and
+  run when it is back (the first stacks, face names from files, motion photos and plates after a one-time import never
+  ran), and saving the photo captions switch no longer answers with an error after it saved.
+- **A weekly refresh of a transcript that goes wrong no longer marks a finished transcript as failed.**
 - A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
 
 ### Security

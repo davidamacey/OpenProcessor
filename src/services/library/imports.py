@@ -107,13 +107,21 @@ class _Plans:
     """The items that take the new operation's id."""
 
 
+def _source_time(value: str | None) -> dt.datetime | None:
+    """A source's time, or none for the first and last year a ``datetime`` holds: a source writes those for a photo
+    without a date, and no UTC offset can be applied to them. The item's other values are still imported."""
+    if value is None:
+        return None
+    parsed = dt.datetime.fromisoformat(value)
+    return parsed if dt.MINYEAR < parsed.year < dt.MAXYEAR else None
+
+
 def _source_values(item: ImportItem) -> fields.SourceValues:
+    taken_local = _source_time(item.taken_local)
     return fields.SourceValues(
-        taken_local=None
-        if item.taken_local is None
-        else dt.datetime.fromisoformat(item.taken_local),
-        offset_minutes=item.offset_minutes,
-        taken_utc=None if item.taken_utc is None else dt.datetime.fromisoformat(item.taken_utc),
+        taken_local=taken_local,
+        offset_minutes=None if taken_local is None else item.offset_minutes,
+        taken_utc=_source_time(item.taken_utc),
         latitude=item.latitude,
         longitude=item.longitude,
         altitude_m=item.altitude_m,

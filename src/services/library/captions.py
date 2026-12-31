@@ -14,11 +14,15 @@ caption, or search documents that disagree with the ``machine_captions`` switch.
 A run first makes the search documents agree with the switch (``captions_indexed_on``, a machine key), then, with the
 switch on, walks the photos without a caption in key order: a hidden, locked, trashed or rule-excluded photo is never
 sent to the model (``view_filter`` fails closed) and is checked again just before its caption is written, because the
-model takes seconds. It asks the question of :data:`CAPTION_QUESTION` about the preview the viewer shows
+model takes seconds. A run goes on after the last photo the one before it tried (``captions_after``, a machine key)
+and starts again from the first at the end of the list, so a photo that could not be captioned is tried again once per
+pass and never holds the others back. It asks the question of :data:`CAPTION_QUESTION` about the preview the viewer shows
 (:func:`~src.services.library.lookup.preview_jpeg`) through the same image request "What is this?" sends
-(:meth:`~src.services.labeling.vlm_labeler_lookup.LookUpOps.look_up`), and stores the captions in batches of
-:data:`SAVE_EVERY` with the search documents of those photos in the same transaction. A model that fails
-:data:`FAILURES_BEFORE_STOP` times in a row ends the run (``endpoint_failing``).
+(:meth:`~src.services.labeling.vlm_labeler_lookup.LookUpOps.answer_about`), and stores the captions in batches of
+:data:`SAVE_EVERY` with the search documents of those photos in the same transaction. An endpoint that fails
+:data:`FAILURES_BEFORE_STOP` times in a row ends the run (``endpoint_failing``); a photo that cannot be rendered or
+gets no usable answer is counted under ``failed``, and :data:`UNUSABLE_BEFORE_STOP` of them in a row end the run
+(``no_usable_answers``; the next run goes on after them).
 
 :func:`served_caption` is what the photo detail reads: nothing while the switch is off.
 """
@@ -34,8 +38,10 @@ from src.core.logging import get_logger
 from src.db.repos import photo_machine_captions as repo, search_copy, settings as settings_repo
 from src.db.repos.photo_machine_captions import MachineCaption
 from src.db.session import async_session_factory, project_tx
+from src.services.curation.derived_files import DerivedRenderError
 from src.services.jobs.bound import bound_job_project
 from src.services.labeling.vlm_labeler_lookup import cut_at_word
+from src.services.labeling.vlm_models import VlmTransportError
 from src.services.library import exclusion_filters, settings
 from src.services.library.lookup import model_label, preview_jpeg
 
@@ -63,6 +69,9 @@ WANTS_PAGES: Final = 5
 INDEX_PAGE: Final = 500
 SAVE_EVERY: Final = 10
 FAILURES_BEFORE_STOP: Final = 5
+UNUSABLE_BEFORE_STOP: Final = 25
+"""Photos in a row with nothing usable: the endpoint answers but cannot do the task (a text-only model, a wrong
+setting), and every hour's run would otherwise ask about the whole library to no end."""
 CAPTION_MAX: Final = 300
 """The longest caption stored, in characters (the table allows more)."""
 
@@ -147,11 +156,19 @@ async def _refresh_documents(project: uuid.UUID, keys: Sequence[int]) -> None:
         await search_copy.refresh(session, keys)
 
 
-async def _mark_indexed(project: uuid.UUID, value: bool) -> None:
+async def _set_machine_key(project: uuid.UUID, key: str, value: bool | int) -> None:
     async with _tx(project) as session:
         await settings_repo.merge_library_keys(
-            session, project, {'captions_indexed_on': value}, by='library_captions'
+            session, project, {key: value}, by='library_captions'
         )
+
+
+async def _mark_indexed(project: uuid.UUID, value: bool) -> None:
+    await _set_machine_key(project, 'captions_indexed_on', value)
+
+
+async def _keep_position(project: uuid.UUID, value: int) -> None:
+    await _set_machine_key(project, 'captions_after', value)
 
 
 # --- the question of whether there is work, and the run ------------------------------------------------
@@ -213,9 +230,12 @@ async def _flush(
     await ctx.progress(totals['captioned'], None, 'captions', totals)
 
 
-def _stop_reason(ctx: JobContext, deadline: float, written: int) -> str | None:
+def _stop_reason(ctx: JobContext, deadline: float, written: int, unusable: int) -> str | None:
+    """Why no further photo is asked about; ``unusable`` is the photos in a row with nothing usable."""
     if ctx.cancelled():
         return 'cancelled'
+    if unusable >= UNUSABLE_BEFORE_STOP:
+        return 'no_usable_answers'
     if written >= RUN_MAX_PHOTOS or time.monotonic() >= deadline:
         return 'run_bound'
     return None
@@ -226,52 +246,64 @@ async def _caption_photos(
 ) -> None:
     deadline = time.monotonic() + RUN_MAX_SECONDS
     rows: list[MachineCaption] = []
-    after = 0
-    failures = 0
+    start = after = (await _values(project)).captions_after
+    failures = unusable = 0
     for _ in range(MAX_PAGES):
         if not (await _values(project)).machine_captions:
             totals['stopped'] = 'switch_off'
             break
         page = await _candidates(project, after, PAGE)
         if not page:
+            after = 0
             break
-        after = page[-1][0]
         visible = set(await _visible(project, [key for key, _ in page]))
         totals['skipped'] += len(page) - len(visible)
         for key, image_id in page:
             if key not in visible:
+                after = key
                 continue
-            stop = _stop_reason(ctx, deadline, totals['captioned'] + len(rows))
+            stop = _stop_reason(ctx, deadline, totals['captioned'] + len(rows), unusable)
             if stop is not None:
                 totals['stopped'] = stop
                 break
-            text = None
+            after = key
             try:
                 jpeg = await _describe(project, image_id)
-                text = caption_text(await labeler.look_up(jpeg, CAPTION_SYSTEM, CAPTION_QUESTION))
-            except (RequestRejectedError, OSError, TimeoutError) as exc:
-                logger.warning('library_captions.photo_failed', error_type=type(exc).__name__)
-            if text is None:
-                failures += 1
+                text = caption_text(
+                    await labeler.answer_about(jpeg, CAPTION_SYSTEM, CAPTION_QUESTION)
+                )
+            except VlmTransportError:
                 totals['failed'] += 1
+                failures += 1
                 if failures >= FAILURES_BEFORE_STOP:
                     totals['stopped'] = 'endpoint_failing'
                     break
                 continue
-            failures = 0
+            except (RequestRejectedError, DerivedRenderError, OSError) as exc:
+                logger.warning('library_captions.photo_failed', error_type=type(exc).__name__)
+                text = None
+            else:
+                failures = 0
+            if text is None:
+                totals['failed'] += 1
+                unusable += 1
+                continue
+            unusable = 0
             rows.append(MachineCaption(key, text, label))
             if len(rows) >= SAVE_EVERY:
                 await _flush(ctx, project, rows, totals)
         if 'stopped' in totals:
             break
     await _flush(ctx, project, rows, totals)
+    if after != start:
+        await _keep_position(project, after)
 
 
 async def run_captions_job(ctx: JobContext) -> dict[str, Any]:
     """``library_captions``: the documents agree with the switch, then, switch on and the endpoint on this host, up to
     :data:`RUN_MAX_PHOTOS` captions or :data:`RUN_MAX_SECONDS` seconds. The result counts ``indexed``, ``captioned``,
     ``skipped`` and ``failed`` photos and names why a run ended early under ``stopped``: ``switch_off``,
-    ``endpoint_unavailable``, ``endpoint_failing``, ``run_bound`` or ``cancelled``."""
+    ``endpoint_unavailable``, ``endpoint_failing``, ``no_usable_answers``, ``run_bound`` or ``cancelled``."""
     totals: dict[str, Any] = {'indexed': 0, 'captioned': 0, 'skipped': 0, 'failed': 0}
     async with bound_job_project(ctx) as project:
         values = await _values(project)

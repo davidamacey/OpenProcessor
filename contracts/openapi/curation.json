@@ -12506,12 +12506,15 @@
           "shift_minutes": {
             "anyOf": [
               {
+                "maximum": 105408000.0,
+                "minimum": -105408000.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
+            "description": "Minutes to move the time by, later when positive; at most 200 years either way.",
             "title": "Shift Minutes"
           }
         },
@@ -152289,7 +152292,7 @@
     },
     "/curation/projects/{project}/library/videos/{image_id}/transcript/refresh": {
       "post": {
-        "description": "Read the video's transcript from OpenTranscribe now (the speakers may have been named there since), or\nsend the sound of a video whose transcript failed again. The answer is the job. 404 for a video this\nlibrary does not serve (one in the trash or in the locked folder too); 409 `transcript_busy` while the\nsound waits to be sent or is being sent, and 409 `transcript_off`, `transcript_not_connected` or\n`transcript_no_audio` (with the served words) when there is nothing to do.",
+        "description": "Read the video's transcript from OpenTranscribe now (the speakers may have been named there since), send\nthe sound of a video whose transcript failed again, or send that of an analysed video that was never sent. The\nanswer is the job. 404 for a video this library does not serve (one in the trash or in the locked folder too);\n409 `transcript_busy` while the sound is being sent or waits for its analysis, the connection or a free place,\nand 409 `transcript_off`, `transcript_not_connected` or `transcript_no_audio` (with the served words) when\nthere is nothing to do.",
         "operationId": "refresh_transcript_curation_projects__project__library_videos__image_id__transcript_refresh_post",
         "parameters": [
           {

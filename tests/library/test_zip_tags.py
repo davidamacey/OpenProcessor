@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos import library_zip as zip_repo
 from src.db.repos.library_sidecars import SidecarRow
 from src.domain.sidecar_tags import ExportTemplate
@@ -415,6 +416,38 @@ async def test_a_share_zip_holds_no_person_name_and_no_keyword_in_any_entry(
         assert all(planted.encode() not in z.read(n) for n in z.namelist())
     assert world.front.sidecars_written == 0
     assert all(not i.tags for i in world.front.asked)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('fault', ['not_written', 'unreadable'])
+async def test_a_sidecar_that_could_not_be_packed_is_counted_in_the_manifest(
+    world: World, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    write = world.front.sidecar
+
+    async def sidecar(project_key: int, items: Any) -> list[Any]:
+        answers = await write(project_key, items)
+        if fault == 'not_written':
+            answers[0] = PhotoPathError(items[0].key, 'failed', 'unavailable')
+        else:
+            world.base.store.delete_prefix(f'store/{items[0].destination}')
+        return answers
+
+    monkeypatch.setattr(world.front, 'sidecar', sidecar)
+    done = await world.run('keep', sidecars=True)
+    z = read_zip(world.base, done)
+    manifest = manifest_of(z)
+    sidecars = {f['name']: f['sidecar'] for f in manifest['files']}
+    assert sorted(v is None for v in sidecars.values()) == [False, False, True]
+    assert all(v is None or v == f'{name}.xmp' for name, v in sidecars.items())
+    assert manifest['n_sidecars_not_written'] == 1
+    assert res(done)['left_out'] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_zip_with_every_sidecar_it_was_to_get_counts_none_missing(world: World) -> None:
+    done = await world.run('keep', sidecars=True)
+    assert 'n_sidecars_not_written' not in manifest_of(read_zip(world.base, done))
 
 
 # --- ExifTool cannot write the tags -----------------------------------------------------------------

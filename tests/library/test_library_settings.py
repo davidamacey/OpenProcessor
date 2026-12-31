@@ -11,12 +11,14 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from _scan import parsed, spelling
 from db._library_people_seed import PeopleWorld, new_people_world
 from pydantic import ValidationError
 
+from src.clients import task_queue
 from src.core.exceptions import RequestRejectedError
 from src.domain.query_sentence_text import WORDS_DIR
 from src.schemas.curation.library_create import (
@@ -24,8 +26,10 @@ from src.schemas.curation.library_create import (
     QuestionsSetting,
     SearchTranslation,
 )
+from src.services.jobs import service as jobs_service
 from src.services.library import settings
 from src.services.library.settings import TITLE_LANGUAGES
+from src.services.periodic import runner
 from src.services.system_capabilities import PlateTextStatus
 from tests._fake_args import fake_session
 
@@ -243,10 +247,11 @@ def caption_jobs(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
     """The caption jobs ``patch_settings`` asks for, each with its kind, project and idempotency key."""
     asked: list[dict[str, object]] = []
 
-    async def start_job(_session: object, kind: str, project: object, **options: object) -> None:
-        asked.append({'kind': kind, 'project': project, **options})
+    async def start(project: object, kind: str, key: str, **options: object) -> bool:
+        asked.append({'kind': kind, 'project': project, 'idempotency_key': key, **options})
+        return True
 
-    monkeypatch.setattr(settings, 'start_job', start_job)
+    monkeypatch.setattr(settings, 'start_job_or_busy', start)
     return asked
 
 
@@ -285,10 +290,10 @@ def test_no_caption_job_is_queued_unless_the_switch_changes(
 def test_a_caption_job_already_running_does_not_fail_the_patch(
     writes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def busy(*_a: object, **_k: object) -> None:
-        raise RequestRejectedError(status_code=409, detail={'error': 'job_busy'})
+    async def busy(*_a: object, **_k: object) -> bool:
+        return False
 
-    monkeypatch.setattr(settings, 'start_job', busy)
+    monkeypatch.setattr(settings, 'start_job_or_busy', busy)
     _run_patch(machine_captions=False)
     assert writes.log == ['settings']
 
@@ -299,9 +304,49 @@ def test_any_other_refusal_of_the_caption_job_is_not_swallowed(
     async def refused(*_a: object, **_k: object) -> None:
         raise RequestRejectedError(status_code=409, detail={'error': 'project_paused'})
 
-    monkeypatch.setattr(settings, 'start_job', refused)
+    monkeypatch.setattr(settings, 'start_job_or_busy', refused)
     with pytest.raises(RequestRejectedError):
         _run_patch(machine_captions=False)
+
+
+def test_a_broker_that_is_away_does_not_fail_a_saved_switch(
+    writes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The setting is saved before the job is sent: the save must not answer 503 for it."""
+    inserted: list[str] = []
+    failed: list[object] = []
+
+    @asynccontextmanager
+    async def session() -> Any:
+        async def run_sync(fn: Any) -> Any:
+            return fn(None)
+
+        yield SimpleNamespace(run_sync=run_sync)
+
+    @asynccontextmanager
+    async def tx(_session: object, _project: object) -> Any:
+        yield
+
+    async def insert(_session: object, kind: str, _project: object, **_fields: object) -> Any:
+        inserted.append(kind)
+        job: Any = SimpleNamespace(id=uuid.uuid4(), kind=kind)
+        return jobs_service.StartResult(job, True)
+
+    def dispatch(_kind: str, _job_id: uuid.UUID) -> None:
+        raise task_queue.QueueUnavailableError('the broker does not answer')
+
+    monkeypatch.setattr(runner, 'async_session_factory', lambda: session)
+    for module in (runner, jobs_service):
+        monkeypatch.setattr(module, 'project_tx', tx)
+    monkeypatch.setattr(jobs_service, '_insert', insert)
+    monkeypatch.setattr(jobs_service, 'wake', lambda _project: None)
+    monkeypatch.setattr(jobs_service.dispatching, 'dispatch', dispatch)
+    monkeypatch.setattr(jobs_service, '_fail_after_commit', lambda _s, i, _m: failed.append(i))
+
+    _run_patch(machine_captions=False)
+
+    assert inserted == ['library_captions']
+    assert failed == []
 
 
 @pytest.fixture

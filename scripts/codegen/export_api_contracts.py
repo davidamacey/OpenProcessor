@@ -110,6 +110,7 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_video_analysis',
     'src.schemas.curation.library_storage',
     'src.schemas.curation.library_create',
+    'src.schemas.curation.library_meanings',
     'src.schemas.curation.library_timeline',
     'src.schemas.curation.library_calendar',
     'src.schemas.curation.library_plate_text',

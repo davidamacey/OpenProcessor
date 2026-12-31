@@ -23,6 +23,7 @@ from src.schemas.curation.library_organise import (
     example,
     sample,
 )
+from src.schemas.curation.wire_base import StoredText
 
 
 Transition = Literal['cut', 'dissolve', 'slide']
@@ -96,15 +97,15 @@ class TimelineMusic(LibraryWire):
 class TimelineTitleCard(LibraryWire):
     model_config = example(title='Lisbon, June 2026', subtitle='5 days', duration_s=3.0)
 
-    title: str
-    subtitle: str | None
+    title: StoredText
+    subtitle: StoredText | None
     duration_s: float = Field(gt=0)
 
 
 class TimelineEndCard(LibraryWire):
     model_config = example(lines=['Music: Dawn by A. Artist, CC0'], duration_s=3.0)
 
-    lines: list[str] = Field(max_length=10)
+    lines: list[StoredText] = Field(max_length=10)
     duration_s: float = Field(gt=0)
 
 
@@ -161,13 +162,13 @@ class TimelineShot(LibraryWire):
     transition: Transition
     transition_s: float = Field(ge=0)
     motion: TimelineMotion
-    chapter_title: str | None
+    chapter_title: StoredText | None
     chapter_card_s: float | None = Field(
         default=None,
         gt=0,
         description="Set on a chapter's first shot: seconds its title stands over the picture.",
     )
-    caption: str | None
+    caption: StoredText | None
     split: TimelineSplit | None = Field(
         default=None,
         description='Set when the shot is one cell of a frame that holds two or three photos at once; '

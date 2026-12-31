@@ -9,7 +9,7 @@ come from ``library_organise`` (one copy); ``JobRef`` is ``JobRefWire``.
 
 from __future__ import annotations
 
-from typing import Literal, Self
+from typing import Annotated, Final, Literal, Self
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
@@ -29,6 +29,7 @@ from src.schemas.curation.library_organise import (
     sample,
 )
 from src.schemas.curation.privacy_display import PictureRedaction
+from src.schemas.curation.wire_base import StoredText
 
 
 SidecarDestination = Literal['mirror', 'beside_original']
@@ -40,6 +41,10 @@ TRACK_ID = '6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10'
 OP_ID = 'op-7'
 
 
+MAX_SHIFT_MINUTES: Final = 200 * 366 * 24 * 60
+"""200 years: beyond any error of a camera clock, and small enough that the sum stays a date."""
+
+
 # --- selection --------------------------------------------------------------
 
 
@@ -48,8 +53,8 @@ class MediaFilter(LibraryWire):
 
     model_config = example(camera_model='X-T3', serial_suffix='4821', has_location=False)
 
-    camera_model: str | None = None
-    serial_suffix: str | None = Field(
+    camera_model: StoredText | None = None
+    serial_suffix: StoredText | None = Field(
         default=None, description='The last 4 characters of the serial.'
     )
     taken_from: str | None = Field(
@@ -57,7 +62,7 @@ class MediaFilter(LibraryWire):
     )
     taken_to: str | None = Field(default=None, description='ISO date or local date-time, no zone.')
     has_location: bool | None = None
-    folder_prefix: str | None = None
+    folder_prefix: StoredText | None = None
 
 
 class MediaSelection(LibraryWire):
@@ -226,7 +231,12 @@ class CaptureTimeRequest(LibraryWire):
     model_config = example(selection=sample(MediaSelection), shift_minutes=60, dry_run=True)
 
     selection: MediaSelection
-    shift_minutes: int | None = None
+    shift_minutes: int | None = Field(
+        default=None,
+        ge=-MAX_SHIFT_MINUTES,
+        le=MAX_SHIFT_MINUTES,
+        description='Minutes to move the time by, later when positive; at most 200 years either way.',
+    )
     set_offset_minutes: int | None = Field(default=None, ge=-12 * 60, le=14 * 60)
     set_taken_local: str | None = Field(default=None, description='ISO 8601 local time, no zone.')
     dry_run: bool = False
@@ -263,8 +273,8 @@ class TextRequest(LibraryWire):
     model_config = example(selection=sample(MediaSelection), title='Lisbon', dry_run=True)
 
     selection: MediaSelection
-    title: str | None = Field(default=None, max_length=500)
-    caption: str | None = Field(default=None, max_length=5000)
+    title: Annotated[StoredText, Field(max_length=500)] | None = None
+    caption: Annotated[StoredText, Field(max_length=5000)] | None = None
     dry_run: bool = False
 
     @model_validator(mode='after')
@@ -282,8 +292,8 @@ class KeywordsRequest(LibraryWire):
     )
 
     selection: MediaSelection
-    add: list[str] = Field(default_factory=list, max_length=100)
-    remove: list[str] = Field(default_factory=list, max_length=100)
+    add: list[StoredText] = Field(default_factory=list, max_length=100)
+    remove: list[StoredText] = Field(default_factory=list, max_length=100)
     dry_run: bool = False
 
     @model_validator(mode='after')
@@ -323,14 +333,14 @@ class KeywordTree(CountedPage):
 class KeywordCreate(LibraryWire):
     model_config = example(name='Portugal', parent_id=None)
 
-    name: str = Field(min_length=1, max_length=200)
+    name: StoredText = Field(min_length=1, max_length=200)
     parent_id: str | None = None
 
 
 class KeywordPatch(LibraryWire):
     model_config = example(name='Lisbon')
 
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: StoredText | None = Field(default=None, min_length=1, max_length=200)
     parent_id: str | None = None
 
     @model_validator(mode='after')

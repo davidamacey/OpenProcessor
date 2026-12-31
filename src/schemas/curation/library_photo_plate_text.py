@@ -20,6 +20,7 @@ from src.schemas.curation.library_organise import (
     example,
     sample,
 )
+from src.schemas.curation.wire_base import StoredText
 
 
 Agreement = Literal['agree', 'disagree', 'single']
@@ -91,7 +92,7 @@ class PlateTextCorrection(LibraryWire):
 
     model_config = example(text='AB-123-CD')
 
-    text: str = Field(
+    text: StoredText = Field(
         description='Letters and digits, with spaces, hyphens and dots; at most 16 characters '
         '(422 `text_charset` or `text_length`).'
     )
@@ -109,7 +110,7 @@ class PlateTextDraw(LibraryWire):
         description='The plate in the photo, [x1, y1, x2, y2] normalized 0..1; it must lie inside '
         'a vehicle of the photo (422 `box_outside_vehicle`).',
     )
-    text: str = Field(description='As in the correction.')
+    text: StoredText = Field(description='As in the correction.')
 
 
 class PlateTextEstimate(LibraryResponse):

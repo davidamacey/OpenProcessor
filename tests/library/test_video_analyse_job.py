@@ -6,9 +6,11 @@ wave run)."""
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import re
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -27,7 +29,7 @@ from _video_analyse_fakes import (
     unavailable,
 )
 
-from src.clients import video_engine as client
+from src.clients import task_queue, video_engine as client
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
 from src.clients.engine_control import EngineControlError
 from src.config.job_kinds import KINDS
@@ -36,9 +38,11 @@ from src.db.repos.video_frames import WindowWrite
 from src.domain.job_failure import JobFailedError
 from src.domain.video_analysis import window_wait_bound_s
 from src.domain.wire_ids import to_wire
+from src.services.jobs import service as jobs_service
 from src.services.library.video import analyse_job, analyse_ports, dispatch, storyboard_job
 from src.services.library.video.analyse_stills import StillFailure
 from src.services.models import residency
+from src.services.periodic import runner
 from src.tasks.runtime.context import JobResult, Paused, Yield
 from tests._fake_args import fake_job_context
 
@@ -942,3 +946,67 @@ def test_the_deployments_object_model_variable_names_the_default(
 ) -> None:
     monkeypatch.setenv('OP_VIDEO_OBJECT_MODEL', 'yolo11_other')
     assert video_object_model() == 'yolo11_other'
+
+
+class _AwayBroker:
+    """The jobs service over a fake transaction, with a message broker that refuses every message."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.inserted: list[str] = []
+        self.refused: list[tuple[str, bool]] = []
+        """``(kind, whether a transaction was still open when the message was tried)``."""
+        self.open = False
+
+        @contextlib.asynccontextmanager
+        async def session() -> Any:
+            yield SimpleNamespace(run_sync=self._run_sync)
+
+        @contextlib.asynccontextmanager
+        async def tx(_session: Any, _project: uuid.UUID) -> Any:
+            self.open = True
+            try:
+                yield
+            finally:
+                self.open = False
+
+        async def insert(_session: Any, kind: str, _project: Any, **_fields: Any) -> Any:
+            self.inserted.append(kind)
+            job: Any = SimpleNamespace(id=uuid.uuid4(), kind=kind)
+            return jobs_service.StartResult(job, True)
+
+        def dispatch_message(kind: str, _job_id: uuid.UUID) -> None:
+            self.refused.append((kind, self.open))
+            raise task_queue.QueueUnavailableError('the broker does not answer')
+
+        monkeypatch.setattr(runner, 'async_session_factory', lambda: session)
+        for module in (runner, jobs_service):
+            monkeypatch.setattr(module, 'project_tx', tx)
+        monkeypatch.setattr(jobs_service, '_insert', insert)
+        monkeypatch.setattr(jobs_service, 'wake', lambda _project: None)
+        monkeypatch.setattr(jobs_service.dispatching, 'dispatch', dispatch_message)
+
+    async def _run_sync(self, _fn: Any) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_a_broker_that_is_away_leaves_the_follow_up_jobs_queued_and_the_analysis_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = _AwayBroker(monkeypatch)
+    w = world(Script(THREE_WINDOWS))
+    ports = dataclasses.replace(
+        w.ports(),
+        follow_ups=lambda analysed: analyse_ports._follow_ups(
+            PROJECT, IMAGE, uuid.UUID(int=10), analysed=analysed
+        ),
+    )
+
+    result = await analyse_job.analyse(FakeCtx(), ports, priority='backlog', copy_failed=False)
+
+    assert isinstance(result, JobResult)
+    assert result.result is not None
+    queued = result.result['follow_ups']['queued']
+    assert {storyboard_job.KIND, 'library_video_captions'} <= set(queued)
+    assert broker.inserted == queued
+    assert broker.refused == [(kind, False) for kind in queued], 'sent only after the commit'

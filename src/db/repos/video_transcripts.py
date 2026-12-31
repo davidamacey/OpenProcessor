@@ -11,6 +11,8 @@ Wire ids (``image_id``) are turned into ``photo_key`` once, by :func:`video_row`
   then the photo by ``pk_photos`` and the ``speech`` row by ``uq_video_captions_track``;
 - the videos to send: the newest ``2 * n`` of ``ix_library_videos_recent`` with an anti-join to ``pk_analysis_ledger``,
   then the rows waiting for the connection through ``ix_analysis_ledger_open``;
+- the older videos to send: the next ``n`` of ``ix_library_videos_recent`` below a cursor, each ledger row by
+  ``pk_analysis_ledger``;
 - the transcripts to read again: ``ix_video_captions_speech`` (the partial index of ``speech`` rows), the ledger by ``pk_analysis_ledger``;
 - the speakers of a video: the video's ``speech`` rows by ``uq_video_captions_track``, their cues by
   ``pk_video_caption_text``;
@@ -228,6 +230,22 @@ WHERE v.analysed_at IS NOT NULL AND s.trashed_at IS NULL AND NOT s.locked
                   WHERE l.photo_key = v.photo_key AND l.kind = 'video_transcript')
 ORDER BY w.video_key DESC LIMIT :n"""
 
+# The same videos further down the library: the window of ``:n`` videos of ``ix_library_videos_recent`` below
+# ``:before``, every one of them with whether it is still to be sent, so the caller moves ``:before`` past a window
+# with nothing to send. One call reads ``:n`` videos whatever the library holds.
+UNSENT_BELOW_SQL: Final = """SELECT w.video_key, ph.image_id,
+  v.analysed_at IS NOT NULL AND s.trashed_at IS NULL AND NOT s.locked AND l.photo_key IS NULL AS unsent
+FROM (SELECT k.video_key FROM library_videos k WHERE k.project_id = :project AND k.video_key < :before
+      ORDER BY k.video_key DESC LIMIT :n) w
+JOIN library_videos v ON v.video_key = w.video_key
+JOIN photos ph ON ph.photo_key = v.photo_key
+JOIN photo_state s ON s.photo_key = v.photo_key
+LEFT JOIN analysis_ledger l ON l.photo_key = v.photo_key AND l.kind = 'video_transcript'
+ORDER BY w.video_key DESC"""
+
+_ABOVE_EVERY_KEY: Final = 2**63 - 1
+
+
 # The analysed videos whose transcript row waits for the connection, or whose upload was interrupted before
 # ``:stale``: the open rows of the project (``ix_analysis_ledger_open``), each video, photo and state by key; the
 # rows are in the index's order, so the page stops at ``:n`` rows. Not in the trash and not in a locked folder.
@@ -242,7 +260,8 @@ WHERE l.project_id = :project AND l.kind = 'video_transcript' AND l.state = 'pen
 ORDER BY l.photo_key LIMIT :n"""
 
 
-# The videos OpenTranscribe had no free place for: the same walk as the rows that wait for the connection.
+# The videos OpenTranscribe had no free place for: the walk of the rows that wait for the connection, backwards, so a
+# new video does not wait behind the older ones.
 HELD_SQL: Final = """SELECT v.video_key, ph.image_id
 FROM analysis_ledger l
 JOIN library_videos v ON v.photo_key = l.photo_key
@@ -250,11 +269,11 @@ JOIN photos ph ON ph.photo_key = l.photo_key
 JOIN photo_state s ON s.photo_key = l.photo_key
 WHERE l.project_id = :project AND l.kind = 'video_transcript' AND l.state = 'pending'
   AND l.reason = 'ot_busy' AND s.trashed_at IS NULL AND NOT s.locked
-ORDER BY l.photo_key LIMIT :n"""
+ORDER BY l.photo_key DESC LIMIT :n"""
 
 
 async def held(session: AsyncSession, project_id: uuid.UUID, n: int) -> list[tuple[int, uuid.UUID]]:
-    """``(video_key, image_id)`` of up to ``n`` videos that wait for a free place in OpenTranscribe, oldest first."""
+    """``(video_key, image_id)`` of up to ``n`` videos that wait for a free place in OpenTranscribe, newest first."""
     rows = await session.execute(text(HELD_SQL), {'project': project_id, 'n': n})
     return [(r.video_key, r.image_id) for r in rows]
 
@@ -272,6 +291,21 @@ async def to_send(
         )
         found.extend((r.video_key, r.image_id) for r in retry)
     return found
+
+
+async def unsent_below(
+    session: AsyncSession, project_id: uuid.UUID, before: int, n: int
+) -> tuple[list[tuple[int, uuid.UUID]], int]:
+    """``(video_key, image_id)`` of the videos still to send among the next ``n`` below ``before`` (``0``: from the
+    newest), and the ``before`` of the next call: ``0`` once the oldest video was read."""
+    rows = (
+        await session.execute(
+            text(UNSENT_BELOW_SQL),
+            {'project': project_id, 'before': before or _ABOVE_EVERY_KEY, 'n': n},
+        )
+    ).all()
+    found = [(r.video_key, r.image_id) for r in rows if r.unsent]
+    return found, rows[-1].video_key if len(rows) == n else 0
 
 
 # Transcripts read more than a week ago, by ``caption_key`` after the last page; one that OpenTranscribe no longer

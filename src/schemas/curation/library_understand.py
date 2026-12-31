@@ -22,7 +22,7 @@ from src.schemas.curation.library_organise import (
     example,
     sample,
 )
-from src.schemas.curation.wire_base import examples
+from src.schemas.curation.wire_base import StoredText, examples
 
 
 ChipKind = Literal[
@@ -238,7 +238,7 @@ class AskRequest(LibraryWire):
 
     model_config = example(question='photos of the kids at the lake when it snowed')
 
-    question: str = Field(min_length=1, max_length=QUESTION_MAX)
+    question: StoredText = Field(min_length=1, max_length=QUESTION_MAX)
 
 
 class AskAnswer(LibraryResponse):

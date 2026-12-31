@@ -27,6 +27,7 @@ from src.schemas.curation.library_organise import (
     sample,
 )
 from src.schemas.curation.privacy_display import PictureRedaction
+from src.schemas.curation.wire_base import StoredText
 
 
 AlbumKind = Literal['manual', 'favourites']
@@ -70,16 +71,16 @@ class Albums(CountedPage):
 class AlbumCreate(LibraryWire):
     model_config = example(title='Portugal 2019', sort='position')
 
-    title: str = Field(min_length=1, max_length=200)
-    description: str | None = None
+    title: StoredText = Field(min_length=1, max_length=200)
+    description: StoredText | None = None
     sort: AlbumSort = 'position'
 
 
 class AlbumPatch(LibraryWire):
     model_config = example(title='Lisbon', expected_revision=3)
 
-    title: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = None
+    title: StoredText | None = Field(default=None, min_length=1, max_length=200)
+    description: StoredText | None = None
     cover_image_id: str | None = None
     sort: AlbumSort | None = None
     expected_revision: int = Field(description='The `revision` edited against; 409 on a mismatch.')

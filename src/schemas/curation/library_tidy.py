@@ -36,6 +36,7 @@ from src.schemas.curation.library_organise import (
     sample,
 )
 from src.schemas.curation.library_rules import LibraryRule
+from src.schemas.curation.wire_base import StoredText
 
 
 CleanupKind = Literal['duplicate_files', 'near_copies', 'utility', 'blurry', 'large_videos']
@@ -425,20 +426,24 @@ class ImportItem(LibraryWire):
     )
 
     subject_kind: ImportSubject = 'photo'
-    source_ref: str = Field(min_length=1, max_length=1024, description="The source's own id.")
+    source_ref: StoredText = Field(
+        min_length=1, max_length=1024, description="The source's own id."
+    )
     image_id: str | None = Field(default=None, description='The id the product gave the file.')
-    title: str | None = Field(default=None, max_length=200, description='Album title or name.')
+    title: StoredText | None = Field(
+        default=None, max_length=200, description='Album title or name.'
+    )
     taken_local: str | None = Field(default=None, description='ISO date-time, no zone.')
     offset_minutes: int | None = Field(
         default=None, ge=-720, le=840, description='The UTC offset of `taken_local`, when known.'
     )
     taken_utc: str | None = Field(default=None, description='ISO instant in UTC, with `Z`.')
-    albums: list[str] | None = Field(
+    albums: list[StoredText] | None = Field(
         default=None, max_length=200, description='Album `source_ref`s.'
     )
     favourite: bool | None = None
     archived: bool | None = None
-    description: str | None = Field(default=None, max_length=5000)
+    description: StoredText | None = Field(default=None, max_length=5000)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     altitude_m: float | None = None
@@ -571,7 +576,7 @@ class AutomationAction(LibraryWire):
     kind: AutomationActionKind
     action_id: str | None = Field(default=None, description='Null in a new action; set at save.')
     album_id: str | None = Field(default=None, description='For `add_to_album`.')
-    keyword: str | None = Field(
+    keyword: StoredText | None = Field(
         default=None, min_length=1, max_length=500, description='A keyword path, for `add_keyword`.'
     )
 
@@ -604,7 +609,7 @@ class Automation(LibraryWire):
         revision=2,
     )
 
-    title: str = Field(min_length=1, max_length=200)
+    title: StoredText = Field(min_length=1, max_length=200)
     enabled: bool = True
     trigger: AutomationTrigger
     filter: LibraryRule
