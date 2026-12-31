@@ -82,9 +82,9 @@ async def upload_too_large_handler(_request: Request, exc: UploadTooLargeError) 
     return too_large_response(exc.cap_mb)
 
 
-def _declared_bytes(request: Request) -> int:
+def _declared_bytes(request: Request) -> int | None:
     declared = request.headers.get('content-length')
-    return int(declared) if declared and declared.isdigit() else 0
+    return int(declared) if declared and declared.isdigit() else None
 
 
 def _form_ceiling() -> int:
@@ -93,10 +93,18 @@ def _form_ceiling() -> int:
     return max(cap, get_curation_config().upload_max_bytes_per_request) + MULTIPART_OVERHEAD_BYTES
 
 
-def larger_than_photos(request: Request) -> bool:
-    """Whether the declared body is more than a form of photos may hold, on a route whose own cap allows it. FastAPI
-    reads a form before the sign-in check, so the sender of such a body is checked before it is read."""
-    return own_cap(request.url.path) is not None and _declared_bytes(request) > _form_ceiling()
+def _is_form(request: Request) -> bool:
+    return request.headers.get('content-type', '').startswith('multipart/form-data')
+
+
+def sender_first(request: Request) -> bool:
+    """Whether the sender is checked before the body is read: a form that does not say its length (chunked) or is
+    larger than a form of photos. FastAPI reads a form whole before the sign-in check runs, and no form route is
+    open to a sender without an account (a share's upload is received by the Rust front)."""
+    if not _is_form(request):
+        return False
+    declared = _declared_bytes(request)
+    return declared is None or declared > _form_ceiling()
 
 
 def request_exceeds_ceiling(request: Request) -> bool:
@@ -108,12 +116,13 @@ def request_exceeds_ceiling(request: Request) -> bool:
     """
     if '/batch' in request.url.path:
         ceiling = BATCH_CEILING_BYTES
-    elif request.headers.get('content-type', '').startswith('multipart/form-data'):
+    elif _is_form(request):
         own = own_cap(request.url.path)
         ceiling = max(_form_ceiling(), 0 if own is None else own + MULTIPART_OVERHEAD_BYTES)
     else:
         ceiling = get_settings().max_file_size_bytes
-    return _declared_bytes(request) > ceiling
+    declared = _declared_bytes(request)
+    return declared is not None and declared > ceiling
 
 
 async def enforce_file_cap(request: Request) -> None:
@@ -123,7 +132,7 @@ async def enforce_file_cap(request: Request) -> None:
     Runs after the form is parsed (FastAPI reads the body before it resolves
     dependencies), so ``request.form()`` is the cached parse, not a second one.
     """
-    if not request.headers.get('content-type', '').startswith('multipart/form-data'):
+    if not _is_form(request):
         return
     if own_cap(request.url.path) is not None:
         return

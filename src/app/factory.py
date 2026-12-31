@@ -34,9 +34,9 @@ from src.core.stream_disconnect import StreamDisconnectMiddleware
 from src.core.upload_limits import (
     UploadTooLargeError,
     enforce_file_cap,
-    larger_than_photos,
     own_cap,
     request_exceeds_ceiling,
+    sender_first,
     too_large_response,
     upload_too_large_handler,
 )
@@ -132,7 +132,7 @@ def create_app() -> FastAPI:
             own = own_cap(request.url.path)
             return too_large_response(None if own is None else own // (1024 * 1024))
 
-        if request.method == 'POST' and larger_than_photos(request):
+        if request.method == 'POST' and sender_first(request):
             refusal = await refuse_unsigned(request)
             if refusal is not None:
                 return refusal

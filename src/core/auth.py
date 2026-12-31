@@ -29,13 +29,14 @@ from typing import TYPE_CHECKING, Annotated, Final, Literal, cast
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
 from src.config.accounts import account_settings
 from src.config.database import DatabaseConfigError
 from src.core import csrf
 from src.core.cache_headers import keep_share_refusal_out_of_caches
 from src.core.client_ip import client_address, refresh_trusted_fronts
+from src.core.db_session import database_busy_response, database_unavailable_response
 from src.core.request_path import matched_template
 from src.db.session import bind_user_actor, system_actor
 from src.domain.access import (
@@ -307,6 +308,7 @@ async def refuse_unsigned(request: Request) -> JSONResponse | None:
     looks the credential up: :func:`authenticate` still decides what the person may do."""
     token = request.cookies.get(SESSION_COOKIE)
     authorization = request.headers.get('authorization')
+    await refresh_trusted_fronts()
     now = sessions.utc_now()
     try:
         if authorization is not None:
@@ -317,6 +319,10 @@ async def refuse_unsigned(request: Request) -> JSONResponse | None:
             raise await _unsigned()
     except AccountRefusalError as refused:
         return refusal_response(refused)
+    except PoolTimeoutError as busy:  # the exception handlers are not reached from a middleware
+        return await database_busy_response(request, busy)
+    except OperationalError as down:
+        return await database_unavailable_response(request, down)
     return None
 
 

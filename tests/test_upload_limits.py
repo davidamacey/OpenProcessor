@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 from _full_app import full_app
 from fastapi import Request
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 import src.core.upload_limits as limits
 from src.app import factory
 
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 MIB = 1024 * 1024
 
@@ -117,23 +122,57 @@ def test_the_own_caps_name_routes_that_exist() -> None:
         assert [p for p in paths if pattern.search(p)], pattern.pattern
 
 
-@pytest.mark.parametrize('path', ['/models/upload', '/curation/projects/default/datasets/uploads'])
-def test_a_stranger_is_refused_before_a_body_larger_than_photos_is_read(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
-) -> None:
-    """The larger caps must not let a sender without an account fill the disk: FastAPI reads a form before the sign-in
-    check. In 0.7.0 such a body was refused by its length."""
-    monkeypatch.setattr(limits, 'MODEL_MAX_MB', 8)
-    monkeypatch.setenv('OP_DATASET_UPLOAD_MAX_BYTES', str(8 * MIB))
-    read: list[int] = []
+def _chunks(size: int) -> Iterator[bytes]:
+    yield b'--b\r\nContent-Disposition: form-data; name="file"; filename="a.bin"\r\n\r\n'
+    yield b'\xff' * size
+    yield b'\r\n--b--\r\n'
+
+
+@pytest.fixture
+def read(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """How often a form was read."""
+    calls: list[int] = []
     parse = Request.form
 
-    def counted(self: Request, **limits_: int) -> object:
-        read.append(1)
-        return parse(self, **limits_)
+    def counted(self: Request, **bounds: int) -> object:
+        calls.append(1)
+        return parse(self, **bounds)
 
     monkeypatch.setattr(Request, 'form', counted)
+    return calls
+
+
+@pytest.mark.parametrize(
+    'path', ['/models/upload', '/curation/projects/default/datasets/uploads', '/detect/batch']
+)
+@pytest.mark.parametrize('length', ['declared', 'missing'])
+def test_a_stranger_is_refused_before_a_body_larger_than_photos_is_read(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, read: list[int], path: str, length: str
+) -> None:
+    """FastAPI reads a form before the sign-in check, so a sender without an account could fill the disk: with the
+    larger caps of datasets and models, with a `/batch` route (10 GiB), or with a body that states no length."""
+    monkeypatch.setattr(limits, 'MODEL_MAX_MB', 8)
+    monkeypatch.setenv('OP_DATASET_UPLOAD_MAX_BYTES', str(8 * MIB))
     monkeypatch.setattr('src.core.auth.credentials.owner_is_pending', _no_owner_pending)
-    resp = client.post(path, files={'file': ('a.bin', b'\xff' * (6 * MIB), 'application/zip')})
+    size = 6 * MIB if length == 'declared' else 1000
+    body = b''.join(_chunks(size)) if length == 'declared' else _chunks(size)
+    resp = client.post(
+        path, content=body, headers={'content-type': 'multipart/form-data; boundary=b'}
+    )
     assert resp.status_code == 401
     assert read == []
+
+
+def test_a_busy_database_is_told_before_the_form_is_read(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, read: list[int]
+) -> None:
+    async def busy() -> bool:
+        raise PoolTimeoutError
+
+    monkeypatch.setattr('src.core.auth._unsigned', busy)
+    resp = client.post(
+        '/models/upload',
+        content=_chunks(10),
+        headers={'content-type': 'multipart/form-data; boundary=b'},
+    )
+    assert (resp.status_code, resp.json()['code'], read) == (503, 'database_busy', [])
