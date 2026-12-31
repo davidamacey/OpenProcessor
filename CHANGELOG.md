@@ -190,7 +190,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 ### Fixed
 
 - **The release round finishes its cleanup when it is interrupted twice**, and refuses a limit (`ROUND_MAX_LOAD`, `ROUND_MIN_FREE_*`) that is
-  not a number instead of passing it.
+  not a number instead of passing it. `ROUND_HOST_LOCK=shared` runs the parts that measure no time beside
+  other work on the machine.
 - **The engine stops in time.** A connection that was opened and never used held its stop for 30 seconds, or for ever on the
   video port, so Docker could kill it in the middle of its shutdown, and the engine crashed as it exited because its models were
   still loaded. Such connections now get 3 seconds and are then closed; running work still ends first.

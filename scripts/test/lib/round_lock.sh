@@ -2,6 +2,7 @@
 # The host's lock. Where several projects share one machine they agree on a file, `~/host-coord/heavy.lock`, that a heavy
 # run holds with flock(1); `heavy.lock.owner` beside it says who. A round fills the host and measures time, so it holds the
 # lock exclusively from its start to the end of its process. A machine without that folder has no lock.
+# ROUND_HOST_LOCK=shared: the parts of a round that measure no time run beside other projects' shared runs (flock -s).
 #
 # Globals set by round.sh: MAIN_ROOT, OUT, PHASE. pf_fail is round_preflight.sh's.
 
@@ -9,6 +10,8 @@ HOST_LOCK_HELD=0
 
 host_lock_file() { printf '%s/host-coord/heavy.lock' "$HOME"; }
 host_lock_shared() { [[ -d ${HOME:-}/host-coord ]]; }
+
+_host_lock_mode() { [[ ${ROUND_HOST_LOCK:-} == shared ]] && printf -- '-s' || printf -- '-x'; }
 
 _host_lock_refusal() {
     local owner
@@ -22,7 +25,7 @@ pf_host_lock() {
         pf_fail "flock is not installed: the lock of this host cannot be read"
         return 0
     }
-    flock -n "$(host_lock_file)" true || pf_fail "$(_host_lock_refusal)"
+    flock -n "$(_host_lock_mode)" "$(host_lock_file)" true || pf_fail "$(_host_lock_refusal)"
 }
 
 # take_host_lock: hold the lock until this process is gone; 1 when another run has it. The holder is a process of its own
@@ -34,7 +37,7 @@ take_host_lock() {
     local lock answer='' held
     lock=$(host_lock_file)
     # shellcheck disable=SC2016  # the holder's own arguments
-    exec {held}< <(exec setsid flock -n -o "$lock" bash -c '
+    exec {held}< <(exec setsid flock -n "$(_host_lock_mode)" -o "$lock" bash -c '
         printf "%s\n" "$2" > "$3.owner"
         echo held
         exec > /dev/null

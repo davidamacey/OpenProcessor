@@ -718,7 +718,7 @@ if [[ -n $PHASE && -n ${EXTRA_PHASES[$PHASE]:-} ]]; then
         [[ -f $OUT/head.txt ]] || die "--phase $PHASE works on the folder of a round: $OUT has no head.txt (give --out)" 3
         ROUND_SUFFIX="-r3-$(head -c 8 "$OUT/head.txt")"
         ROUND_IMAGE_TAG="$(< "$ROOT/VERSION")$ROUND_SUFFIX"
-        [[ $PHASE != speed ]] || take_host_lock || exit 3 # it measures time
+        [[ $PHASE != speed ]] || ROUND_HOST_LOCK='' take_host_lock || exit 3 # it measures time
         arm_teardown
     fi
     load_inputs

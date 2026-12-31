@@ -28,11 +28,11 @@ def _host(home: Path) -> Path:
     return folder / 'heavy.lock'
 
 
-def _round(home: Path) -> subprocess.Popen[str]:
+def _round(home: Path, **env: str) -> subprocess.Popen[str]:
     return subprocess.Popen(
         ['bash', '-c', HOLD],
         cwd=REPO,
-        env={'PATH': '/usr/bin:/bin', 'HOME': str(home)},
+        env={'PATH': '/usr/bin:/bin', 'HOME': str(home), **env},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -78,6 +78,24 @@ def test_the_lock_is_held_while_the_round_runs_and_goes_with_it(tmp_path: Path, 
         first.wait(timeout=60)
     assert _wait_free(lock)
     assert owner.read_text() == ''
+
+
+def test_a_shared_round_runs_beside_shared_runs_and_not_beside_an_exclusive_one(
+    tmp_path: Path,
+) -> None:
+    lock = _host(tmp_path)
+    first = _round(tmp_path, ROUND_HOST_LOCK='shared')
+    assert first.stdout is not None
+    try:
+        assert first.stdout.readline() == 'taken\n'
+        beside = _round(tmp_path, ROUND_HOST_LOCK='shared')
+        assert beside.communicate('\n', timeout=60)[0] == 'taken\n'
+        alone = _round(tmp_path)
+        assert alone.communicate('\n', timeout=60)[0] == ''
+        assert alone.returncode == 3
+    finally:
+        first.communicate('\n', timeout=60)
+    assert _wait_free(lock)
 
 
 def test_a_host_without_the_shared_folder_has_no_lock(tmp_path: Path) -> None:
