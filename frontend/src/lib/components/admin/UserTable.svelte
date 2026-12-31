@@ -41,6 +41,7 @@
 
   function more(user: AdminUserView): MenuItem[] {
     if (user.state === 'deleting') {
+      if (!user.delete_cancellable) return [];
       return [
         {
           id: 'restore',

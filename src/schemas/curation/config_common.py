@@ -383,6 +383,7 @@ ErrorCode = Literal[
     'locked_folder_locked',
     'quota_exceeded',
     'user_not_active',
+    'delete_grace_over',
     'passkey_required',
     'https_required',
     'sign_in_busy',

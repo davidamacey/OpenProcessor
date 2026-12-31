@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
-from src.db.repos import account_usage, accounts
+from src.db.repos import account_deletion, account_usage, accounts
 from src.db.session import async_session_factory, system_actor
 from src.domain.access import DELETE_GRACE
 from src.services.accounts import AccountRefusalError, admin, audit, sessions
@@ -29,6 +29,8 @@ from src.services.sharing.forget import forget_user
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.account_usage import ProjectRef
 
@@ -64,7 +66,7 @@ async def schedule(public_id: uuid.UUID, *, context: audit.AuditContext) -> admi
         if user.state not in SCHEDULABLE_STATES:
             raise AccountRefusalError(409, 'user_not_active')
         delete_after = now + DELETE_GRACE
-        await accounts.schedule_deletion(session, user.user_key, now, delete_after)
+        await account_deletion.schedule_deletion(session, user.user_key, now, delete_after)
         ended = await accounts.revoke_user_sessions(session, user.user_key, 'user_deleted', now)
         keys = await accounts.revoke_user_keys(session, user.user_key, now)
         await audit.record_in(
@@ -84,21 +86,28 @@ async def schedule(public_id: uuid.UUID, *, context: audit.AuditContext) -> admi
 
 async def cancel(public_id: uuid.UUID, *, context: audit.AuditContext) -> admin.Person:
     """End the grace: back to ``disabled`` for a person who was disabled, else ``active``, or ``pending`` for one
-    who never set up a way to sign in. Only a person being deleted can be restored (409 ``user_not_active``)."""
-    now = sessions.utc_now()
+    who never set up a way to sign in. Only a person being deleted can be restored (409 ``user_not_active``),
+    and only until the grace is over and no library of theirs is being deleted (409 ``delete_grace_over``).
+    Decided with the person's row locked, the lock the tick takes before it asks for a delete."""
     async with credential_tx('admin cancel deletion') as session:
-        row = await accounts.person_by_id(session, public_id)
+        row = await accounts.person_by_id(session, public_id, lock=True)
         if row is None:
             raise admin.PersonNotFoundError(public_id)
         if row.state != 'deleting':
             raise AccountRefusalError(409, 'user_not_active')
+        now = sessions.utc_now()  # read once the lock is held: a wait must not stretch the grace
+        refs = await account_usage.owned_project_refs(session, row.user_key)
+        if (row.delete_after is not None and row.delete_after <= now) or any(
+            ref.status == 'deleting' for ref in refs
+        ):
+            raise AccountRefusalError(409, 'delete_grace_over')
         if row.disabled_at is not None:
             back = 'disabled'
         elif await accounts.has_sign_in_method(session, row.user_key):
             back = 'active'
         else:
             back = 'pending'
-        await accounts.cancel_deletion(session, row.user_key, back, now)
+        await account_deletion.cancel_deletion(session, row.user_key, back, now)
         await audit.record_in(
             session,
             'user_delete_cancelled',
@@ -122,14 +131,33 @@ async def _ask_delete(slug: str) -> None:
                     raise
 
 
-async def _start_deletes(person: uuid.UUID, refs: list[ProjectRef], report: DeleteReport) -> None:
+async def _still_due(session: AsyncSession, public_id: uuid.UUID, moment: dt.datetime) -> bool:
+    """Whether the person is still to be deleted, read with their row locked."""
+    row = await accounts.person_by_id(session, public_id, lock=True)
+    return (
+        row is not None
+        and row.state == 'deleting'
+        and row.delete_after is not None
+        and row.delete_after <= moment
+    )
+
+
+async def _start_deletes(
+    person: uuid.UUID, refs: list[ProjectRef], moment: dt.datetime, report: DeleteReport
+) -> None:
     """Ask for the delete of each library the person still owns. A library the guard refuses (a shared model,
-    a running job) is reported by name and left for a later tick; a ``building`` one is waited for."""
+    a running job) is reported by name and left for a later tick; a ``building`` one is waited for.
+
+    Each delete is asked with the person's row locked and read again, so a cancel comes either wholly
+    before (nothing is asked) or after (and finds the library being deleted)."""
     for ref in refs:
         if ref.status not in DELETABLE_PROJECT_STATUSES:
             continue
         try:
-            await _ask_delete(ref.slug)
+            async with credential_tx('ask a library delete') as session:
+                if not await _still_due(session, person, moment):
+                    return
+                await _ask_delete(ref.slug)
         except RequestRejectedError as refused:
             logger.warning(
                 'user_delete_blocked',
@@ -145,7 +173,7 @@ async def _start_deletes(person: uuid.UUID, refs: list[ProjectRef], report: Dele
 async def _tombstone(user_key: int, public_id: uuid.UUID, report: DeleteReport) -> None:
     now = sessions.utc_now()
     async with credential_tx('account tombstone') as session:
-        if not await accounts.tombstone_user(session, user_key, now):
+        if not await account_deletion.tombstone_user(session, user_key, now):
             return
         await forget_user(session, user_key)
         await accounts.delete_sign_in_leftovers(session, user_key)
@@ -168,12 +196,12 @@ async def run_due(*, now: dt.datetime | None = None) -> DeleteReport:
     moment = now or sessions.utc_now()
     report = DeleteReport()
     async with credential_tx('people due for deletion') as session:
-        due = await accounts.people_due_for_deletion(session, moment, DUE_BATCH)
+        due = await account_deletion.people_due_for_deletion(session, moment, DUE_BATCH)
     for user_key, public_id in due:
         async with credential_tx('owned libraries') as session:
             refs = await account_usage.owned_project_refs(session, user_key)
         if refs:
-            await _start_deletes(public_id, refs, report)
+            await _start_deletes(public_id, refs, moment, report)
             continue
         await _tombstone(user_key, public_id, report)
     return report

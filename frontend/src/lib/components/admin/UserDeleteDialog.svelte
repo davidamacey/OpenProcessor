@@ -30,20 +30,27 @@
     </h2>
     <p class="mb-4 text-body text-fg-1" data-testid="delete-date">
       Their {plural(user.library_count, 'library', 'libraries')} and
-      {plural(user.photo_count, 'photo')} are deleted on
-      <strong>{formatDay(user.delete_after)}</strong>. Until then you can cancel and
-      nothing is lost.
+      {plural(user.photo_count, 'photo')}
+      {#if user.delete_cancellable}
+        are deleted on <strong>{formatDay(user.delete_after)}</strong>. Until then you can
+        cancel and nothing is lost.
+      {:else}
+        were due to be deleted on <strong>{formatDay(user.delete_after)}</strong>. The
+        deletion goes on and can no longer be canceled.
+      {/if}
     </p>
     <div class="flex justify-end gap-2">
       <Button onclick={onclose} data-testid="delete-done">Close</Button>
-      <Button
-        variant="primary"
-        loading={busy}
-        onclick={oncancelDeletion}
-        data-testid="delete-cancel"
-      >
-        Cancel deletion
-      </Button>
+      {#if user.delete_cancellable}
+        <Button
+          variant="primary"
+          loading={busy}
+          onclick={oncancelDeletion}
+          data-testid="delete-cancel"
+        >
+          Cancel deletion
+        </Button>
+      {/if}
     </div>
   </Modal>
 {:else}

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from _world import NOW, World, install
 from sqlalchemy.exc import IntegrityError
 
-from src.db.repos import account_usage, accounts, audit_events, project_counts
+from src.db.repos import account_deletion, account_usage, accounts, audit_events, project_counts
 from src.domain.account_records import AuditRow, PersonRow, SessionRow, UserRecord
 from src.services.accounts import account, admin, deletion
 
@@ -265,7 +265,9 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
             people = [u for u in people if (u.created_at, u.user_key) < after]
         return [person_row(u) for u in people[: limit + 1]]
 
-    async def person_by_id(_s: Any, public_id: uuid.UUID) -> PersonRow | None:
+    async def person_by_id(
+        _s: Any, public_id: uuid.UUID, *, lock: bool = False
+    ) -> PersonRow | None:
         found = next((u for u in world.users.values() if u.id == public_id), None)
         return None if found is None else person_row(found)
 
@@ -359,11 +361,11 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
     monkeypatch.setattr(project_counts, 'project_totals', project_totals)
     monkeypatch.setattr(audit_events, 'page', audit_page)
     monkeypatch.setattr(audit_events, 'count_capped', audit_count)
+    monkeypatch.setattr(account_deletion, 'schedule_deletion', schedule_deletion)
+    monkeypatch.setattr(account_deletion, 'cancel_deletion', cancel_deletion)
+    monkeypatch.setattr(account_deletion, 'people_due_for_deletion', people_due_for_deletion)
+    monkeypatch.setattr(account_deletion, 'tombstone_user', tombstone_user)
     for name, function in (
-        ('schedule_deletion', schedule_deletion),
-        ('cancel_deletion', cancel_deletion),
-        ('people_due_for_deletion', people_due_for_deletion),
-        ('tombstone_user', tombstone_user),
         ('delete_sign_in_leftovers', delete_sign_in_leftovers),
         ('people_page', people_page),
         ('person_by_id', person_by_id),

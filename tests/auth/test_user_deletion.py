@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import uuid
 from contextlib import asynccontextmanager
@@ -17,7 +18,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos.account_usage import ProjectRef
 from src.domain.access import DELETE_GRACE
 from src.domain.account_words import DELETE_BLOCKED
-from src.services.accounts import deletion
+from src.services.accounts import AccountRefusalError, audit, deletion
 from src.services.periodic import accounts as accounts_tick
 from src.services.projects import delete as project_delete
 
@@ -192,6 +193,39 @@ def test_restoring_goes_back_to_where_the_person_was(
         assert world.audit[-1]['detail'] == {'state': back}
     not_deleting = client.post(f'/curation/admin/users/{active.id}/restore', headers=headers)
     assert (not_deleting.status_code, _error(not_deleting)) == (409, 'user_not_active')
+
+
+def test_a_deletion_whose_days_are_over_can_no_longer_be_cancelled(
+    client: TestClient, world: World, extra: AdminWorld
+) -> None:
+    headers = _admin(client, world)
+    over = _deleting(world, extra, due_in=-dt.timedelta(minutes=1))
+    open_still = _deleting(world, extra, due_in=dt.timedelta(days=1))
+    served = {
+        p.id: client.get(f'/curation/admin/users/{p.id}', headers=headers).json()
+        for p in (over, open_still)
+    }
+    assert served[over.id]['delete_cancellable'] is False
+    assert served[open_still.id]['delete_cancellable'] is True
+    refused = client.post(f'/curation/admin/users/{over.id}/restore', headers=headers)
+    assert (refused.status_code, _error(refused)) == (409, 'delete_grace_over')
+    assert world.users[over.user_key].state == 'deleting'
+    assert 'user_delete_cancelled' not in world.kinds()
+
+
+def test_a_cancel_while_a_library_of_the_person_is_being_deleted_is_refused(
+    client: TestClient, world: World, extra: AdminWorld
+) -> None:
+    """Even before the day by this server's clock: the worker's clock may have asked already."""
+    headers = _admin(client, world)
+    ben = _deleting(world, extra, due_in=dt.timedelta(minutes=1))
+    extra.refs[ben.user_key] = [
+        ProjectRef(uuid.uuid4(), 'holiday', 'deleting'),
+        ProjectRef(uuid.uuid4(), 'work', 'active'),
+    ]
+    refused = client.post(f'/curation/admin/users/{ben.id}/restore', headers=headers)
+    assert (refused.status_code, _error(refused)) == (409, 'delete_grace_over')
+    assert world.users[ben.user_key].state == 'deleting'
 
 
 # --- the tick ------------------------------------------------------------------------------
@@ -454,3 +488,109 @@ async def test_the_tick_with_a_fake_clock_waits_for_the_grace_and_then_for_the_l
             conn.execute('SELECT state FROM users WHERE user_key = %s', (key,)).fetchall()[0][0]
             == 'deleted'
         )
+
+
+async def _person_with_library(pg: Any) -> tuple[int, uuid.UUID, str, uuid.UUID]:
+    """A person being deleted in seven days who owns one library: key, public id, slug, project."""
+    import psycopg
+    from _accounts_rows import member, person
+    from _research_seed import make_project
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        key = person(conn, state='deleting')
+        public_id = conn.execute(
+            "UPDATE users SET delete_after = now() + interval '7 days' WHERE user_key = %s "
+            'RETURNING id',
+            (key,),
+        ).fetchall()[0][0]
+        slug = f'lib-{uuid.uuid4().hex[:8]}'
+        project = make_project(conn, slug)
+        member(conn, project, key)
+    return key, public_id, slug, project
+
+
+def _state_of(pg: Any, key: int) -> str:
+    import psycopg
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        return str(
+            conn.execute('SELECT state FROM users WHERE user_key = %s', (key,)).fetchall()[0][0]
+        )
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.asyncio
+async def test_a_cancel_that_meets_the_tick_asking_a_delete_waits_and_is_refused(
+    pg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tick first. Its clock is a week ahead of the cancel's, so only the lock on the person's row
+    and the library's status can stop the cancel."""
+    import psycopg
+
+    key, public_id, slug, project = await _person_with_library(pg)
+    asking = asyncio.Event()
+    waited: list[bool] = []
+
+    async def cancel_when_asked() -> Any:
+        await asking.wait()
+        return await deletion.cancel(public_id, context=audit.AuditContext())
+
+    cancelling = asyncio.create_task(cancel_when_asked())
+    projects = _Projects()
+    projects.install(monkeypatch)
+
+    async def delete_project(*, slug: str, confirm: str | None, force: bool = False) -> None:
+        asking.set()
+        done, _ = await asyncio.wait({cancelling}, timeout=1.0)
+        waited.append(not done)
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            conn.execute(
+                "UPDATE projects SET status = 'deleting', pre_delete_status = status WHERE id = %s",
+                (project,),
+            )
+
+    monkeypatch.setattr(project_delete, 'delete_project', delete_project)
+    report = await deletion.run_due(now=dt.datetime.now(dt.UTC) + dt.timedelta(days=8))
+    assert report.started[public_id] == [slug]  # other tests' people are due too
+    assert waited == [True]
+    with pytest.raises(AccountRefusalError) as refused:
+        await cancelling
+    assert refused.value.code == 'delete_grace_over'
+    assert _state_of(pg, key) == 'deleting'
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.asyncio
+async def test_a_tick_that_meets_a_cancel_waits_and_then_asks_nothing(
+    pg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cancel first: it holds the person's row while the tick comes for the same person."""
+    key, public_id, slug, _project = await _person_with_library(pg)
+    projects = _Projects()
+    projects.install(monkeypatch)
+    locked, release = asyncio.Event(), asyncio.Event()
+    record = audit.record_in
+
+    async def held_record(*args: Any, **kwargs: Any) -> None:
+        locked.set()
+        await release.wait()
+        await record(*args, **kwargs)
+
+    monkeypatch.setattr(audit, 'record_in', held_record)
+    cancelling = asyncio.create_task(deletion.cancel(public_id, context=audit.AuditContext()))
+    await locked.wait()
+    ticking = asyncio.create_task(
+        deletion.run_due(now=dt.datetime.now(dt.UTC) + dt.timedelta(days=8))
+    )
+    done, _ = await asyncio.wait({ticking}, timeout=1.0)
+    asked_while_held = list(projects.asked)
+    release.set()
+    await cancelling
+    report = await ticking
+    assert not done, 'the tick did not wait for the cancel'
+    assert slug not in asked_while_held + projects.asked
+    assert public_id not in report.started
+    assert public_id not in report.tombstoned
+    assert _state_of(pg, key) in ('active', 'pending')

@@ -66,6 +66,10 @@ ACCOUNT_REFUSALS: Final[dict[str, str]] = {
     'sign_in_busy': 'The server is busy checking other sign-ins. Try again in a moment.',
     'photo_locked': 'A photo in the locked folder cannot be changed. Move it out of the folder first.',
     'user_not_found': 'There is no such person.',
+    'delete_grace_over': (
+        'The time to cancel this deletion is over, or a library of this person is already being '
+        'deleted. The deletion goes on.'
+    ),
     'model_share_other_owner': 'A model can be shared only with libraries and workspaces you own.',
 }
 

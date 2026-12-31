@@ -75,7 +75,11 @@ describe('UserTable', () => {
 
   it('a person being deleted offers only to cancel the deletion', async () => {
     const p = props();
-    const person = adminUser({ state: 'deleting', state_label: 'Being deleted' });
+    const person = adminUser({
+      state: 'deleting',
+      state_label: 'Being deleted',
+      delete_cancellable: true,
+    });
     const el = mountUi(UserTable, { users: [person], ...p });
     expect(q(el, 'user-edit')).toBeNull();
     openMore(q(el, 'user-u2')!);
@@ -83,6 +87,13 @@ describe('UserTable', () => {
     expect(menu('user-delete')).toBeNull();
     menu('user-restore')!.click();
     expect(p.onrestore).toHaveBeenCalledWith(person);
+  });
+
+  it('offers no cancel once the time to cancel is over', () => {
+    const person = adminUser({ state: 'deleting', state_label: 'Being deleted' });
+    const el = mountUi(UserTable, { users: [person], ...props() });
+    expect(q(el, 'user-more')).toBeNull();
+    expect(q(el, 'user-edit')).toBeNull();
   });
 
   it('a disabled person can be enabled again', async () => {

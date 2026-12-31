@@ -31,6 +31,7 @@ describe('UserDeleteDialog', () => {
         state: 'deleting',
         state_label: 'Being deleted',
         delete_after: '2026-12-08',
+        delete_cancellable: true,
       }),
       busy: false,
       ...h,
@@ -40,5 +41,16 @@ describe('UserDeleteDialog', () => {
     q('delete-cancel')!.click();
     expect(h.oncancelDeletion).toHaveBeenCalledOnce();
     expect(h.ondelete).not.toHaveBeenCalled();
+  });
+
+  it('offers no cancel once the time to cancel is over', () => {
+    mountUi(UserDeleteDialog, {
+      user: adminUser({ state: 'deleting', delete_after: '2026-12-08' }),
+      busy: false,
+      ...handlers(),
+    });
+    expect(q('delete-date')!.textContent).toContain('can no longer be canceled');
+    expect(q('delete-cancel')).toBeNull();
+    expect(q('delete-done')).not.toBeNull();
   });
 });

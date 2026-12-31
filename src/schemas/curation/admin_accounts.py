@@ -72,6 +72,7 @@ class AdminUserView(LibraryResponse):
         last_sign_in_at='2026-12-01T08:00:00Z',
         disabled_at=None,
         delete_after=None,
+        delete_cancellable=False,
         blocked_reason=None,
     )
 
@@ -101,6 +102,10 @@ class AdminUserView(LibraryResponse):
     disabled_at: str | None
     delete_after: str | None = Field(
         description='When state is `deleting`: the day it is carried out.'
+    )
+    delete_cancellable: bool = Field(
+        description='State is `deleting` and the grace is not over: the deletion can still be '
+        'cancelled.'
     )
     blocked_reason: str | None = Field(
         description='A sentence naming the libraries a delete is waiting on, once the day has passed and '

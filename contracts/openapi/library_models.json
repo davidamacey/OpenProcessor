@@ -433,6 +433,7 @@
               "blocked_reason": null,
               "created_at": "2026-11-20T10:00:00Z",
               "delete_after": null,
+              "delete_cancellable": false,
               "disabled_at": null,
               "display_name": "Ben",
               "email": "ben@example.test",
@@ -518,6 +519,7 @@
                 "blocked_reason": null,
                 "created_at": "2026-11-20T10:00:00Z",
                 "delete_after": null,
+                "delete_cancellable": false,
                 "disabled_at": null,
                 "display_name": "Ben",
                 "email": "ben@example.test",
@@ -682,6 +684,7 @@
             "blocked_reason": null,
             "created_at": "2026-11-20T10:00:00Z",
             "delete_after": null,
+            "delete_cancellable": false,
             "disabled_at": null,
             "display_name": "Ben",
             "email": "ben@example.test",
@@ -735,6 +738,11 @@
             ],
             "description": "When state is `deleting`: the day it is carried out.",
             "title": "Delete After"
+          },
+          "delete_cancellable": {
+            "description": "State is `deleting` and the grace is not over: the deletion can still be cancelled.",
+            "title": "Delete Cancellable",
+            "type": "boolean"
           },
           "disabled_at": {
             "anyOf": [
@@ -891,6 +899,7 @@
           "last_sign_in_at",
           "disabled_at",
           "delete_after",
+          "delete_cancellable",
           "blocked_reason"
         ],
         "title": "AdminUserView",

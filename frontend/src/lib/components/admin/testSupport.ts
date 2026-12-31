@@ -23,6 +23,7 @@ export const adminUser = (over: Record<string, unknown> = {}) => ({
   last_sign_in_at: '2026-12-01T08:00:00Z',
   disabled_at: null,
   delete_after: null,
+  delete_cancellable: false,
   ...over,
 });
 

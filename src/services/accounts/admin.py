@@ -299,6 +299,8 @@ class Person:
     source_roots: list[str]
     waiting_on: list[str] = field(default_factory=list)
     """Libraries a person whose grace has ended still has: the delete is waiting on them."""
+    delete_cancellable: bool = False
+    """Being deleted, and the grace is not over."""
 
 
 async def _people(session: AsyncSession, rows: list[PersonRow]) -> list[Person]:
@@ -328,6 +330,7 @@ async def _people(session: AsyncSession, rows: list[PersonRow]) -> list[Person]:
             sum(totals[p].images for p in owned.get(row.user_key, [])),
             roots.get(row.user_key, []),
             waiting.get(row.user_key, []),
+            row.state == 'deleting' and row.user_key not in due,
         )
         for row in rows
     ]
