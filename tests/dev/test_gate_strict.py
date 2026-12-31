@@ -47,6 +47,7 @@ def test_plain():
 def run(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch):
     """`run(source, strict=True)`: pytest over `source` with the plugin on and `LISTED` as the list."""
     (pytester.path / 'skips.txt').write_text(LISTED)
+    pytester.makeini('[pytest]\n')  # its own root: the temporary folder is inside this checkout
     monkeypatch.setenv('PYTHONPATH', str(TESTS_DIR))
 
     def go(source: str, *, strict: bool = True, **env: str) -> pytest.RunResult:

@@ -271,7 +271,7 @@ def test_a_manifest_run_sends_the_manifest(stub, page, app_url):
     ]
 
 
-def test_unreadable_entries_warn_with_samples_at_desktop_and_430px(stub, page, app_url):
+def test_unreadable_entries_warn_with_samples_at_desktop_and_430px(stub, page, app_url, tmp_path):
     run = _run(
         'completed',
         _progress(
@@ -291,9 +291,9 @@ def test_unreadable_entries_warn_with_samples_at_desktop_and_430px(stub, page, a
     warning.wait_for(timeout=ACTION_TIMEOUT_MS)
     expect(warning).to_contain_text('2 entries could not be read')
     expect(warning).to_contain_text('links/dead_one.jpg')
-    page.screenshot(path='/tmp/fix1111_unreadable_desktop.png', full_page=True)
+    page.screenshot(path=str(tmp_path / 'desktop.png'), full_page=True)
     page.set_viewport_size(NARROW)
-    page.screenshot(path='/tmp/fix1111_unreadable_430.png', full_page=True)
+    page.screenshot(path=str(tmp_path / '430.png'), full_page=True)
     width = page.evaluate(
         '() => ({sw: document.documentElement.scrollWidth, iw: window.innerWidth})'
     )

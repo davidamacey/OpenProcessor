@@ -48,11 +48,13 @@ _SAFE_STRING = re.compile(r'^[a-z][a-z0-9_.\-/ ]*$')
 def run_output_root() -> Path:
     """``artifacts_local/research/R7`` of the main checkout (a worktree lives inside it, under ``.claude/worktrees``)."""
     here = Path(__file__).resolve()
-    # the outermost one: a worktree under .claude/worktrees may hold a stray artifacts_local of its own
-    found = [parent for parent in here.parents if (parent / 'artifacts_local').is_dir()]
-    if not found:
-        raise FileNotFoundError('no artifacts_local folder above this checkout: refused')
-    return found[-1] / 'artifacts_local' / 'research' / 'R7'
+    # from a worktree the search starts at the main checkout: the worktree may hold a stray artifacts_local of its own
+    trees = (parent for parent in here.parents if parent.parts[-3:-1] == ('.claude', 'worktrees'))
+    start = next((tree.parents[2] for tree in trees), here.parent)
+    for parent in (start, *start.parents):
+        if (parent / 'artifacts_local').is_dir():
+            return parent / 'artifacts_local' / 'research' / 'R7'
+    raise FileNotFoundError('no artifacts_local folder above this checkout: refused')
 
 
 def edit_distance(a: str, b: str) -> int:

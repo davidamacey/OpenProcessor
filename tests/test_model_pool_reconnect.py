@@ -59,8 +59,8 @@ def test_reconnect_backoff_options_are_bounded() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pool_reaches_restarted_server_within_bound(tmp_path: Path) -> None:
-    address = f'unix:{tmp_path / "m.sock"}'
+async def test_pool_reaches_restarted_server_within_bound(socket_dir: Path) -> None:
+    address = f'unix:{socket_dir / "m.sock"}'
 
     async def scenario() -> float:
         server = await _serve(address)

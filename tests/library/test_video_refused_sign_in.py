@@ -61,10 +61,10 @@ async def _refused_run(w: World) -> JobFailedError:
 
 @pytest.mark.asyncio
 async def test_a_video_engine_that_refuses_the_secret_ends_the_job_at_once(
-    tmp_path: Path, secret_file: Path
+    socket_dir: Path, secret_file: Path
 ) -> None:
     door = Door(secret='another-secret-of-at-least-32-bytes')
-    async with serving(Script(), tmp_path / 'v.sock', [AsyncInterceptor(door)]) as url:
+    async with serving(Script(), socket_dir / 'v.sock', [AsyncInterceptor(door)]) as url:
         engine = video_engine.VideoEngineClient((url,))
         try:
             failed = await _refused_run(World(engine, FakeDb()))
@@ -76,11 +76,11 @@ async def test_a_video_engine_that_refuses_the_secret_ends_the_job_at_once(
 
 @pytest.mark.asyncio
 async def test_a_video_engine_that_refuses_only_the_analysis_ends_the_job_at_once(
-    tmp_path: Path, secret_file: Path
+    socket_dir: Path, secret_file: Path
 ) -> None:
     """A client that may read ``Status`` and may not analyse (its class or its folder is not allowed)."""
     script = Script(abort_after=0, abort_code=grpc.StatusCode.PERMISSION_DENIED)
-    async with serving(script, tmp_path / 'v.sock') as url:
+    async with serving(script, socket_dir / 'v.sock') as url:
         engine = video_engine.VideoEngineClient((url,))
         try:
             await _refused_run(World(engine, FakeDb()))
@@ -156,7 +156,7 @@ async def test_a_refused_read_at_the_start_of_the_job_fails_it_with_the_same_cod
 
 @pytest.mark.asyncio
 async def test_the_dispatch_tick_says_that_the_engine_refuses_it(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, secret_file: Path
+    monkeypatch: pytest.MonkeyPatch, socket_dir: Path, secret_file: Path
 ) -> None:
     @contextlib.asynccontextmanager
     async def held(_lock: Any) -> AsyncIterator[bool]:
@@ -168,7 +168,7 @@ async def test_the_dispatch_tick_says_that_the_engine_refuses_it(
     monkeypatch.setattr(video_dispatch, 'tick_lock', held)
     monkeypatch.setattr(video_dispatch, 'publish_engines_ready', publish)
     door = Door(secret='another-secret-of-at-least-32-bytes')
-    async with serving(Script(), tmp_path / 'v.sock', [AsyncInterceptor(door)]) as url:
+    async with serving(Script(), socket_dir / 'v.sock', [AsyncInterceptor(door)]) as url:
         # A socket address is for tests; ``OP_VIDEO_ENGINE_URLS`` takes ``host:port`` only.
         settings = VideoEngineSettings('on', (url,))
         monkeypatch.setattr(VideoEngineSettings, 'from_env', lambda: settings)

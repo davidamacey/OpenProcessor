@@ -66,6 +66,14 @@ pytest_configure = _gate.pytest_configure
 pytest_make_collect_report = _gate.pytest_make_collect_report
 pytest_runtest_makereport = _gate.pytest_runtest_makereport
 
+# Temporary files, the browsers' too, go to the repository's disk and not to /tmp (scripts/dev/test_temp.py).
+_temp_spec = importlib.util.spec_from_file_location('test_temp', _DEV / 'test_temp.py')
+assert _temp_spec is not None
+assert _temp_spec.loader is not None
+_temp = importlib.util.module_from_spec(_temp_spec)
+_temp_spec.loader.exec_module(_temp)
+_temp.use_the_repository_disk(_DEV.parents[1])
+
 pytest_plugins = [
     'harness.server',
     'harness.stub',

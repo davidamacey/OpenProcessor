@@ -183,10 +183,10 @@ async def test_an_engine_without_a_door_takes_signed_calls(
 
 
 @pytest.mark.asyncio
-async def test_the_video_client_is_signed(tmp_path: Path, secret_file: Path) -> None:
+async def test_the_video_client_is_signed(socket_dir: Path, secret_file: Path) -> None:
     door = Door()
     script = Script(events=[window_end(0, 0.0, 1.0, done=True)])
-    async with serving(script, tmp_path / 'v.sock', [AsyncInterceptor(door)]) as url:
+    async with serving(script, socket_dir / 'v.sock', [AsyncInterceptor(door)]) as url:
         client = video_engine.VideoEngineClient((url,))
         try:
             assert (await client.statuses())[0].status is not None
@@ -202,9 +202,9 @@ async def test_the_video_client_is_signed(tmp_path: Path, secret_file: Path) -> 
 
 
 @pytest.mark.asyncio
-async def test_the_video_engine_refusing_is_final(tmp_path: Path, secret_file: Path) -> None:
+async def test_the_video_engine_refusing_is_final(socket_dir: Path, secret_file: Path) -> None:
     door = Door(secret='another-secret-of-at-least-32-bytes')
-    async with serving(Script(), tmp_path / 'v.sock', [AsyncInterceptor(door)]) as url:
+    async with serving(Script(), socket_dir / 'v.sock', [AsyncInterceptor(door)]) as url:
         client = video_engine.VideoEngineClient((url,))
         try:
             with pytest.raises(

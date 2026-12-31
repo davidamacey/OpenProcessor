@@ -31,10 +31,10 @@ async def _collect(
 
 @pytest.mark.asyncio
 async def test_status_lists_every_engine_and_names_the_one_that_did_not_answer(
-    tmp_path: Path,
+    socket_dir: Path,
 ) -> None:
-    async with serving(Script(), tmp_path / 'a.sock') as up:
-        engine = client.VideoEngineClient((up, f'unix:{tmp_path / "gone.sock"}'))
+    async with serving(Script(), socket_dir / 'a.sock') as up:
+        engine = client.VideoEngineClient((up, f'unix:{socket_dir / "gone.sock"}'))
         try:
             first, second = await engine.statuses()
         finally:
@@ -46,7 +46,7 @@ async def test_status_lists_every_engine_and_names_the_one_that_did_not_answer(
 
 @pytest.mark.asyncio
 async def test_a_recorded_stream_arrives_in_order_with_the_request_the_engine_saw(
-    tmp_path: Path,
+    socket_dir: Path,
 ) -> None:
     script = Script(
         events=[
@@ -56,7 +56,7 @@ async def test_a_recorded_stream_arrives_in_order_with_the_request_the_engine_sa
             window_end(2, 2.0, 120.0, done=True),
         ]
     )
-    async with serving(script, tmp_path / 'a.sock') as url:
+    async with serving(script, socket_dir / 'a.sock') as url:
         engine = client.VideoEngineClient((url,))
         try:
             events = await _collect(engine, url)
@@ -69,9 +69,9 @@ async def test_a_recorded_stream_arrives_in_order_with_the_request_the_engine_sa
 
 
 @pytest.mark.asyncio
-async def test_a_refusal_is_an_event_not_an_error(tmp_path: Path) -> None:
+async def test_a_refusal_is_an_event_not_an_error(socket_dir: Path) -> None:
     script = Script(events=[refusal(pb.VIDEO_CODEC, 'no nvdec profile')])
-    async with serving(script, tmp_path / 'a.sock') as url:
+    async with serving(script, socket_dir / 'a.sock') as url:
         engine = client.VideoEngineClient((url,))
         try:
             events = await _collect(engine, url)
@@ -81,9 +81,9 @@ async def test_a_refusal_is_an_event_not_an_error(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_closing_the_stream_early_cancels_the_call_on_the_engine(tmp_path: Path) -> None:
+async def test_closing_the_stream_early_cancels_the_call_on_the_engine(socket_dir: Path) -> None:
     script = Script(events=[still(0.0), still(1.0)], stall_after=2)
-    async with serving(script, tmp_path / 'a.sock') as url:
+    async with serving(script, socket_dir / 'a.sock') as url:
         engine = client.VideoEngineClient((url,))
         try:
             async with aclosing(engine.analyse(url, REQUEST, event_wait_s=WAIT_S)) as events:
@@ -98,9 +98,9 @@ async def test_closing_the_stream_early_cancels_the_call_on_the_engine(tmp_path:
 
 
 @pytest.mark.asyncio
-async def test_cancel_names_the_video_and_an_unknown_one_is_not_an_error(tmp_path: Path) -> None:
+async def test_cancel_names_the_video_and_an_unknown_one_is_not_an_error(socket_dir: Path) -> None:
     script = Script()
-    async with serving(script, tmp_path / 'a.sock') as url:
+    async with serving(script, socket_dir / 'a.sock') as url:
         engine = client.VideoEngineClient((url,))
         try:
             await engine.cancel(url, 'abc')
@@ -111,13 +111,13 @@ async def test_cancel_names_the_video_and_an_unknown_one_is_not_an_error(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_a_draining_engine_says_where_to_resume(tmp_path: Path) -> None:
+async def test_a_draining_engine_says_where_to_resume(socket_dir: Path) -> None:
     script = Script(
         events=[still(0.0)],
         abort_after=1,
         abort_detail='the engine is draining; resume at 12.5 s',
     )
-    async with serving(script, tmp_path / 'a.sock') as url:
+    async with serving(script, socket_dir / 'a.sock') as url:
         engine = client.VideoEngineClient((url,))
         try:
             with pytest.raises(client.VideoEngineUnavailableError) as raised:
@@ -139,11 +139,11 @@ async def test_a_draining_engine_says_where_to_resume(tmp_path: Path) -> None:
 )
 @pytest.mark.asyncio
 async def test_each_failure_code_maps_to_its_error(
-    tmp_path: Path, code: StatusCode, expected: type[client.VideoEngineError], transient: bool
+    socket_dir: Path, code: StatusCode, expected: type[client.VideoEngineError], transient: bool
 ) -> None:
     script = Script(abort_after=0, abort_code=code, abort_detail='nope')
     script.events = [still(0.0)]
-    async with serving(script, tmp_path / 'a.sock') as url:
+    async with serving(script, socket_dir / 'a.sock') as url:
         engine = client.VideoEngineClient((url,))
         try:
             with pytest.raises(expected) as raised:
@@ -154,9 +154,9 @@ async def test_each_failure_code_maps_to_its_error(
 
 
 @pytest.mark.asyncio
-async def test_a_window_that_does_not_arrive_in_the_bound_ends_the_call(tmp_path: Path) -> None:
+async def test_a_window_that_does_not_arrive_in_the_bound_ends_the_call(socket_dir: Path) -> None:
     script = Script(events=[still(0.0)], stall_after=1)
-    async with serving(script, tmp_path / 'a.sock') as url:
+    async with serving(script, socket_dir / 'a.sock') as url:
         engine = client.VideoEngineClient((url,))
         try:
             with pytest.raises(client.VideoEngineTimeoutError):
@@ -169,13 +169,13 @@ async def test_a_window_that_does_not_arrive_in_the_bound_ends_the_call(tmp_path
 
 @pytest.mark.asyncio
 async def test_status_carries_the_task_statement_version_and_an_engine_that_did_not_answer_has_none(
-    tmp_path: Path,
+    socket_dir: Path,
 ) -> None:
     script = Script(
         status=pb.EngineStatus(ready=True, slots_total=4, slots_free=4, tasks_version=2)
     )
-    async with serving(script, tmp_path / 'a.sock') as up:
-        engine = client.VideoEngineClient((up, f'unix:{tmp_path / "gone.sock"}'))
+    async with serving(script, socket_dir / 'a.sock') as up:
+        engine = client.VideoEngineClient((up, f'unix:{socket_dir / "gone.sock"}'))
         try:
             answered, silent = await engine.statuses()
         finally:
@@ -186,10 +186,10 @@ async def test_status_carries_the_task_statement_version_and_an_engine_that_did_
 @pytest.mark.parametrize('loaded', [True, False])
 @pytest.mark.asyncio
 async def test_load_model_names_the_model_and_says_whether_the_engine_loaded_it(
-    tmp_path: Path, loaded: bool
+    socket_dir: Path, loaded: bool
 ) -> None:
     script = Script(load_reply=loaded)
-    async with serving(script, tmp_path / 'a.sock') as url:
+    async with serving(script, socket_dir / 'a.sock') as url:
         engine = client.VideoEngineClient((url,))
         try:
             assert await engine.load_model(url, 'yolo11_extra') is loaded
@@ -267,7 +267,7 @@ def test_a_model_not_loaded_refusal_names_the_model() -> None:
 )
 @pytest.mark.asyncio
 async def test_a_model_the_engine_does_not_hold_is_its_own_error_a_refused_task_statement_is_too_and_other_refusals_stay_final(
-    tmp_path: Path,
+    socket_dir: Path,
     code: StatusCode,
     detail: str,
     expected: type[client.VideoEngineError],
@@ -276,7 +276,7 @@ async def test_a_model_the_engine_does_not_hold_is_its_own_error_a_refused_task_
     script = Script(abort_after=0, abort_code=code, abort_detail=detail)
     script.events = [still(0.0)]
     script.load_abort_code, script.load_abort_detail = code, detail
-    async with serving(script, tmp_path / 'a.sock') as url:
+    async with serving(script, socket_dir / 'a.sock') as url:
         engine = client.VideoEngineClient((url,))
         try:
             with pytest.raises(expected) as raised:

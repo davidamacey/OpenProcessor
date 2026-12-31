@@ -185,3 +185,5 @@ _.score.recall_at  # scripts/research/multilingual/score.py; research harness, k
 _.user_groups.groups_of_stmt  # src/db/repos/user_groups.py; the groups-of-a-person subquery the members policy runs; tests/db/test_sharing_plans.py pins the index it reads
 _.frame_engine_branch_status.encode_branch_status  # src/domain/frame_engine_branch_status.py; the encoder of the branch-status text the engine sends; the engine fakes (tests/curation/engine_fakes.py) and the wire and native contract tests build the text with it
 _.extra_memory_target  # export/trt/backend.py; set on a TensorRT IOptimizationProfile, which TensorRT's builder reads (TensorRT 11.5 Python API, IOptimizationProfile.extra_memory_target)
+_.test_temp.use_the_repository_disk  # scripts/dev/test_temp.py; called by tests/conftest.py and frontend/e2e/conftest.py before a test asks for a temporary folder
+_.tempdir  # scripts/dev/test_temp.py; clears the folder the standard library's tempfile keeps from its first use (https://docs.python.org/3/library/tempfile.html#tempfile.tempdir)

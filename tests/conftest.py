@@ -10,8 +10,10 @@ directly per the project README / CLAUDE.md.
 
 from __future__ import annotations
 
+import importlib
 import os
 import sys
+import tempfile
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -28,6 +30,10 @@ from _torch_threads import keep_the_thread_cap
 for _helpers in ('db', 'library', 'storage'):
     sys.path.insert(0, str(Path(__file__).resolve().parent / _helpers))
 
+
+# Temporary files go to the repository's disk, not to /tmp (scripts/dev/test_temp.py).
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'dev'))
+importlib.import_module('test_temp').use_the_repository_disk(Path(__file__).resolve().parents[1])
 
 # Read by ultralytics.utils at import: no package is pip-installed from inside a test.
 os.environ.setdefault('YOLO_AUTOINSTALL', 'False')
@@ -81,6 +87,13 @@ pytest_plugins = [
     'curation.auto_label_fixtures',
     'curation.region_profile_app',
 ]
+
+
+@pytest.fixture
+def socket_dir() -> Iterator[Path]:
+    """A folder for a Unix socket: its path may hold 107 bytes (unix(7)), and ``tmp_path`` is longer."""
+    with tempfile.TemporaryDirectory(prefix='s') as folder:
+        yield Path(folder)
 
 
 @pytest.fixture

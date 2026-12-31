@@ -562,6 +562,10 @@ timeout = 120
 # The signal method (the default where SIGALRM exists) fails the test where it stands and the worker goes
 # on; stated here because the thread method would end the whole worker. pytest-timeout README, "Signal".
 timeout_method = "signal"
+# A passed test's folder goes at once and a failed run's stays until the next run; the default keeps the folders of the
+# last three runs (https://docs.pytest.org/en/stable/reference/reference.html#confval-tmp_path_retention_policy).
+tmp_path_retention_count = 1
+tmp_path_retention_policy = "failed"
 # It also prints the stack of every thread. ``faulthandler_timeout`` stays unset: its dump of a thread that is
 # inside a SQLAlchemy greenlet crashed the process, which is a lost xdist worker for a test that was only slow.
 markers = [
