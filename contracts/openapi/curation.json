@@ -12506,12 +12506,15 @@
           "shift_minutes": {
             "anyOf": [
               {
+                "maximum": 105408000.0,
+                "minimum": -105408000.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
+            "description": "Minutes to move the time by, later when positive; at most 200 years either way.",
             "title": "Shift Minutes"
           }
         },

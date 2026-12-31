@@ -9,9 +9,9 @@ come from ``library_organise`` (one copy); ``JobRef`` is ``JobRefWire``.
 
 from __future__ import annotations
 
-from typing import Literal, Self
+from typing import Annotated, Final, Literal, Self
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, ConfigDict, Field, field_validator, model_validator
 
 from src.domain.library_operations import LISTED_OPERATION_KINDS
 from src.schemas.curation.accounts import LabelledChoice
@@ -38,6 +38,21 @@ MEDIA_ID = '3fa85f6457174562b3fc2c963f66afa6'
 KEYWORD_ID = 'c2f1d7a4-6a41-4f0e-8d2b-5b1f0a6e9c01'
 TRACK_ID = '6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10'
 OP_ID = 'op-7'
+
+
+MAX_SHIFT_MINUTES: Final = 200 * 366 * 24 * 60
+"""200 years: beyond any error of a camera clock, and small enough that the sum stays a date."""
+
+
+def _no_nul(value: str) -> str:
+    if '\x00' in value:
+        raise ValueError('must not hold a NUL character')
+    return value
+
+
+NO_NUL: Final = AfterValidator(_no_nul)
+"""For text a person types that is stored: PostgreSQL ``text`` and ``jsonb`` hold no NUL
+(https://www.postgresql.org/docs/18/datatype-character.html)."""
 
 
 # --- selection --------------------------------------------------------------
@@ -226,7 +241,12 @@ class CaptureTimeRequest(LibraryWire):
     model_config = example(selection=sample(MediaSelection), shift_minutes=60, dry_run=True)
 
     selection: MediaSelection
-    shift_minutes: int | None = None
+    shift_minutes: int | None = Field(
+        default=None,
+        ge=-MAX_SHIFT_MINUTES,
+        le=MAX_SHIFT_MINUTES,
+        description='Minutes to move the time by, later when positive; at most 200 years either way.',
+    )
     set_offset_minutes: int | None = Field(default=None, ge=-12 * 60, le=14 * 60)
     set_taken_local: str | None = Field(default=None, description='ISO 8601 local time, no zone.')
     dry_run: bool = False
@@ -263,8 +283,8 @@ class TextRequest(LibraryWire):
     model_config = example(selection=sample(MediaSelection), title='Lisbon', dry_run=True)
 
     selection: MediaSelection
-    title: str | None = Field(default=None, max_length=500)
-    caption: str | None = Field(default=None, max_length=5000)
+    title: Annotated[str, Field(max_length=500), NO_NUL] | None = None
+    caption: Annotated[str, Field(max_length=5000), NO_NUL] | None = None
     dry_run: bool = False
 
     @model_validator(mode='after')

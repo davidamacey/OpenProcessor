@@ -351,6 +351,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   Refreshing the transcript of an analyzed video that was never sent now sends it, instead of saying it is busy.
 - **A message broker that is away no longer loses what follows a video's analysis.** Subtitles, face tracks and the
   highlight were never made and the analysis showed as failed; they now wait in the queue until the broker is back.
+- **A time shift of a huge number of minutes, or a title or caption with a NUL character,** answered with a server
+  error. Both are now refused with a message; a shift can be at most 200 years.
 - A correct oriented-box model with a 1024 px input is no longer refused at upload: the check of the converted file now compares a trained `.pt` in 64-bit, so rounding is not read as a wrong file.
 
 ### Security

@@ -75,8 +75,9 @@ def new_time(
     change: TimeChange, now: EffectiveTime | None
 ) -> tuple[dt.datetime, int | None] | None:
     """The wall clock and offset a photo gets, or ``None`` when the change does not apply to it:
-    a shift or an offset needs a time to start from; the offset is kept as the photo has it, so a
-    photo whose offset is unknown stays floating and no offset is invented."""
+    a shift or an offset needs a time to start from; a shift that would leave the range of a date does
+    not apply; the offset is kept as the photo has it, so a photo whose offset is unknown stays
+    floating and no offset is invented."""
     local = None if now is None else now.taken_local
     offset = None if now is None else now.offset_minutes
     if change.set_taken_local is not None:
@@ -84,7 +85,10 @@ def new_time(
     if local is None:
         return None
     if change.shift_minutes is not None:
-        return local + dt.timedelta(minutes=change.shift_minutes), offset
+        try:
+            return local + dt.timedelta(minutes=change.shift_minutes), offset
+        except OverflowError:  # a file's time near year 1 or 9999
+            return None
     return local, change.set_offset_minutes
 
 
