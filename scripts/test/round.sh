@@ -697,7 +697,8 @@ verdict_run() {
 # shellcheck disable=SC2317  # called by the trap
 on_exit() {
     local rc=$?
-    trap - EXIT INT TERM
+    trap - EXIT
+    trap '' INT TERM # a second Ctrl-C must not cut the cleanup short
     [[ -z ${SAMPLER:-} ]] || { still_is "$SAMPLER" "${SAMPLER_START:-}" && kill "$SAMPLER" 2> /dev/null; }
     kill_tracks
     teardown_all || echo "round.sh: some stack or install is still up: $OUT/.down" >&2
@@ -706,8 +707,8 @@ on_exit() {
 }
 arm_teardown() {
     trap on_exit EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+    trap 'trap "" INT TERM; exit 130' INT
+    trap 'trap "" INT TERM; exit 143' TERM
 }
 
 # A named phase (EXTRA_PHASES) works on the folder of a round, finished or not: it runs no tier and asks nothing of the

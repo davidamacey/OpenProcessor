@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -67,6 +67,17 @@ def test_the_load_limit_can_be_set(rnd: Round, tmp_path: Path) -> None:
     )  # fmt: skip
     assert done.returncode == 3, done.stdout + done.stderr
     assert 'more than 2' in done.stderr
+
+
+@pytest.mark.parametrize(
+    'name',
+    ['ROUND_MAX_LOAD', 'ROUND_MIN_FREE_GB', 'ROUND_MIN_FREE_ROOT_GB', 'ROUND_MIN_FREE_MEMORY_GB'],
+)
+def test_a_limit_that_is_not_a_number_is_refused(rnd: Round, name: str) -> None:
+    env: dict[str, Any] = {name: 'lots'}
+    done = rnd.run('--preflight', '--only', 'py-image', **env)
+    assert done.returncode == 3, done.stdout + done.stderr
+    assert f"{name} is 'lots', not a number" in done.stderr
 
 
 def test_too_little_memory_is_refused_with_both_numbers(rnd: Round) -> None:

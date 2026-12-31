@@ -69,6 +69,22 @@ def test_a_stopped_round_removes_its_folders_and_temp_files(rnd: Round, sent: in
     assert (rnd.out / 'head.txt').is_file(), 'the record of the round stays'
 
 
+@pytest.mark.parametrize('sent', [signal.SIGTERM, signal.SIGINT])
+def test_more_signals_during_the_cleanup_do_not_cut_it_short(rnd: Round, sent: int) -> None:
+    proc = _start(rnd)
+    deadline = time.monotonic() + 300
+    try:
+        while proc.poll() is None:
+            assert time.monotonic() < deadline, 'the round never ended'
+            proc.send_signal(sent)
+            time.sleep(0.02)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 128 + sent
+    assert _leftovers(rnd.out, _temp(rnd, proc.pid)) == []
+
+
 def test_the_next_round_cleans_up_after_one_that_was_killed(rnd: Round) -> None:
     proc = _start(rnd)
     step = int(rnd.started.read_text())

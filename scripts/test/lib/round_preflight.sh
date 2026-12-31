@@ -15,6 +15,17 @@ pf_fail() {
     PREFLIGHT_FAILS=$((PREFLIGHT_FAILS + 1))
 }
 
+# A limit that is not a number fails the preflight: a comparison with it would pass. The load may have decimals; the
+# others are whole gigabytes (shell arithmetic reads no decimals). The checks after it then use the default.
+pf_limits() {
+    local name whole='^[0-9]+$'
+    for name in ROUND_MIN_FREE_GB ROUND_MIN_FREE_ROOT_GB ROUND_MIN_FREE_MEMORY_GB; do
+        [[ ${!name:-0} =~ $whole ]] || { pf_fail "$name is '${!name}', not a number" && unset "$name"; }
+    done
+    [[ ${ROUND_MAX_LOAD:-0} =~ ^[0-9]+(\.[0-9]+)?$ ]] \
+        || { pf_fail "ROUND_MAX_LOAD is '$ROUND_MAX_LOAD', not a number" && unset ROUND_MAX_LOAD; }
+}
+
 # Does a selected tier (or every tier of a full round) carry this need?
 pf_needed() {
     local pattern=$1 tier need
@@ -615,6 +626,7 @@ pf_transcribe() {
 preflight() {
     PREFLIGHT_FAILS=0
     pf_host_lock
+    pf_limits
     pf_load
     pf_memory
     pf_tools
