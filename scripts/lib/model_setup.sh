@@ -60,6 +60,9 @@ ENGINE_FAILED_LINE='^\{"model": "[^"]*", "precision": "[^"]*", "status": "failed
 # (a ModelOpt KeyError), which writes no failed-status line.
 ENGINE_TRACEBACK_FRAME='^  File "[^"]*build_engines\.py", line [0-9]+'
 
+# export/source_fetch.py: a file the read-only model store does not hold.
+STORE_REFUSAL='the folder is read-only: nothing is downloaded elsewhere'
+
 # classify_failure LOGFILE [EXIT_CODE]
 # Prints one of: transient | permanent:<why> | unknown
 classify_failure() {
@@ -82,6 +85,11 @@ classify_failure() {
     # export/install_weights.py: a model that is not published and was not supplied (not a fault of the install).
     if grep -q 'model unavailable' "$logfile"; then
         echo "permanent:not_supplied"
+        return 0
+    fi
+    # a second attempt reads the same read-only folder
+    if grep -qF "$STORE_REFUSAL" "$logfile"; then
+        echo "permanent:store"
         return 0
     fi
     # 401/403 only in an HTTP/status context: a bare " 403 " (e.g.
@@ -143,7 +151,10 @@ permanent_hint() {
             echo "image is stale or wrong; run 'openprocessor repair --images'"
             ;;
         permanent:not_supplied)
-            echo "the plate detector is not published: put a one-class detector (.pt or ONNX export) at <model cache>/pytorch_models/plate_detector/plate_detector.pt, then run ./openprocessor models install --only plate_detector and turn the plate detector on under Models; plate finding stays off until then"
+            echo "the plate detector is not published: put a one-class detector (.pt or ONNX export) at <model cache>/pytorch_models/plate_detector/plate_detector.pt (under the model store instead, when one is set), then run ./openprocessor models install --only plate_detector and turn the plate detector on under Models; plate finding stays off until then"
+            ;;
+        permanent:store)
+            grep -F "$STORE_REFUSAL" "${2:?permanent_hint store needs the log}" | tail -n 1
             ;;
         permanent:gated)
             echo "token or license issue: accept the model's license and re-check the token"
@@ -482,7 +493,7 @@ model_setup_run_group() {
     log_step "model group: ${group}"
     if ! _ms_run_group_steps "$group" _ms_retry3; then
         if _ms_model_unsupplied "$group"; then
-            log_warn "group ${group}: its model is not published and none was supplied; it is skipped and the install goes on. The plate detector goes at <model cache>/pytorch_models/plate_detector/plate_detector.pt, then run ./openprocessor models install --only ${group}"
+            log_warn "group ${group}: its model is not published and none was supplied; it is skipped and the install goes on. The plate detector goes at <model cache>/pytorch_models/plate_detector/plate_detector.pt (under the model store instead, when one is set), then run ./openprocessor models install --only ${group}"
             _ms_record "$group" unavailable $((SECONDS - started))
             return 5
         fi

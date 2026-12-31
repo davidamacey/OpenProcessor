@@ -46,6 +46,20 @@ segmenter_weights_ok() {
     done
 }
 
+# segmenter_weights_in_store DIR: the same check for a read-only model store, naming each file it lacks. Nothing
+# is fetched or written there.
+segmenter_weights_in_store() {
+    local entry name sha bytes rc=0
+    for entry in "${SAM3_FILES[@]}"; do
+        IFS='|' read -r name sha bytes <<< "$entry"
+        sam3_file_ok "$1" "$name" "$sha" "$bytes" || {
+            log_error "segmenter weights: ${1}/${name} is not there or is not the pinned file (sha256 ${sha}, ${bytes} bytes): the model store is read-only, put the pinned file there"
+            rc=1
+        }
+    done
+    return "$rc"
+}
+
 # sam3_licence_notice: what the person is shown before the files are fetched.
 sam3_licence_notice() {
     cat << EOF

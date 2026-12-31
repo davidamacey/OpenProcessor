@@ -180,10 +180,16 @@ pf_input_links() {
     done
 }
 
-# The engine build (round_build.sh) reads the source checkpoints from <cache>/pytorch_models.
+# The engine build (round_build.sh) reads the source checkpoints from <cache>/pytorch_models, or from the model
+# store's when OP_R3_MODEL_STORE names one.
 pf_engine_cache() {
     pf_needed '^engines:' || return 0
-    local cache
+    local cache store
+    store=$(input_value OP_R3_MODEL_STORE)
+    if [[ -n $store ]]; then
+        [[ -d $store/pytorch_models ]] || pf_fail "the engine build needs $store/pytorch_models (OP_R3_MODEL_STORE)"
+        return 0
+    fi
     cache=$(input_value OP_TRT_TEST_CACHE)
     cache=${cache:-$MAIN_ROOT/cache}
     [[ -d $cache/pytorch_models ]] || pf_fail "the engine build needs $cache/pytorch_models (OP_TRT_TEST_CACHE names the folder that holds it)"

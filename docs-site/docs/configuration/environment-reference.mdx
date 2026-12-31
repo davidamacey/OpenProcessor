@@ -106,6 +106,7 @@ The media workers' card (the transcode worker's NVDEC, CUDA tone map and NVENC f
 | `OP_SOURCE_EXTRA_ROOTS` | unset | installer | More photo folders, alias=/host/folder comma separated. |
 | `OP_STORAGE_URL` | `file:///data/store` | api | Where originals and derived files are kept: file:///data/store (a Docker volume) or s3://bucket. |
 | `OP_MODEL_CACHE_DIR` | `./cache` | compose | Host folder for downloaded model files, shared by installs. |
+| `OP_MODEL_STORE_DIR` | unset | compose | Read-only host folder of downloaded model files that several installs share. |
 
 **`OP_DATA_DIR`**
 
@@ -125,7 +126,11 @@ The durable object store for originals and derived files, file:///absolute/dir o
 
 **`OP_MODEL_CACHE_DIR`**
 
-The one host folder for the model files that are downloaded: the Hugging Face hub cache (&lt;dir&gt;/huggingface), the vLLM cache (&lt;dir&gt;/vllm) and the source weights (&lt;dir&gt;/pytorch_models). Several installed folders and checkouts that name the same folder share one copy (the hub cache is safe to share: files by hash, one snapshot per revision). A host path, absolute or relative to this folder; unset keeps ./cache/huggingface, ./cache/vllm and ./cache/pytorch_models. The installer's --model-cache DIR writes it; the folders are made by the user that runs the installer or `openprocessor start`, never by Docker. What stays beside each install: ./models (the model repository the engine serves from) and ./data (your own data). After a change, move the old folders' content over and recreate the services.
+The one host folder for the model files that are downloaded: the Hugging Face hub cache (&lt;dir&gt;/huggingface), the vLLM cache (&lt;dir&gt;/vllm) and the source weights (&lt;dir&gt;/pytorch_models). Several installed folders and checkouts that name the same folder share one copy (the hub cache is safe to share: files by hash, one snapshot per revision). A host path, absolute or relative to this folder; unset keeps ./cache/huggingface, ./cache/vllm and ./cache/pytorch_models. The installer's --model-cache DIR writes it; the folders are made by the user that runs the installer or `openprocessor start`, never by Docker. What stays beside each install: ./models (the model repository the engine serves from) and ./data (your own data). After a change, move the old folders' content over and recreate the services. With OP_MODEL_STORE_DIR set the downloaded files are read from that folder instead; this one keeps what the product writes (uploaded weights, video graphs, engine builds).
+
+**`OP_MODEL_STORE_DIR`**
+
+An existing host folder, absolute path, with the four folders of downloaded model files: pytorch_models, huggingface, vllm and sam3 (the layout a filled OP_MODEL_CACHE_DIR has). Compose mounts them read-only, so nothing is downloaded, copied or changed there: the installer and `openprocessor start` refuse a missing folder, a model file that is not in it is refused by name, and the Hugging Face libraries run offline unless HF_HUB_OFFLINE says otherwise. Uploaded weights, video graphs and engine builds stay under OP_MODEL_CACHE_DIR. The installer's --model-store DIR writes it; install, upgrade and uninstall never create, change or remove anything in it. Unset (the default): each install downloads into its own cache.
 
 ### Models
 
@@ -924,7 +929,7 @@ The curation detection and VLM workers use the same grace.
 | `API_WORKERS` | `8` | managed | compose | API worker processes per replica; the installer sets it from the footprint. |
 | `EVALUATOR_GPU_ID` | `0` | managed | compose | GPU of the bake-off evaluator, written by the GPU plan. |
 | `GPU_PROFILE` | `standard` | managed | installer | GPU sizing profile (micro to full) the installer detects from the card's memory. |
-| `HF_HUB_OFFLINE` | `0` | managed | api | 1 makes the API, segmenter and VLM read the model cache only (--offline-models). |
+| `HF_HUB_OFFLINE` | `0` | managed | api | 1 makes the API, model export and VLM read the model cache only (--offline-models). |
 | `OP_BACKUP_DIR` | `./library-backup` | managed | compose | Folder of the default library backup target; keep it off the PostgreSQL disk. |
 | `OP_DB_API_CONNECTIONS_TOTAL` | `128` | managed | api | Database connections shared by every API process of every replica. |
 | `OP_FRAME_ENGINE_BUDGET_MIB` | `2048` | managed | engine | Card memory the engine gives to photos in flight, in MiB; the GPU plan writes it. |
@@ -992,7 +997,7 @@ GPU Profile (auto-detected during setup) Options: micro - 4-6GB VRAM (RTX 3050 T
 
 **`HF_HUB_OFFLINE`**
 
-1 (the installer's --offline-models): the API, the segmenter and the VLM make no call to the Hugging Face hub and read the cache only (https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables). Every pinned model revision must already be in the cache; default 0.
+1 (the installer's --offline-models): the API, the model export services and the VLM make no call to the Hugging Face hub and read the cache only (https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables). Every pinned model revision must already be in the cache. Default 0; unset with OP_MODEL_STORE_DIR set, it is 1.
 
 **`OP_BACKUP_DIR`**
 

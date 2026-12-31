@@ -181,8 +181,10 @@ Tier `py-gpu` runs the real segmenter beside the engine of card 1, on card `OP_R
 
 A round reuses the downloads, converted models and engines in `OP_R3_MODEL_CACHE`. The last round before a publish runs
 with `--true-fresh`, so its installs of this version convert and build everything again. The published model files never
-change: the input `OP_R3_MODEL_STORE` names one folder (it may be on a network disk) that every install reads through
-links, so no round downloads or copies them again.
+change: the input `OP_R3_MODEL_STORE` names one folder (it may be on a network disk) that every install is given as its
+read-only model store (`--model-store`) and the engine builds read their source checkpoints from, so no round downloads
+or copies them again. Nothing writes the store and a file it lacks is refused: fill it before the round (a model cache
+that an install has filled has the same four folders).
 
 ### Hard rule: the model cache does not change during release testing
 

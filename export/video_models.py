@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 import fused_onnx
+import model_store
 from scrfd_constants import DOWNLOAD_PINS, ONNX_FILENAME
 from scrfd_end2end import FACE_CLASS_NAMES, build_end2end
 from scrfd_onnx import download_onnx, make_batch_dynamic
@@ -231,12 +232,15 @@ def export_yolo26(out: Path, *, model: Any = None) -> list[dict[str, Any]]:
     problem = fused_onnx.validate_pt_file(str(pt_file))
     if problem is not None:
         raise RuntimeError(problem)
-    yolo = model if model is not None else fused_onnx.load_model(str(pt_file))
-    class_names = fused_onnx.extract_class_names(yolo)
-    if not class_names:
-        raise RuntimeError('the YOLO26 export has no class names (model.names is empty)')
     staging = out / '.export'
     try:
+        staging.mkdir(parents=True, exist_ok=True)
+        # Ultralytics writes the ONNX beside the weights it loaded, and their folder may be read-only
+        copy = shutil.copy2(pt_file, staging / pt_file.name)
+        yolo = model if model is not None else fused_onnx.load_model(str(copy))
+        class_names = fused_onnx.extract_class_names(yolo)
+        if not class_names:
+            raise RuntimeError('the YOLO26 export has no class names (model.names is empty)')
         staged, kind, _ = fused_onnx.export_fused_onnx(
             yolo, fused_onnx.YOLO26_SMALL_NAME, EXPORT_BATCH, staging
         )
@@ -275,7 +279,8 @@ def export_scrfd(out: Path) -> list[dict[str, Any]]:
     staging = out / '.export'
     folder = out / 'scrfd_10g'
     try:
-        raw = staging / ONNX_FILENAME
+        staging.mkdir(parents=True, exist_ok=True)
+        raw = model_store.SOURCE_DIR / ONNX_FILENAME
         if not download_onnx(raw):
             raise RuntimeError('the pinned SCRFD download failed')
         batched = make_batch_dynamic(raw, staging / 'scrfd_batched.onnx')

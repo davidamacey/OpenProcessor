@@ -18,6 +18,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+import model_store
 import onnx
 
 from src.domain.model_families import MAX_DET, export_kwargs, head_kind_of
@@ -34,7 +35,7 @@ IMG_SIZE = 640
 DEVICE = 'cpu'
 
 #: The one built-in model the video export starts from (the pinned weights file the download fetches).
-YOLO26_SMALL_PT = '/app/pytorch_models/yolo26s.pt'
+YOLO26_SMALL_PT = str(model_store.SOURCE_DIR / 'yolo26s.pt')
 YOLO26_SMALL_NAME = 'yolo26_small'
 
 

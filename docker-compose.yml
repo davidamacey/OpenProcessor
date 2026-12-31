@@ -481,7 +481,7 @@ services:
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
-      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface  # HuggingFace tokenizers (appuser)
+      - ${OP_MODEL_STORE_DIR:-${OP_MODEL_CACHE_DIR:-./cache}}/huggingface:/home/appuser/.cache/huggingface${OP_MODEL_STORE_DIR:+:ro}  # HuggingFace tokenizers (appuser)
       # G-06: source image root for curation ingest (OP_SOURCE_ROOT below).
       # Must be mounted at the SAME container path in curation-detection-worker
       # -- the worker resolves item paths against the same root the API used
@@ -564,8 +564,9 @@ services:
       # HuggingFace cache configuration (appuser home directory)
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
-      # 1 (installer --offline-models): no model call reaches the hub; the cache above is all it reads.
-      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
+      # 1 (installer --offline-models, and the default with a model store): no model call reaches the hub;
+      # the cache above is all it reads.
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-${OP_MODEL_STORE_DIR:+1}}
       # Project delete soft-deletes the project's MLflow experiment over
       # REST (the API image has no mlflow package); unset = reported as
       # mlflow_cleanup: skipped_not_configured.
@@ -2168,11 +2169,16 @@ services:
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
       # A gated repository (the HF-native PE-Core repackaging) needs the token: secrets/huggingface/token.
       - HF_TOKEN_PATH=/run/secrets/op_hf/token
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-${OP_MODEL_STORE_DIR:+1}}
+      # The read-only folder of downloaded model files, when one is set: the publisher files are then read
+      # from /app/model_sources and nothing is downloaded (export/model_store.py).
+      - OP_MODEL_STORE_DIR=${OP_MODEL_STORE_DIR:-}
     volumes:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_STORE_DIR:-${OP_MODEL_CACHE_DIR:-./cache}}/pytorch_models:/app/model_sources${OP_MODEL_STORE_DIR:+:ro}
       - ./data:/app/data
-      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
+      - ${OP_MODEL_STORE_DIR:-${OP_MODEL_CACHE_DIR:-./cache}}/huggingface:/home/appuser/.cache/huggingface${OP_MODEL_STORE_DIR:+:ro}
       - ${OP_SECRETS_DIR:-./secrets}/huggingface:/run/secrets/op_hf:ro
     shm_size: 8g
     ulimits:
@@ -2210,12 +2216,14 @@ services:
     env_file: *env-files
     environment:
       - CUDA_DEVICE_ORDER=PCI_BUS_ID
+      - OP_MODEL_STORE_DIR=${OP_MODEL_STORE_DIR:-}
     volumes:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/tensorrt_timing:/app/cache/tensorrt_timing
       - ${OP_MODEL_CACHE_DIR:-./cache}/prepared:/app/cache/prepared
       - ${OP_MODEL_CACHE_DIR:-./cache}/engines:/app/cache/engines
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_STORE_DIR:-${OP_MODEL_CACHE_DIR:-./cache}}/pytorch_models:/app/model_sources${OP_MODEL_STORE_DIR:+:ro}
     shm_size: 8g
     ulimits:
       memlock: -1
@@ -2261,6 +2269,8 @@ services:
       - REMAP_SIGTERM=SIGQUIT
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-${OP_MODEL_STORE_DIR:+1}}
+      - OP_MODEL_STORE_DIR=${OP_MODEL_STORE_DIR:-}
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
       - OP_DB_PORT=${OP_DB_PORT:-5432}
       - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
@@ -2276,7 +2286,8 @@ services:
       - *engine-client-secret
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
-      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
+      - ${OP_MODEL_STORE_DIR:-${OP_MODEL_CACHE_DIR:-./cache}}/pytorch_models:/app/model_sources${OP_MODEL_STORE_DIR:+:ro}
+      - ${OP_MODEL_STORE_DIR:-${OP_MODEL_CACHE_DIR:-./cache}}/huggingface:/home/appuser/.cache/huggingface${OP_MODEL_STORE_DIR:+:ro}
       # the engine builds' timing caches, prepared graphs and built engines, shared with engine-build
       - ${OP_MODEL_CACHE_DIR:-./cache}/tensorrt_timing:/app/cache/tensorrt_timing
       - ${OP_MODEL_CACHE_DIR:-./cache}/prepared:/app/cache/prepared
@@ -2920,7 +2931,7 @@ services:
     ports:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${SEGMENTER_PORT:-4611}:8000"  # Segmentation HTTP API
     volumes:
-      - ${OP_MODEL_CACHE_DIR:-./cache}/sam3:/models/sam3:ro
+      - ${OP_MODEL_STORE_DIR:-${OP_MODEL_CACHE_DIR:-./cache}}/sam3:/models/sam3:ro
       # The CUDA JIT cache of a card with no exact kernel build (the image sets CUDA_CACHE_PATH here).
       - openprocessor-segmenter-cuda-cache:/var/cache/op-segmenter/cuda
     environment:
@@ -3141,13 +3152,13 @@ services:
     ports:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${VLM_PORT:-4612}:8000"
     volumes:
-      - ${OP_MODEL_CACHE_DIR:-./cache}/vllm:/root/.cache/huggingface
+      - ${OP_MODEL_STORE_DIR:-${OP_MODEL_CACHE_DIR:-./cache}}/vllm:/root/.cache/huggingface${OP_MODEL_STORE_DIR:+:ro}
       - ${OP_SECRETS_DIR:-./secrets}/huggingface:/run/secrets/op_hf:ro
     environment:
       # The Hugging Face token is the file secrets/huggingface/token; huggingface_hub reads the file HF_TOKEN_PATH
       # names (https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables).
       - HF_TOKEN_PATH=/run/secrets/op_hf/token
-      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-${OP_MODEL_STORE_DIR:+1}}
       - VLM_MODEL=${VLM_MODEL:-google/gemma-4-E4B-it}
       # The model is always served at a pinned commit (examples/vlm/catalog.tsv `revision`; the
       # installer and `openprocessor vlm use` write it with VLM_MODEL). The default is the default

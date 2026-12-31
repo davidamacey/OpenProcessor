@@ -27,6 +27,9 @@ DOCKER = """#!{python}
 import json, os, sys
 argv = sys.argv[1:]
 settings = dict(argv[i + 1].split('=', 1) for i, a in enumerate(argv) if a == '-e')
+if 'FAKE_CALLS' in os.environ:
+    with open(os.environ['FAKE_CALLS'], 'a') as handle:
+        handle.write(json.dumps(argv) + '\\n')
 if 'needed' in argv:
     yolo = settings.get('OP_FRAME_ENGINE_YOLO_PRECISION', 'fp16')
     ocr = settings.get('OP_FRAME_ENGINE_OCR_PRECISION', 'fp32')
@@ -145,9 +148,46 @@ def test_a_request_the_engine_cannot_answer_stops_the_script(
     assert done.stdout == ''
 
 
+@pytest.mark.parametrize('named', [False, True])
+def test_the_source_checkpoints_come_from_the_named_folder_read_only(
+    work: Path, named: bool
+) -> None:
+    """A model store is read by the weights step and the engine build and written by neither."""
+    store = work / 'store' / 'pytorch_models'
+    store.mkdir(parents=True)
+    calls = work / 'calls.jsonl'
+    extra = ('--sources', str(store)) if named else ()
+    if named:
+        (work / 'cache' / 'pytorch_models').rmdir()
+
+    done = run(work, *extra, FAKE_BUILD_STDIN=str(work / 'sent'), FAKE_CALLS=str(calls))
+
+    assert done.returncode == 0, done.stderr
+    mounts = [
+        arg
+        for line in calls.read_text().splitlines()
+        for arg in json.loads(line)
+        if arg.endswith(('dst=/app/pytorch_models', 'dst=/app/pytorch_models,readonly'))
+    ]
+    mount = (
+        f'type=bind,src={store},dst=/app/pytorch_models,readonly'
+        if named
+        else f'type=bind,src={work}/cache/pytorch_models,dst=/app/pytorch_models'
+    )
+    assert mounts == [mount, mount]
+
+
+def test_a_named_source_folder_that_is_not_there_is_refused(work: Path) -> None:
+    done = run(work, '--sources', str(work / 'nowhere'), '--print-needed')
+    assert done.returncode == 2
+    assert f'--sources: no folder {work}/nowhere' in done.stderr
+    assert not (work / 'nowhere').exists()
+
+
 def test_help_names_the_option() -> None:
     done = subprocess.run(
         ['bash', str(SCRIPT), '--help'], check=True, capture_output=True, text=True, timeout=60
     )
     assert '--fp32-yolo MODEL' in done.stdout
+    assert '--sources DIR' in done.stdout
     assert 'set -euo pipefail' not in done.stdout

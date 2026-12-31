@@ -176,9 +176,17 @@ build_test_images() {
 # Cards: DEVICE_CARD (2 by default) for the Rust device tests (gpu0), 1 for the real-engine stack and the export tier. A build that fails leaves no
 # marker `.built/engines-N`, and a tier that names `engines:N` is then NOT RUN (check_needs), never run on stale engines.
 # OP_TRT_TEST_CACHE holds pytorch_models/ and tensorrt_timing/ (default: the main checkout's cache/).
+# With OP_R3_MODEL_STORE the source checkpoints are the store's, read-only.
 ENGINE_BUILD_TIMEOUT_S=7200
+# _engine_source_args: the model store's source checkpoints as the builds' --sources, one word per line; else nothing.
+_engine_source_args() {
+    local store
+    store=$(input_value OP_R3_MODEL_STORE)
+    [[ -z $store ]] || printf '%s\n' --sources "$store/pytorch_models"
+}
 _build_engines() {
-    local card=$1 models view cache
+    local card=$1 models view cache sources
+    mapfile -t sources < <(_engine_source_args)
     models=$(input_value OP_TRT_TEST_MODELS)
     models=${models:-<OP_TRT_TEST_MODELS>}
     cache=$(input_value OP_TRT_TEST_CACHE)
@@ -186,13 +194,13 @@ _build_engines() {
     if [[ $card == "$_GPU_STACK_CARD" ]]; then
         view=$(_card_models)
         stepn "weights-card-$card" "$ENGINE_BUILD_TIMEOUT_S" scripts/test/build_test_engines.sh --weights-only \
-            --tag "$ROUND_IMAGE_TAG" --models "$models" --cache "${cache:-$MAIN_ROOT/cache}"
+            --tag "$ROUND_IMAGE_TAG" --models "$models" --cache "${cache:-$MAIN_ROOT/cache}" "${sources[@]}"
         stepn "view-card-$card" 1800 scripts/test/profile_test_models.sh --from "$models" --to "$view" \
             --profile "$_GPU_STACK_PROFILE"
         models=$view
     fi
     stepn "engines-card-$card" "$ENGINE_BUILD_TIMEOUT_S" scripts/test/build_test_engines.sh --card "$card" \
-        --tag "$ROUND_IMAGE_TAG" --models "$models" --cache "${cache:-$MAIN_ROOT/cache}"
+        --tag "$ROUND_IMAGE_TAG" --models "$models" --cache "${cache:-$MAIN_ROOT/cache}" "${sources[@]}"
 }
 # The item keeps the name of the default card. On the stack's own card it runs after engines-1 (round.sh) and builds
 # nothing of its own: one command builds a card's engines once.

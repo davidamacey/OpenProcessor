@@ -173,6 +173,7 @@ create_directories() {
 
     # A checkout from before 0.8.0 holds the weights in ./pytorch_models: move them under the model cache first.
     model_cache_move_weights "$PROJECT_DIR" || return 1
+    model_store_check "$PROJECT_DIR" || return 1
 
     local weights
     weights="$(model_cache_weights_dir "$PROJECT_DIR")"

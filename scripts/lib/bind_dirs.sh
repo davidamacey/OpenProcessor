@@ -25,12 +25,30 @@ source "${_BIND_DIRS_SH_DIR}/weights_move.sh"
 # ./pytorch_models: model_cache_move_weights moves that folder once). The SAM 3 files of the segmenter tier are
 # <dir>/sam3 (fetched by the installer, mounted read-only). The model repository (./models) and ./data
 # never move.
+#
+# OP_MODEL_STORE_DIR names a host folder of the downloaded files that several installs share. Set, compose mounts
+# huggingface/, vllm/ and sam3/ from it read-only and gives the export services its pytorch_models/; the install's
+# own pytorch_models/ and the built folders stay in the cache. Nothing here makes, changes or removes anything in it.
 
-# model_cache_setting ROOT: the OP_MODEL_CACHE_DIR line of ROOT/.env (last one wins), else empty.
-model_cache_setting() {
+# _bind_env_line ROOT KEY: the KEY line of ROOT/.env (last one wins), else empty.
+_bind_env_line() {
     local file="${1:-.}/.env"
     [[ -f "$file" ]] || return 0
-    awk '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == "OP_MODEL_CACHE_DIR" { v = substr($0, i + 1) } END { print v }' "$file"
+    awk -v key="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == key { v = substr($0, i + 1) } END { print v }' "$file"
+}
+
+# model_cache_setting ROOT: OP_MODEL_CACHE_DIR of ROOT/.env, else empty.
+model_cache_setting() {
+    _bind_env_line "$1" OP_MODEL_CACHE_DIR
+}
+
+# model_store_setting ROOT: OP_MODEL_STORE_DIR of the environment (compose reads it first), else of ROOT/.env.
+model_store_setting() {
+    if [[ -n "${OP_MODEL_STORE_DIR:-}" ]]; then
+        printf '%s\n' "$OP_MODEL_STORE_DIR"
+    else
+        _bind_env_line "$1" OP_MODEL_STORE_DIR
+    fi
 }
 
 # _model_cache_path ROOT PATH: PATH made absolute against ROOT and normalised (symlinks are kept).
@@ -41,18 +59,22 @@ _model_cache_path() {
     esac
 }
 
-# model_cache_hub_dir ROOT / model_cache_vllm_dir ROOT / model_cache_weights_dir ROOT: the host
-# folder compose mounts for each (absolute).
-model_cache_hub_dir() {
+# _model_downloaded_dir ROOT NAME: the store's folder of that name, else the cache's.
+_model_downloaded_dir() {
     local set
-    set="$(model_cache_setting "$1")"
-    _model_cache_path "$1" "${set:-cache}/huggingface"
+    set="$(model_store_setting "$1")"
+    [[ -n "$set" ]] || set="$(model_cache_setting "$1")"
+    _model_cache_path "$1" "${set:-cache}/$2"
+}
+
+# model_cache_hub_dir ROOT / model_cache_vllm_dir ROOT / model_cache_weights_dir ROOT / model_cache_sam3_dir ROOT:
+# the host folder compose mounts for each (absolute). The weights are the install's own, store or not.
+model_cache_hub_dir() {
+    _model_downloaded_dir "$1" huggingface
 }
 
 model_cache_vllm_dir() {
-    local set
-    set="$(model_cache_setting "$1")"
-    _model_cache_path "$1" "${set:-cache}/vllm"
+    _model_downloaded_dir "$1" vllm
 }
 
 model_cache_weights_dir() {
@@ -62,9 +84,7 @@ model_cache_weights_dir() {
 }
 
 model_cache_sam3_dir() {
-    local set
-    set="$(model_cache_setting "$1")"
-    _model_cache_path "$1" "${set:-cache}/sam3"
+    _model_downloaded_dir "$1" sam3
 }
 
 # model_cache_engine_dirs ROOT: the folders `engine-build` keeps between runs, one per line: the timing caches
@@ -77,12 +97,66 @@ model_cache_engine_dirs() {
     done
 }
 
-# model_cache_make_dirs ROOT: create the folders above as the invoking user.
+# model_store_check ROOT: nothing when no store is set. Else the store and its four folders must be there and
+# readable, and lie outside what an install writes and uninstall removes. It makes nothing: a missing folder is a
+# refusal, never a mkdir or a download into another place.
+model_store_check() {
+    local store name set real other
+    store="$(model_store_setting "$1")"
+    [[ -n "$store" ]] || return 0
+    [[ "$store" == /* ]] || {
+        log_error "OP_MODEL_STORE_DIR ${store} is not an absolute path"; return 1
+    }
+    for name in pytorch_models huggingface vllm sam3; do
+        [[ -d "${store}/${name}" && -r "${store}/${name}" && -x "${store}/${name}" ]] || {
+            log_error "the model store ${store} has no readable folder ${name}/ (OP_MODEL_STORE_DIR): nothing is made there; fill the store or unset the setting"
+            return 1
+        }
+    done
+    set="$(model_cache_setting "$1")"
+    real="$(realpath -m -- "$store")"
+    for other in "$(realpath -m -- "$1")" "$(realpath -m -- "$(_model_cache_path "$1" "${set:-cache}")")"; do
+        [[ "${real}/" != "${other}/"* && "${other}/" != "${real}/"* ]] || {
+            log_error "OP_MODEL_STORE_DIR ${store} must lie outside the install folder and the model cache (${other}): an install writes there and uninstall removes it"
+            return 1
+        }
+    done
+}
+
+# model_store_vlm_check ROOT REPO REVISION: with a store set, the VLM's files are in <store>/vllm, in the hub
+# cache's layout (https://huggingface.co/docs/huggingface_hub/guides/manage-cache): the config and the weights,
+# every shard of an index. vLLM finds them there offline; nothing is downloaded elsewhere.
+model_store_vlm_check() {
+    local store snapshot name
+    local -a files=(config.json)
+    store="$(model_store_setting "$1")"
+    [[ -n "$store" ]] || return 0
+    snapshot="${store}/vllm/hub/models--${2//\//--}/snapshots/$3"
+    if [[ -f "${snapshot}/model.safetensors.index.json" ]]; then
+        mapfile -t -O 1 files < <(grep -oE '"[^"/]+\.safetensors"' "${snapshot}/model.safetensors.index.json" | tr -d '"' | sort -u)
+    else
+        files+=(model.safetensors)
+    fi
+    for name in "${files[@]}"; do
+        [[ -f "${snapshot}/${name}" ]] || {
+            log_error "the model store does not hold ${snapshot}/${name} (VLM ${2} at ${3}): the store is read-only, put the model there or choose one it holds"
+            return 1
+        }
+    done
+}
+
+# model_cache_make_dirs ROOT: create the install's folders above as the invoking user. A set store is checked, and
+# its folders are never made.
 model_cache_make_dirs() {
     local dir
     local -a dirs
+    model_store_check "$1" || return 1
     mapfile -t dirs < <(model_cache_engine_dirs "$1")
-    for dir in "$(model_cache_hub_dir "$1")" "$(model_cache_vllm_dir "$1")" "$(model_cache_weights_dir "$1")" "$(model_cache_sam3_dir "$1")" "${dirs[@]}"; do
+    dirs+=("$(model_cache_weights_dir "$1")")
+    if [[ -z "$(model_store_setting "$1")" ]]; then
+        dirs+=("$(model_cache_hub_dir "$1")" "$(model_cache_vllm_dir "$1")" "$(model_cache_sam3_dir "$1")")
+    fi
+    for dir in "${dirs[@]}"; do
         mkdir -p -- "$dir" || {
             log_error "cannot create ${dir} (OP_MODEL_CACHE_DIR)"; return 1
         }

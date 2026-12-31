@@ -3,9 +3,11 @@ logic (installer plan section 9.2, last paragraph)."""
 
 from __future__ import annotations
 
+import importlib
 import json
 from typing import TYPE_CHECKING
 
+import pytest
 from compose._helpers import default_model_preload
 from installer_harness import REPO_ROOT
 
@@ -45,6 +47,24 @@ def test_classify_failure_permanent_gated(tmp_path: Path, bash) -> None:
     log.write_text('huggingface_hub.utils.GatedRepoError: access denied\n')
     result = bash(_source(f'classify_failure "{log}"'))
     assert result.stdout.strip() == 'permanent:gated'
+
+
+def test_a_file_the_model_store_lacks_is_permanent_and_the_hint_names_it(
+    tmp_path: Path, bash, monkeypatch
+) -> None:
+    """The line ``export/source_fetch.py`` writes: a second attempt reads the same read-only folder."""
+    monkeypatch.syspath_prepend(str(REPO_ROOT / 'export'))
+    source_fetch = importlib.import_module('source_fetch')
+    model_store = importlib.import_module('model_store')
+    monkeypatch.setattr(model_store, 'read_only', lambda folder: True)
+    with pytest.raises(source_fetch.SourceError) as refused:
+        source_fetch.fetch(source_fetch.SourceFile('yolo26s.pt', (), 'a' * 64), tmp_path)
+    log = tmp_path / 'step.log'
+    log.write_text(f'ERROR: yolo26_small: {refused.value}\n')
+
+    assert bash(_source(f'classify_failure "{log}"')).stdout.strip() == 'permanent:store'
+    hint = bash(_source(f'permanent_hint permanent:store "{log}"')).stdout
+    assert f'{tmp_path}/yolo26s.pt is not there' in hint
 
 
 def test_classify_failure_unknown(tmp_path: Path, bash) -> None:

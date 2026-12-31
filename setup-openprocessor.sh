@@ -73,6 +73,11 @@
 #                                    ./cache/pytorch_models; an upgrade moves 0.7.0's ./pytorch_models
 #                                    there once). Installs that name the same folder share one
 #                                    copy; the TensorRT engines (./models) and ./data stay per install.
+#   OP_MODEL_STORE_DIR / --model-store DIR   a host folder that already holds the downloaded model files
+#                                    (pytorch_models/, huggingface/, vllm/, sam3/), read and never written:
+#                                    mounted read-only, outside the install dir and the model cache; a file
+#                                    it lacks is a refusal, not a download. What an install builds, and the
+#                                    weights uploaded to it, stay in the model cache. Unset by default.
 #   --offline-models                 set HF_HUB_OFFLINE=1 for the stack: no model call reaches the hub
 #                                    (every pinned revision must already be in the cache)
 #   --storage local|bucket|local-s3  where the product keeps its own files (default local folders);
@@ -2263,6 +2268,16 @@ __op_define() {
         local dir
         dir="$(model_cache_sam3_dir "$OP_DIR")"
         sam3_licence_notice
+        if [[ -n "$(model_store_resolved)" ]]; then
+            if [[ "$OP_DRY_RUN" == 1 ]]; then
+                echo "DRY: check the SAM 3 files in ${dir} against their pinned hashes (the model store is not written)"
+                return 0
+            fi
+            segmenter_weights_in_store "$dir" || die "the model store does not hold the SAM 3 files (see above)" "$EXIT_VERIFY"
+            record_segmenter_licence "$OP_DIR"
+            log_success "segmenter weights: ${dir} (the model store; SAM License shown and recorded in .install/sam3_licence_shown)"
+            return 0
+        fi
         if [[ "$OP_DRY_RUN" == 1 ]]; then
             echo "DRY: fetch the SAM 3 files into ${dir} and check them against their pinned hashes"
             return 0
@@ -3920,6 +3935,8 @@ Usage: setup-openprocessor.sh [options]
                           reads sources; repeat it for each folder (OP_SOURCE_EXTRA_ROOTS lists them in .env)
   --model-cache DIR       one host folder for the downloaded model files (the hub cache, the
                           vLLM cache and the weights); installs naming it share one copy
+  --model-store DIR       a host folder of downloaded model files to read and never write (absolute path; it
+                          holds pytorch_models/, huggingface/, vllm/ and sam3/); a file it lacks is refused
   --offline-models        no model call reaches the Hugging Face hub (needs the pinned models cached)
   --storage local|bucket|local-s3
                           where the product keeps its own files, chosen once at install: local folders
@@ -4020,6 +4037,7 @@ EOF
         OP_SOURCE_ROOT_HOST="${OP_SOURCE_ROOT_HOST:-}"
         OP_SOURCE_EXTRA_ROOTS="${OP_SOURCE_EXTRA_ROOTS:-}"
         OP_MODEL_CACHE_DIR="${OP_MODEL_CACHE_DIR:-}"
+        OP_MODEL_STORE_DIR="${OP_MODEL_STORE_DIR:-}"
         OP_OFFLINE_MODELS=0
         _OP_PROJECT_FLAG="${OP_PROJECT:-}"
         OP_ACTION="install"
@@ -4177,6 +4195,10 @@ EOF
                 --model-cache)
                     need_arg "$@"
                     OP_MODEL_CACHE_DIR="$2"; shift 2
+                    ;;
+                --model-store)
+                    need_arg "$@"
+                    OP_MODEL_STORE_DIR="$2"; shift 2
                     ;;
                 --offline-models)
                     OP_OFFLINE_MODELS=1; shift
@@ -4799,6 +4821,27 @@ EOF
         [[ -w "$probe" && -x "$probe" ]] || die "--model-cache / OP_MODEL_CACHE_DIR ${dir} is not writable by $(id -un) (${probe}); pick a folder you can write to" "$EXIT_USAGE"
     }
 
+    # model_store_resolved -> OP_MODEL_STORE_DIR (--model-store or the environment, else the install's .env),
+    # or nothing when the install has no model store.
+    model_store_resolved() {
+        local v="${OP_MODEL_STORE_DIR:-}"
+        [[ -n "$v" ]] || v="$(read_env_var "$ENV_FILE" OP_MODEL_STORE_DIR 2> /dev/null || true)"
+        printf '%s' "$v"
+    }
+
+    # model_store_preflight: refuse a model store that is not one, before anything is changed. It makes nothing.
+    # Where it may lie is checked with the model cache's folders (model_store_check, scripts/lib/bind_dirs.sh).
+    model_store_preflight() {
+        local dir name
+        dir="$(model_store_resolved)"
+        [[ -n "$dir" ]] || return 0
+        [[ "$dir" == /* ]] || die "--model-store / OP_MODEL_STORE_DIR ${dir} is not an absolute path" "$EXIT_USAGE"
+        for name in pytorch_models huggingface vllm sam3; do
+            [[ -d "${dir}/${name}" && -r "${dir}/${name}" && -x "${dir}/${name}" ]] \
+                || die "the model store ${dir} has no readable folder ${name}/ (--model-store / OP_MODEL_STORE_DIR): nothing is made there; fill the store or unset the setting" "$EXIT_USAGE"
+        done
+    }
+
     # _df_row <path> -> "<filesystem>|<mount point>|<free KiB>" of the filesystem that holds <path>
     _df_row() {
         df -Pk "$1" 2> /dev/null | awk 'NR==2 { print $1 "|" $6 "|" $4 }'
@@ -4888,6 +4931,7 @@ EOF
     do_install() {
         local mode="$1" existing=0 plan rec tiers_arg="" KEPT_GPU_PLAN=0 disk_checked=0
         model_cache_check
+        model_store_preflight
         if [[ -f "$STATE_FILE" ]]; then
             require_owned_install
             [[ -n "$(state_get version || true)" ]] && existing=1
@@ -5178,6 +5222,7 @@ EOF
         # Likewise the model cache folder and the offline switch: only an explicit option or setting
         # changes what an earlier run recorded.
         [[ -z "$OP_MODEL_CACHE_DIR" ]] || env_set OP_MODEL_CACHE_DIR "$OP_MODEL_CACHE_DIR"
+        [[ -z "$OP_MODEL_STORE_DIR" ]] || env_set OP_MODEL_STORE_DIR "$OP_MODEL_STORE_DIR"
         if [[ "$OP_OFFLINE_MODELS" == 1 ]]; then env_set HF_HUB_OFFLINE 1; fi
         if [[ -n "$OP_VLM_URL" ]]; then
             require_external_vlm_consent "$OP_VLM_URL"
@@ -5349,6 +5394,8 @@ EOF
             vlm_pin="$(vlm_catalog_field "$VLM_PICK" revision)"
             [[ "$vlm_pin" =~ ^[0-9a-f]{40}$ ]] || die "the catalog row ${VLM_PICK} has no 40-hex revision; a model is only served at a pinned commit" "$EXIT_GPU"
             env_set VLM_REVISION "$vlm_pin"
+            model_store_vlm_check "$OP_DIR" "$(vlm_catalog_field "$VLM_PICK" hf_repo)" "$vlm_pin" \
+                || die "the model store does not hold the local VLM ${VLM_PICK} (see above)" "$EXIT_VERIFY"
             # The model's serving arguments too: a model chosen earlier by `openprocessor vlm use` left its own, and a
             # value the installer does not write would outlive the switch.
             env_set VLM_REASONING_PARSER "$(vlm_catalog_field "$VLM_PICK" reasoning_parser)"
@@ -5516,8 +5563,11 @@ EOF
             if [[ -n "$cache_root" ]]; then
                 # The folder of OP_MODEL_CACHE_DIR may be shared or on a network disk: a refused chown is
                 # a warning, the containers only need to be able to write there as uid 1000.
+                # with a model store the cache holds no downloaded folder but the install's own weights
+                local -a cache_dirs=(/w/pytorch_models)
+                [[ -n "$(model_store_resolved)" ]] || cache_dirs+=(/w/huggingface /w/vllm)
                 docker_mut run --rm --user 0 --entrypoint chown -v "${cache_root}:/w" "$api_img" \
-                    -R 1000:1000 /w/huggingface /w/vllm /w/pytorch_models \
+                    -R 1000:1000 "${cache_dirs[@]}" \
                     || log_warn "could not hand ${cache_root} to the container user (uid 1000); the containers must be able to write there"
             fi
         fi

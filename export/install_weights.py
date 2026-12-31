@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import model_sources
+import model_store
 import source_fetch
 from weights import common
 
@@ -38,7 +39,7 @@ from src.utils.http_download import sha256_file
 
 
 VERSION_DIR = '1'
-DEFAULT_SOURCE_DIR = Path('/app/pytorch_models')
+DEFAULT_SOURCE_DIR = model_store.SOURCE_DIR
 DEFAULT_MODELS_DIR = Path('/app/models')
 EXPORT_DIR = Path(__file__).resolve().parent
 APP_DIR = EXPORT_DIR.parent
@@ -117,7 +118,7 @@ def _supplied_file(recipe: model_sources.Recipe, source_dir: Path) -> Path:
             return folder / name
     raise UnavailableError(
         f'{UNAVAILABLE}: {recipe.models[0]} is not published and none was supplied; put a single-class '
-        f'detector at {folder / recipe.supplied[0]} (or {recipe.supplied[-1]}), then run '
+        f'detector at {model_store.shown(folder / recipe.supplied[0])} (or {recipe.supplied[-1]}), then run '
         f'./openprocessor models install --only {recipe.models[0]}. Without it plate finding stays off.'
     )
 

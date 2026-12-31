@@ -10,7 +10,7 @@
 # The importer writes a value only where the app has none, is idempotent and prints names only, so a
 # run that stopped half way is simply run again. Needs the caller's dc, log_info and log_error, and
 # RETIRED_MOVED_ENV, _retired_env_has and _retired_env_drop from retired_env.sh (both callers source that first);
-# settings_import_keep_plate_models needs model_cache_weights_dir (bind_dirs.sh).
+# settings_import_keep_plate_models needs model_cache_weights_dir and model_store_setting (bind_dirs.sh).
 # Limit: the importer runs as the owner of the import file, so the file, secrets/ and the install must belong to
 # one user (the normal install). An install made as one user and upgraded with sudo gets a root-owned file, and
 # db-migrate (cap_drop ALL) then cannot read secrets/postgres: upgrade as the user that installed.
@@ -26,12 +26,13 @@ settings_import_file() {
 # _settings_import_holds_plate_detector ROOT -- 0 when the install in ROOT holds a supplied plate detector: its
 # source file or its converted model, under the name of 0.7.0 or of 0.8.0 (a dry run renames nothing).
 _settings_import_holds_plate_detector() {
-    local root="$1" name dir ext weights
+    local root="$1" name dir ext weights store
+    store="$(model_store_setting "$root")"
     weights="${OP_MODEL_CACHE_DIR:+${OP_MODEL_CACHE_DIR}/pytorch_models}"
     [[ -n "$weights" ]] || weights="$(model_cache_weights_dir "$root")"
     for name in plate_detector identity_text_detector; do
         [[ -d "$root/models/$name/1" ]] && return 0
-        for dir in "$weights" "$root/pytorch_models"; do
+        for dir in "$weights" "$root/pytorch_models" ${store:+"${store}/pytorch_models"}; do
             for ext in pt onnx; do
                 [[ -f "$dir/$name/$name.$ext" ]] && return 0
             done

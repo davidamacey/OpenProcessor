@@ -138,7 +138,8 @@ older card such as sm_75); the weight pair is always FP32.
 
 ### "Model file not found"
 
-Put the checkpoint in the model cache's `pytorch_models/` (`cache/pytorch_models/` by default; the export and API containers mount it) or run `make download-models`.
+Put the checkpoint in the model cache's `pytorch_models/` (`cache/pytorch_models/` by default; the export and API containers mount it) or run `make download-models`. With a model store (`--model-store`, INSTALLATION.md) the file goes in the store's
+`pytorch_models/` instead.
 
 ### A conversion ends with `FAILED:`
 

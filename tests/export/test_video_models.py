@@ -29,6 +29,7 @@ if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
 
 fused_onnx = importlib.import_module('fused_onnx')
+model_store = importlib.import_module('model_store')
 video_models = importlib.import_module('video_models')
 
 
@@ -223,6 +224,29 @@ def _scrfd_stub_download(path: Path) -> bool:
     return True
 
 
+def test_the_yolo26_export_never_writes_beside_the_weights(
+    folders: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ultralytics writes the ONNX beside the file it loaded, and that folder is a read-only model store."""
+    weights = Path(fused_onnx.YOLO26_SMALL_PT)
+    loaded: list[Path] = []
+
+    def load_model(path: str) -> FakeYolo:
+        loaded.append(Path(path))
+        assert Path(path).read_bytes() == weights.read_bytes()
+        return FakeYolo(Path(path).parent)
+
+    monkeypatch.setattr(fused_onnx, 'load_model', load_model)
+
+    (entry,) = video_models.export_yolo26(folders.out)
+
+    [copy] = loaded
+    assert copy.parent != weights.parent
+    assert sorted(p.name for p in weights.parent.iterdir()) == ['video', weights.name]
+    assert not (folders.out / '.export').exists()
+    assert sha256_file(weights) in entry['source']
+
+
 @pytest.fixture
 def scrfd_folders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """The SCRFD export with the download and the batch patch replaced by the nine-tensor stand-in."""
@@ -233,6 +257,7 @@ def scrfd_folders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         onnx.save(stand_in._source(), str(target))
         return target
 
+    monkeypatch.setattr(model_store, 'SOURCE_DIR', tmp_path / 'sources')
     monkeypatch.setattr(video_models, 'download_onnx', _scrfd_stub_download)
     monkeypatch.setattr(video_models, 'make_batch_dynamic', batch_dynamic)
     return tmp_path / 'video'
@@ -250,6 +275,24 @@ def test_the_scrfd_export_writes_the_end_to_end_graph_with_a_face_label(
     assert entry['sha256'] == sha256_file(graph)
     assert 'non-commercial' in entry['licence']
     assert not (scrfd_folders / '.export').exists()
+
+
+def test_the_scrfd_export_reads_the_file_of_the_source_folder(
+    scrfd_folders: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One copy of the publisher's file: the video export downloads none of its own."""
+    asked: list[Path] = []
+
+    def download(path: Path) -> bool:
+        asked.append(path)
+        return _scrfd_stub_download(path)
+
+    monkeypatch.setattr(video_models, 'download_onnx', download)
+
+    video_models.export_scrfd(scrfd_folders)
+
+    assert asked == [model_store.SOURCE_DIR / 'scrfd_10g_bnkps.onnx']
+    assert asked[0].is_file(), 'the source file is kept'
 
 
 def test_both_models_go_into_one_manifest(scrfd_folders: Path, folders: SimpleNamespace) -> None:

@@ -21,7 +21,10 @@ from tests.compose._helpers import REPO_ROOT, _load_yaml, _services, catalog_row
 WORKER = 'backup-worker'
 VERIFY_DB = 'backup-verify-db'
 SECRETS = '${OP_SECRETS_DIR:-./secrets}'
-SHORT = re.compile(r'^(?P<source>.*):(?P<target>/[^:]+)(?::(?P<mode>ro|rw)(?:,\w+)*)?$')
+# A mode that only a set variable adds (`${VAR:+:ro}`) is no mode: these files render without it.
+SHORT = re.compile(
+    r'^(?P<source>.*):(?P<target>/[^:$]+)(?::(?P<mode>ro|rw)(?:,\w+)*|\$\{\w+:\+:ro\})?$'
+)
 
 # target -> (source, read_only): every mount of the worker, written from INTERFACE section 9
 WORKER_MOUNTS: dict[str, tuple[str, bool]] = {
