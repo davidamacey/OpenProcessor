@@ -652,6 +652,8 @@ preflight() {
     pf_release
     pf_veth_rule
     pf_seed_faces
+    # last: it is the only check that may fetch, and only for a round every other check lets start
+    ((PREFLIGHT_FAILS > 0)) || pf_images
     if ((PREFLIGHT_FAILS > 0)); then
         printf 'preflight: %s check(s) failed\n' "$PREFLIGHT_FAILS" >&2
         return 3

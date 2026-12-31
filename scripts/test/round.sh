@@ -273,6 +273,8 @@ source "$LIB/round_transcript.sh"
 source "$LIB/round_lock.sh"
 # shellcheck source=lib/round_preflight.sh
 source "$LIB/round_preflight.sh"
+# shellcheck source=lib/round_images.sh
+source "$LIB/round_images.sh"
 # shellcheck source=lib/round_cleanup.sh
 source "$LIB/round_cleanup.sh"
 # shellcheck source=lib/round_release.sh
