@@ -249,7 +249,11 @@ def test_the_shots_phase_runs_the_three_captures_and_checks_the_hero(tmp_path: P
 
 
 def test_the_owner_stack_phase_installs_from_the_rounds_bundle(tmp_path: Path) -> None:
-    done = release_shell(tmp_path, 'release_owner_stack', {'OP_R3_MODEL_CACHE': '/public/models'})
+    done = release_shell(
+        tmp_path,
+        'release_owner_stack',
+        {'OP_R3_MODEL_CACHE': '/public/models', 'OP_R3_MODEL_STORE': '/public/store'},
+    )
     assert done.returncode == 0, done.stderr
     (line,) = command_lines(done.stdout)
     assert 'scripts/release/owner_stack.sh' in line
@@ -258,6 +262,7 @@ def test_the_owner_stack_phase_installs_from_the_rounds_bundle(tmp_path: Path) -
     assert '--project-name openprocessor-owner' in line
     assert '--image-tag 9.9.9-r3-deadbeef' in line
     assert '--model-cache /public/models/fresh' in line
+    assert '--model-store /public/store' in line
     # it stays up: no teardown recipe is registered for it
     assert not (tmp_path / 'round' / '.down').exists()
 
@@ -442,7 +447,19 @@ def test_the_owner_stack_dry_run_prints_the_installer_line(tmp_path: Path) -> No
         '--port-base 6100',
     ):
         assert option in line, option
+    assert '--model-store' not in line
     assert not (tmp_path / 'owner-stack').exists()
+
+
+def test_the_owner_stack_passes_the_model_folders_to_the_installer(tmp_path: Path) -> None:
+    done = owner_stack(
+        '--bundle', str(bundle(tmp_path)), '--gpu', '2', '--project-name', 'op-owner',
+        '--model-cache', '/public/models/fresh', '--model-store', '/public/store', '--dry-run',
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    line = done.stdout.replace('\\', '')
+    assert '--model-cache /public/models/fresh' in line
+    assert '--model-store /public/store' in line
 
 
 @pytest.mark.parametrize(

@@ -151,6 +151,7 @@ def test_the_shipped_allow_file_holds_the_harness_and_person_rows() -> None:
     assert [(r[0], r[1]) for r in rows] == [
         ('OP_STOP_GRACE_JOBS', 'upgraded'),
         ('OP_MODEL_CACHE_DIR', 'fresh'),
+        ('OP_MODEL_STORE_DIR', 'fresh'),
         ('OP_SOURCE_EXTRA_ROOTS', 'fresh'),
         ('OP_FRAME_ENGINE_EXECUTOR', 'fresh'),
         ('OP_MODEL_PRELOAD', 'upgraded'),

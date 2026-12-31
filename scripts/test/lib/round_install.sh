@@ -70,45 +70,15 @@ SEED_PHASES=project_create,library_ingest,exclusion_rule,send_to_project,detect_
 # A round with --true-fresh (ROUND_TRUE_FRESH) uses nothing an earlier round built: every conversion and engine build is made again.
 _model_cache_root() { [[ -n ${ROUND_TRUE_FRESH:-} ]] || input_value OP_R3_MODEL_CACHE; }
 # The published model files never change, so every install of every round reads one copy: the optional input
-# OP_R3_MODEL_STORE names it (often on a network disk), and the folders below are links to it in each install's cache
-# folder. A --true-fresh round links it too: its cache folder is in the round's own inst/ folder and goes with it.
-MODEL_STORE_FOLDERS=(pytorch_models huggingface vllm sam3)
-# _model_cache_dir NAME: the cache folder of an install, printed; nothing when it keeps its files in its own folder.
-_model_cache_dir() {
-    local root
+# OP_R3_MODEL_STORE names it (often on a network disk) and each install is given it as its read-only model store
+# (--model-store), a --true-fresh round's too. The 0.7.0 install gets none, for the reason above.
+# _model_folder_args NAME: the installer's model folder options for that install, one word per line.
+_model_folder_args() {
+    local root store
     root=$(_model_cache_root)
-    [[ -n $root || -z $(input_value OP_R3_MODEL_STORE) ]] || root="$OUT/inst/model-cache"
-    [[ -z $root ]] || printf '%s\n' "$root/$1"
-}
-# _model_cache_args NAME: the installer option as words, one per line.
-_model_cache_args() {
-    local dir
-    dir=$(_model_cache_dir "$1")
-    [[ -z $dir ]] || printf '%s\n' --model-cache "$dir"
-}
-# model_store_link STORE DIR FOLDER...: each FOLDER of DIR a link to the one of STORE. A folder with files of its own is
-# a second copy of the models: refused, never removed.
-model_store_link() {
-    local store=$1 dir=$2 name
-    shift 2
-    mkdir -p "$dir" || return 1
-    for name in "$@"; do
-        [[ -d $store/$name ]] || {
-            echo "model store: $store/$name is missing" >&2
-            return 1
-        }
-        [[ -L $dir/$name || ! -d $dir/$name ]] || rmdir -- "$dir/$name" || {
-            echo "model store: $dir/$name holds its own copy of the models; compare it with $store/$name and remove it" >&2
-            return 1
-        }
-        ln -sfn -- "$store/$name" "$dir/$name" || return 1
-    done
-}
-# _model_store_step NAME: the step before an installer run that links the store into the install's cache folder.
-_model_store_step() {
-    local store
+    [[ -z $root ]] || printf '%s\n' --model-cache "$root/$1"
     store=$(input_value OP_R3_MODEL_STORE)
-    [[ -z $store ]] || step_sh model-store 300 "$(declare -f model_store_link); model_store_link $(_words "$store" "$(_model_cache_dir "$1")" "${MODEL_STORE_FOLDERS[@]}")"
+    [[ -z $store ]] || printf '%s\n' --model-store "$store"
 }
 
 # _weights_step NAME: a step of lib/weights_store.sh (seed or save) between the cache and the fresh install's models. The small
@@ -129,7 +99,7 @@ _seed_faces_args() {
 
 # _fresh_args: what every installer run of the fresh install carries besides its own options, one word per line.
 _fresh_args() {
-    _model_cache_args fresh
+    _model_folder_args fresh
     printf '%s\n' --extra-source-root "seed=$(seed_root)"
 }
 
@@ -270,8 +240,6 @@ _setup_fresh() {
     fi
     local -a extra=()
     mapfile -t extra < <(_fresh_args)
-    _model_store_step fresh
-    [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
     _weights_step seed
     # a seeded models/ makes the folder one the installer did not create
     [[ -z $(_model_cache_root) ]] || extra+=(--force-existing-dir)
@@ -515,9 +483,7 @@ _setup_small() {
         return 0
     fi
     local -a extra=()
-    mapfile -t extra < <(_model_cache_args small)
-    _model_store_step small
-    [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
+    mapfile -t extra < <(_model_folder_args small)
     extra+=(${SMALL_EXTRA_ARGS[@]+"${SMALL_EXTRA_ARGS[@]}"})
     # a cold model cache builds every engine of the card here: 90 minutes did not hold it on a loaded host
     stepn install 10800 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR small)" \

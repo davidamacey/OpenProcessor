@@ -17,6 +17,7 @@ Usage: scripts/release/owner_stack.sh --bundle DIR --gpu N --project-name NAME [
   --tiers LIST         default core,cropwright,render,curation,vlm,trainer
   --port-base N        first port of the stack (default 6100; the installer moves a port that is taken)
   --model-cache DIR    the folder of downloaded model files
+  --model-store DIR    a read-only folder of downloaded model files (the installer's --model-store)
   --dry-run            print the installer command and run nothing
 EOF
 }
@@ -26,7 +27,7 @@ die() {
     exit 2
 }
 
-bundle='' gpu='' project='' image_tag='' dir='' tiers=core,cropwright,render,curation,vlm,trainer port_base=6100 cache='' dry_run=0
+bundle='' gpu='' project='' image_tag='' dir='' tiers=core,cropwright,render,curation,vlm,trainer port_base=6100 cache='' store='' dry_run=0
 while (($#)); do
     case "$1" in
         -h | --help)
@@ -38,7 +39,7 @@ while (($#)); do
             shift
             continue
             ;;
-        --bundle | --gpu | --project-name | --image-tag | --dir | --tiers | --port-base | --model-cache) ;;
+        --bundle | --gpu | --project-name | --image-tag | --dir | --tiers | --port-base | --model-cache | --model-store) ;;
         *) die "unknown option $1 (--help)" ;;
     esac
     [[ -n ${2:-} ]] || die "$1 needs a value"
@@ -51,6 +52,7 @@ while (($#)); do
         --tiers) tiers=$2 ;;
         --port-base) port_base=$2 ;;
         --model-cache) cache=$2 ;;
+        --model-store) store=$2 ;;
     esac
     shift 2
 done
@@ -75,6 +77,7 @@ installer+=("$bundle/setup-openprocessor.sh" --unattended --dir "$dir" --project
     --release-dir "$bundle" --version "$version")
 [[ -z $image_tag ]] || installer+=(--image-tag "$image_tag")
 [[ -z $cache ]] || installer+=(--model-cache "$cache")
+[[ -z $store ]] || installer+=(--model-store "$store")
 
 if ((dry_run)); then
     printf '%q ' "${installer[@]}"

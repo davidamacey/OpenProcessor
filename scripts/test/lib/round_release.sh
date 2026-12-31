@@ -244,9 +244,8 @@ _release_shots_steps() {
 
 # No teardown recipe: the release owner tries this stack.
 _release_owner_stack_steps() {
-    local -a cache=()
-    mapfile -t cache < <(_model_cache_args fresh)
-    _model_store_step fresh
+    local -a folders=()
+    mapfile -t folders < <(_model_folder_args fresh)
     stepn install 14400 scripts/release/owner_stack.sh --bundle "$OUT/release" --gpu "$OWNER_GPU" \
-        --project-name "$OWNER_PROJECT" --image-tag "$ROUND_IMAGE_TAG" "${cache[@]}"
+        --project-name "$OWNER_PROJECT" --image-tag "$ROUND_IMAGE_TAG" "${folders[@]}"
 }

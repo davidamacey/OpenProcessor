@@ -454,7 +454,7 @@ def test_a_cold_small_install_has_the_time_to_build_its_engines_and_a_failed_one
         'ROOT=$PWD; source scripts/test/lib/round_core.sh; source scripts/test/lib/round_install.sh;'
         f' OUT={tmp_path}; CUR_TIER=installs-small; DRY=0; LOCAL_REPO=local; ROUND_IMAGE_TAG=t; SMALL_EXTRA_ARGS=();'
         ' register_down() { :; }; _inst_down_text() { :; }; install_alive() { return 1; }; small_url() { echo u; };'
-        ' _model_cache_args() { :; }; stepn() { echo "$1 $2"; LAST_RC=124; }; _setup_small'
+        ' _model_folder_args() { :; }; stepn() { echo "$1 $2"; LAST_RC=124; }; _setup_small'
     )
     assert done.stdout.split() == ['install', '10800'], done.stdout + done.stderr
 
@@ -676,47 +676,29 @@ def _store(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize('flags', [(), ('--true-fresh',)])
-def test_every_install_reads_the_published_models_from_the_one_store(
+def test_every_install_is_given_the_model_store(
     sandbox: Path, tmp_path: Path, flags: tuple[str, ...]
 ) -> None:
-    """No round downloads or copies them again, the last one before a publish included."""
+    """No round downloads or copies the published files again, the last one before a publish included."""
     inputs = tmp_path / 'inputs.env'
-    inputs.write_text(f'OP_R3_MODEL_STORE={_store(tmp_path)}\nOP_R3_MODEL_CACHE={tmp_path}/cache\n')
+    store = _store(tmp_path)
+    inputs.write_text(f'OP_R3_MODEL_STORE={store}\nOP_R3_MODEL_CACHE={tmp_path}/cache\n')
     plan = run_round(
         sandbox, '--dry-run', *flags, '--inputs', str(inputs), check_returncode=True
     ).stdout
     small = [ln.replace('\\', '') for ln in plan_lines(plan, 'installs-small')]
     for lines in (_stage_lines(plan, 'installs-fresh'), small):
-        link = next(i for i, ln in enumerate(lines) if '] model-store:' in ln)
-        install = next(i for i, ln in enumerate(lines) if '] install:' in ln)
-        assert link < install
-        folder = _flag(lines[install], '--model-cache')
-        assert folder.startswith(f'{tmp_path}/cache/') is not bool(flags)
-        assert f'{tmp_path}/store {folder} ' in lines[link]
-        assert not flags or '/inst/model-cache/' in folder, 'it goes with the installs of the round'
+        install = next(ln for ln in lines if '] install:' in ln)
+        assert _flag(install, '--model-store') == str(store)
+        assert ('--model-cache' in install) is not bool(flags)
 
 
-def test_the_store_is_linked_and_a_second_copy_is_refused_not_removed(tmp_path: Path) -> None:
-    store, cache = _store(tmp_path), tmp_path / 'cache'
-    (store / 'vllm' / 'model').write_text('weights')
-    (cache / 'sam3').mkdir(parents=True)
-    call = (
-        'OUT=/nonexistent; source scripts/test/lib/round_install.sh;'
-        f' model_store_link {store} {cache} "${{MODEL_STORE_FOLDERS[@]}}"'
-    )
-    for _ in range(2):
-        done = lib_shell(call)
-        assert done.returncode == 0, done.stdout + done.stderr
-    assert (cache / 'vllm').readlink() == store / 'vllm'
-    assert (cache / 'vllm' / 'model').read_text() == 'weights'
-    assert (cache / 'sam3').is_symlink()
-    (cache / 'vllm').unlink()
-    (cache / 'vllm').mkdir()
-    (cache / 'vllm' / 'model').write_text('a copy')
-    done = lib_shell(call)
-    assert done.returncode != 0
-    assert 'its own copy' in done.stderr
-    assert (cache / 'vllm' / 'model').read_text() == 'a copy'
+def test_without_the_input_no_install_is_given_a_store(sandbox: Path, tmp_path: Path) -> None:
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_R3_MODEL_CACHE={tmp_path}/cache\n')
+    plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
+    assert '--model-store' not in plan
+    assert '--sources' not in plan
 
 
 def test_the_engine_builds_read_the_sources_of_the_store(sandbox: Path, tmp_path: Path) -> None:

@@ -1,0 +1,3 @@
+# Lane model-store: the release round passes --model-store instead of linking a shared store into each install's cache.
+tests/scripts/test_round_nodes.py::test_every_install_reads_the_published_models_from_the_one_store	python: tests/scripts/test_round_nodes.py::test_every_install_is_given_the_model_store
+tests/scripts/test_round_nodes.py::test_the_store_is_linked_and_a_second_copy_is_refused_not_removed	gone: the round links nothing into an install any more, so there is no second copy to refuse; each install mounts the store read-only, which tests/compose/test_model_cache_mounts.py and tests/installer/test_model_cache_option.py check
