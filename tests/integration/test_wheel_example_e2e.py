@@ -575,6 +575,10 @@ def test_wheel_example_end_to_end(
     for split in ('train', 'val'):
         assert by_split[split] == sum(1 for d in cars.values() if d['dataset_split'] == split)
 
+    # no trainer volume here, whichever disk the test's folder is on: the check compares it with the root's
+    monkeypatch.setattr(
+        'src.services.training.preflight_run.training_volume_mount_sane', lambda _path: False
+    )
     pre = client.post(f'{API}/train/preflight', json={'dataset_export': ref})
     assert pre.status_code == 200, pre.text
     checks = {c['name']: c['severity'] for c in pre.json()['checks']}
