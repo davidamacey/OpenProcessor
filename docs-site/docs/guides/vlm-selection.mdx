@@ -295,8 +295,10 @@ with one of them, each picture is sent alone once. The same statuses can be abou
 your settings (403 is also a missing permission or a budget block on
 [OpenRouter](https://openrouter.ai/docs/api_reference/errors-and-debugging), 400 also a spend limit
 you set on the [Claude API](https://platform.claude.com/docs/en/api/errors)), so the refused call is
-then repeated once with a plain gray picture in place of yours. If that gets through, the refused
-pictures are to blame, however many there are: each is recorded with `vlm_class_empty_reason`
+then repeated once, the same text and settings, with a plain gray picture in place of yours. A
+refusal of the text (a class list longer than the model's context, a flagged class name, a prompt
+pack the endpoint does not take) is refused again, and nothing is marked. If the repeat gets
+through, the refused pictures are to blame, however many there are: each is recorded with `vlm_class_empty_reason`
 `refused`, not sent again for 24 hours, and counted in the job result's `refused_pictures` (an
 attribute-only run counts it as failed). If it does not, nothing is marked.
 
@@ -328,7 +330,8 @@ refused alone counts as a reply without a verdict: after
 `OP_REGION_WORKER_MAX_NO_VERDICT_ATTEMPTS` tries (default 3) its boxes go to review. When a call
 fails, the replies of the other calls are written and its items stay pending; once a batch gets no
 reply at all, that project pauses (the same growing pause), with the reason in the worker's
-heartbeat.
+heartbeat. Until a call gets through again, the worker does not ask whether a region is visible
+and sends every item on to the segmenter.
 
 ## Scope and budget
 
