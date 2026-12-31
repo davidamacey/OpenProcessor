@@ -16,12 +16,11 @@ from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
-from src.schemas.curation.library_create import (
+from src.schemas.curation.library_create import MeaningKind, PhotoMeaning
+from src.schemas.curation.library_meanings import (
     MeaningGroup,
     MeaningItem,
-    MeaningKind,
     MeaningPage,
-    PhotoMeaning,
     PhotoMeanings,
 )
 from src.services.curation.image_facts import picture_thumbnail_url

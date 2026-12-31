@@ -17,7 +17,7 @@ from src.db.repos import embedding_spaces, meaning_reads as reads
 from src.db.session import project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.search_floor import floor_key
-from src.schemas.curation.library_create import MeaningStatus
+from src.schemas.curation.library_meanings import MeaningStatus
 from src.services.library import settings
 from src.services.library.meanings import document
 

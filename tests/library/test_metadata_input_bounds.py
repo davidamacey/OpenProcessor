@@ -74,6 +74,17 @@ def test_a_title_and_a_caption_with_line_breaks_are_accepted(
     assert reached == ['text']
 
 
+@pytest.mark.parametrize('taken', ['0001-01-01T00:00', '1799-12-31T23:59', '9999-12-31T23:00'])
+def test_a_set_time_outside_the_years_a_photo_can_be_from_is_refused(taken: str) -> None:
+    with pytest.raises(ValueError, match='between the years 1800 and 2200'):
+        edits.TimeChange(set_taken_local=dt.datetime.fromisoformat(taken))
+
+
+def test_a_set_time_of_an_old_scan_is_accepted() -> None:
+    scanned = dt.datetime.fromisoformat('1850-06-01T12:00')
+    assert edits.TimeChange(set_taken_local=scanned).set_taken_local == scanned
+
+
 @pytest.mark.parametrize(
     ('taken', 'minutes'),
     [('9900-01-01T00:00:00', 105_408_000), ('0050-01-01T00:00:00', -105_408_000)],

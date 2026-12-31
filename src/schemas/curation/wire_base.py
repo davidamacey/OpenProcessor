@@ -8,9 +8,20 @@ hints of a photo's detail) can be built from them without importing ``library_or
 from __future__ import annotations
 
 import copy
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, model_validator
+
+
+def _no_nul(value: str) -> str:
+    if '\x00' in value:
+        raise ValueError('must not hold a NUL character')
+    return value
+
+
+StoredText = Annotated[str, AfterValidator(_no_nul)]
+"""For text a person types that is stored: PostgreSQL ``text`` and ``jsonb`` hold no NUL
+(https://www.postgresql.org/docs/18/datatype-character.html)."""
 
 
 def examples(*items: dict[str, Any]) -> ConfigDict:

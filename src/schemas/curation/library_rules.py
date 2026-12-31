@@ -33,14 +33,16 @@ from src.schemas.curation.library_organise import (
     sample,
 )
 from src.schemas.curation.privacy_display import PictureRedaction
-from src.schemas.curation.wire_base import examples
+from src.schemas.curation.wire_base import StoredText, examples
 
 
 SmartAlbumKind = Literal['smart_album', 'saved_search']
 SmartAlbumServedKind = Literal['smart_album', 'saved_search', 'calendar_album']
 RuleMatch = Literal['all', 'any', 'none']
 
-RuleValue = bool | int | float | str | list[bool | int | float | str] | list[list[float]]
+RuleValue = (
+    bool | int | float | StoredText | list[bool | int | float | StoredText] | list[list[float]]
+)
 
 
 class RuleCondition(LibraryWire):
@@ -125,7 +127,7 @@ class SmartAlbumWrite(LibraryWire):
         title='Summer favorites', kind='smart_album', rule=sample(LibraryRule), pinned=False
     )
 
-    title: str = Field(min_length=1, max_length=200)
+    title: StoredText = Field(min_length=1, max_length=200)
     kind: SmartAlbumKind
     rule: LibraryRule
     pinned: bool = False
@@ -269,8 +271,8 @@ class SearchSaveRequest(LibraryWire):
 
     model_config = example(title='Beach days', q='beach', filter={'taken_from': '2019-06-01'})
 
-    title: str = Field(min_length=1, max_length=200)
-    q: str | None = Field(default=None, max_length=500)
+    title: StoredText = Field(min_length=1, max_length=200)
+    q: StoredText | None = Field(default=None, max_length=500)
     example_image_id: str | None = Field(default=None, description='Find photos like this one.')
     filter: LibraryFilter | None = None
 

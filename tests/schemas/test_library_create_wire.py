@@ -14,6 +14,7 @@ from scripts.codegen import export_api_contracts as export
 from src.schemas.curation import (
     library_calendar as calendar_wire,
     library_create as wire,
+    library_meanings as meanings_wire,
     library_timeline as timeline_wire,
 )
 from src.schemas.curation.library_calendar import CaldavRequest, CalendarEventsQuery
@@ -23,19 +24,24 @@ from src.schemas.curation.library_create import (
     EventMeaning,
     LibrarySettings,
     LibrarySettingsPatch,
-    MeaningsBuildRequest,
     Memory,
     MemoryPatch,
     MusicTrack,
     Render,
     RenderStaleDetail,
 )
+from src.schemas.curation.library_meanings import MeaningsBuildRequest
 from src.schemas.curation.library_organise import CountedPage, LibraryResponse, sample
 from src.schemas.curation.library_timeline import MemoryTimelineWrite, TimelineMotion
 
 
-WIRE_MODELS = (*CREATE_MODELS, *timeline_wire.WIRE_MODELS, *calendar_wire.WIRE_MODELS)
-OWN_MODULES = {wire.__name__, timeline_wire.__name__, calendar_wire.__name__}
+WIRE_MODELS = (
+    *CREATE_MODELS,
+    *meanings_wire.WIRE_MODELS,
+    *timeline_wire.WIRE_MODELS,
+    *calendar_wire.WIRE_MODELS,
+)
+OWN_MODULES = {m.__name__ for m in (wire, meanings_wire, timeline_wire, calendar_wire)}
 MODELS = pytest.mark.parametrize('model', WIRE_MODELS, ids=lambda m: m.__name__)
 EXPECTED = {
     # events and settings
@@ -237,7 +243,7 @@ def test_the_meaning_build_names_up_to_a_thousand_photos() -> None:
 
 def test_the_meaning_status_has_a_served_reason() -> None:
     assert {'state', 'reason', 'model', 'n_meanings', 'n_not_measured', 'last_run_at'} == set(
-        wire.MeaningStatus.model_fields
+        meanings_wire.MeaningStatus.model_fields
     )
 
 
@@ -254,10 +260,15 @@ def test_the_meaning_item_names_its_group_and_cap() -> None:
         'cover_url',
         'redact',
         'redact_pending',
-    } == set(wire.MeaningItem.model_fields)
-    assert wire.MeaningItem.model_validate(_example(wire.MeaningItem)).threshold == 'measured'
+    } == set(meanings_wire.MeaningItem.model_fields)
+    assert (
+        meanings_wire.MeaningItem.model_validate(_example(meanings_wire.MeaningItem)).threshold
+        == 'measured'
+    )
     with pytest.raises(ValidationError):
-        wire.MeaningItem.model_validate({**_example(wire.MeaningItem), 'threshold': 'guessed'})
+        meanings_wire.MeaningItem.model_validate(
+            {**_example(meanings_wire.MeaningItem), 'threshold': 'guessed'}
+        )
 
 
 # --- memories, moods, music --------------------------------------------------------

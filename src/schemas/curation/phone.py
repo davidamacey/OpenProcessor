@@ -49,6 +49,7 @@ from src.schemas.curation.phone_shared import (
     SharedAlbumRow,
     SharedAlbumSet,
 )
+from src.schemas.curation.wire_base import StoredText
 
 
 FeedKind = Literal[
@@ -75,7 +76,7 @@ Ack = Annotated[
 ]
 LocalRef = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 Sha256Hex = Annotated[str, StringConstraints(pattern=r'^[0-9a-f]{64}$')]
-SettingValue = bool | int | Annotated[str, StringConstraints(max_length=100)]
+SettingValue = bool | int | Annotated[StoredText, StringConstraints(max_length=100)]
 
 MAX_FEED_KINDS = 8
 MAX_ACKS = 8
@@ -682,16 +683,16 @@ class DeviceReport(LibraryWire):
         pass_started_at='2026-11-30T21:39:50Z',
     )
 
-    name: str = Field(min_length=1, max_length=MAX_DEVICE_NAME)
+    name: StoredText = Field(min_length=1, max_length=MAX_DEVICE_NAME)
     platform: Platform
-    os_version: str = Field(min_length=1, max_length=40)
-    app_version: str = Field(min_length=1, max_length=40)
+    os_version: StoredText = Field(min_length=1, max_length=40)
+    app_version: StoredText = Field(min_length=1, max_length=40)
     backed_up: int = Field(ge=0)
     waiting: int = Field(ge=0)
     failed: int = Field(ge=0)
     last_backup_at: str | None = None
-    last_error: str | None = Field(default=None, max_length=MAX_LAST_ERROR)
-    settings: dict[Annotated[str, StringConstraints(max_length=40)], SettingValue] = Field(
+    last_error: StoredText | None = Field(default=None, max_length=MAX_LAST_ERROR)
+    settings: dict[Annotated[StoredText, StringConstraints(max_length=40)], SettingValue] = Field(
         default_factory=dict,
         max_length=MAX_DEVICE_SETTINGS,
         description='The switches the app reports.',
@@ -851,7 +852,7 @@ class HintItem(LibraryWire):
 
     image_id: str
     kind: phone_words.HintKind
-    model: Annotated[str, StringConstraints(min_length=1, max_length=100)] = Field(
+    model: Annotated[StoredText, StringConstraints(min_length=1, max_length=100)] = Field(
         description='The framework and OS version that made it.'
     )
     payload: HintPayload

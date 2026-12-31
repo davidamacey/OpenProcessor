@@ -33,6 +33,9 @@ if TYPE_CHECKING:
     from src.db.repos.library_metadata import EffectiveTime
     from src.domain.claims import ClaimDraft
 
+TAKEN_YEAR_MIN, TAKEN_YEAR_MAX = 1800, 2200
+"""The years a person may set as a capture time; at the ends of the date range an offset cannot be applied."""
+
 
 @dataclass(frozen=True)
 class EditOutcome:
@@ -61,6 +64,10 @@ class TimeChange:
         ]
         if len(given) != 1:
             msg = 'a time change is one of shift_minutes, set_offset_minutes, set_taken_local'
+            raise ValueError(msg)
+        taken = self.set_taken_local
+        if taken is not None and not TAKEN_YEAR_MIN <= taken.year <= TAKEN_YEAR_MAX:
+            msg = f'a set time is between the years {TAKEN_YEAR_MIN} and {TAKEN_YEAR_MAX}'
             raise ValueError(msg)
 
     def params(self) -> dict[str, Any]:

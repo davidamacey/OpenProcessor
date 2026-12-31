@@ -355,7 +355,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - **A message broker that is away no longer loses what follows a video's analysis.** Subtitles, face tracks and the
   highlight were never made and the analysis showed as failed; they now wait in the queue until the broker is back.
 - **A time shift of a huge number of minutes, or a title or caption with a NUL character,** answered with a server
-  error. Both are now refused with a message; a shift can be at most 200 years.
+  error. Both are now refused with a message; a shift can be at most 200 years. So are a NUL character in any other
+  text a library keeps (album, person, place and keyword names, notes and titles), a set capture time outside the
+  years 1800 to 2200, and an imported time at the very end of the date range.
 - **One file OpenTranscribe answers oddly about no longer holds up the other videos' transcripts** for two days.
 - **Hosted memory titles are asked for once.** With the hosted title option on, each nightly build asked the model
   again about every suggested memory that already had its title, and threw the answer away; a title bought for a memory

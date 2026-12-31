@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Annotated, Final, Literal, Self
 
-from pydantic import AfterValidator, ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from src.domain.library_operations import LISTED_OPERATION_KINDS
 from src.schemas.curation.accounts import LabelledChoice
@@ -29,6 +29,7 @@ from src.schemas.curation.library_organise import (
     sample,
 )
 from src.schemas.curation.privacy_display import PictureRedaction
+from src.schemas.curation.wire_base import StoredText
 
 
 SidecarDestination = Literal['mirror', 'beside_original']
@@ -44,17 +45,6 @@ MAX_SHIFT_MINUTES: Final = 200 * 366 * 24 * 60
 """200 years: beyond any error of a camera clock, and small enough that the sum stays a date."""
 
 
-def _no_nul(value: str) -> str:
-    if '\x00' in value:
-        raise ValueError('must not hold a NUL character')
-    return value
-
-
-NO_NUL: Final = AfterValidator(_no_nul)
-"""For text a person types that is stored: PostgreSQL ``text`` and ``jsonb`` hold no NUL
-(https://www.postgresql.org/docs/18/datatype-character.html)."""
-
-
 # --- selection --------------------------------------------------------------
 
 
@@ -63,8 +53,8 @@ class MediaFilter(LibraryWire):
 
     model_config = example(camera_model='X-T3', serial_suffix='4821', has_location=False)
 
-    camera_model: str | None = None
-    serial_suffix: str | None = Field(
+    camera_model: StoredText | None = None
+    serial_suffix: StoredText | None = Field(
         default=None, description='The last 4 characters of the serial.'
     )
     taken_from: str | None = Field(
@@ -72,7 +62,7 @@ class MediaFilter(LibraryWire):
     )
     taken_to: str | None = Field(default=None, description='ISO date or local date-time, no zone.')
     has_location: bool | None = None
-    folder_prefix: str | None = None
+    folder_prefix: StoredText | None = None
 
 
 class MediaSelection(LibraryWire):
@@ -283,8 +273,8 @@ class TextRequest(LibraryWire):
     model_config = example(selection=sample(MediaSelection), title='Lisbon', dry_run=True)
 
     selection: MediaSelection
-    title: Annotated[str, Field(max_length=500), NO_NUL] | None = None
-    caption: Annotated[str, Field(max_length=5000), NO_NUL] | None = None
+    title: Annotated[StoredText, Field(max_length=500)] | None = None
+    caption: Annotated[StoredText, Field(max_length=5000)] | None = None
     dry_run: bool = False
 
     @model_validator(mode='after')
@@ -302,8 +292,8 @@ class KeywordsRequest(LibraryWire):
     )
 
     selection: MediaSelection
-    add: list[str] = Field(default_factory=list, max_length=100)
-    remove: list[str] = Field(default_factory=list, max_length=100)
+    add: list[StoredText] = Field(default_factory=list, max_length=100)
+    remove: list[StoredText] = Field(default_factory=list, max_length=100)
     dry_run: bool = False
 
     @model_validator(mode='after')
@@ -343,14 +333,14 @@ class KeywordTree(CountedPage):
 class KeywordCreate(LibraryWire):
     model_config = example(name='Portugal', parent_id=None)
 
-    name: str = Field(min_length=1, max_length=200)
+    name: StoredText = Field(min_length=1, max_length=200)
     parent_id: str | None = None
 
 
 class KeywordPatch(LibraryWire):
     model_config = example(name='Lisbon')
 
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: StoredText | None = Field(default=None, min_length=1, max_length=200)
     parent_id: str | None = None
 
     @model_validator(mode='after')

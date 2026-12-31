@@ -29,7 +29,7 @@ from src.domain.display_names import class_display_name
 from src.domain.library_filter import Quality
 from src.domain.title_words import MAX_TITLE_CHARS
 from src.schemas.curation.privacy_display import PictureRedaction, RedactBox
-from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
+from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, StoredText, example, sample
 
 
 Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash']
@@ -116,25 +116,33 @@ class LibraryFilter(LibraryWire):
     )
     taken_to: str | None = Field(default=None, description='ISO date or local date-time, no zone.')
     on_this_day: bool | None = None
-    class_name: list[str] | None = Field(default=None, description='All of these classes, by name.')
-    place: list[str] | None = Field(
+    class_name: list[StoredText] | None = Field(
+        default=None, description='All of these classes, by name.'
+    )
+    place: list[StoredText] | None = Field(
         default=None, description='`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.'
     )
     geo_bbox: list[float] | None = Field(
         default=None, min_length=4, max_length=4, description='West, south, east, north.'
     )
-    camera_model: list[str] | None = None
-    lens_model: list[str] | None = None
-    keyword: list[str] | None = Field(default=None, description='Keyword paths, with descendants.')
+    camera_model: list[StoredText] | None = None
+    lens_model: list[StoredText] | None = None
+    keyword: list[StoredText] | None = Field(
+        default=None, description='Keyword paths, with descendants.'
+    )
     favourite: bool | None = None
     pick: Pick | None = None
-    album: str | None = Field(default=None, description='An `album_id`.')
+    album: StoredText | None = Field(default=None, description='An `album_id`.')
     not_in_album: bool | None = None
     has_location: bool | None = None
-    text: str | None = Field(default=None, description='Text read in the photo; quoted is exact.')
-    smart_album: str | None = Field(default=None, description='A `smart_album_id`.')
-    person: list[str] | None = Field(default=None, description='All of these `person_id`s.')
-    person_any: list[str] | None = Field(default=None, description='Any of these `person_id`s.')
+    text: StoredText | None = Field(
+        default=None, description='Text read in the photo; quoted is exact.'
+    )
+    smart_album: StoredText | None = Field(default=None, description='A `smart_album_id`.')
+    person: list[StoredText] | None = Field(default=None, description='All of these `person_id`s.')
+    person_any: list[StoredText] | None = Field(
+        default=None, description='Any of these `person_id`s.'
+    )
     visibility: Visibility = Field(
         default='default', description='`default` leaves out archived, hidden and trashed photos.'
     )
@@ -150,25 +158,27 @@ class LibraryFilter(LibraryWire):
         description='`true`: photos with a smiling main face; `false`: the others. Refused with 409 '
         '`faces_off` while faces are off or covered in the app.',
     )
-    event: list[str] | None = Field(default=None, description='Any of these `event_id`s.')
-    trip: list[str] | None = Field(default=None, description='Any of these `event_id`s of a trip.')
-    folder: str | None = Field(
+    event: list[StoredText] | None = Field(default=None, description='Any of these `event_id`s.')
+    trip: list[StoredText] | None = Field(
+        default=None, description='Any of these `event_id`s of a trip.'
+    )
+    folder: StoredText | None = Field(
         default=None, max_length=4096, description='A folder path, with the folders below it.'
     )
-    rule: str | None = Field(
+    rule: StoredText | None = Field(
         default=None,
         max_length=MAX_RULE_JSON,
         description='A `library_rule/1` as JSON, ANDed with the other terms.',
     )
     size_min_bytes: int | None = Field(default=None, ge=0, description='File size, at least.')
     size_max_bytes: int | None = Field(default=None, ge=0, description='File size, at most.')
-    colour: list[str] | None = Field(
+    colour: list[StoredText] | None = Field(
         default=None, description='Any of these color names, as `colours` serves them.'
     )
     media_kind: MediaKind | None = Field(
         default=None, description='`video` lists videos only; `photo` leaves videos out.'
     )
-    plate_text: str | None = Field(
+    plate_text: StoredText | None = Field(
         default=None,
         min_length=1,
         max_length=64,

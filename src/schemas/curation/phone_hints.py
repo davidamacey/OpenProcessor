@@ -21,7 +21,7 @@ from typing import Annotated, Final, Self
 from pydantic import Field, StringConstraints, model_validator
 
 from src.domain import phone_words
-from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
+from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, StoredText, example, sample
 
 
 Unit = Annotated[float, Field(ge=0.0, le=1.0)]
@@ -42,7 +42,7 @@ class TextHintLine(LibraryWire):
 
     model_config = example(text='Rua Augusta', box=[0.12, 0.4, 0.48, 0.46], confidence=0.97)
 
-    text: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    text: Annotated[StoredText, StringConstraints(min_length=1, max_length=200)]
     box: Box
     confidence: Unit
 
@@ -56,7 +56,7 @@ class TextHintPayload(LibraryWire):
 class LabelHint(LibraryWire):
     model_config = example(label='beach', confidence=0.93)
 
-    label: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+    label: Annotated[StoredText, StringConstraints(min_length=1, max_length=100)]
     confidence: Unit
 
 
@@ -71,7 +71,7 @@ class ScoreHintPayload(LibraryWire):
 
     model_config = example(name='overallScore', value=0.42)
 
-    name: Annotated[str, StringConstraints(min_length=1, max_length=60)] = Field(
+    name: Annotated[StoredText, StringConstraints(min_length=1, max_length=60)] = Field(
         description="The framework's own name for the number."
     )
     value: float
