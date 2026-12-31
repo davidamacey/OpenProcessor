@@ -162,8 +162,9 @@ services:
       # HuggingFace cache configuration (appuser home directory)
       HF_HOME: /home/appuser/.cache/huggingface
       HF_HUB_CACHE: /home/appuser/.cache/huggingface/hub
-      # 1 (installer --offline-models): no model call reaches the hub; the cache is all it reads.
-      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+      # 1 (installer --offline-models, and the default with a model store): no model call reaches the hub;
+      # the cache is all it reads.
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-${OP_MODEL_STORE_DIR:+1}}
       # media_transcode: NVDEC, the CUDA tone map and NVENC on the media card (libx264 when NVENC is
       # absent); media_remux and the storyboard decode on NVDEC.
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
@@ -198,7 +199,7 @@ services:
       - ./data:/app/data
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-cuda-cache:/home/appuser/.nv/ComputeCache
-      - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
+      - ${OP_MODEL_STORE_DIR:-${OP_MODEL_CACHE_DIR:-./cache}}/huggingface:/home/appuser/.cache/huggingface${OP_MODEL_STORE_DIR:+:ro}
       # The source folder the workers and uvicorn read; the front reads it at /data/keys/source_root.
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
     # The container's check answers what its dependents need: the front and uvicorn up and the Python

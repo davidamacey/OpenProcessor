@@ -55,23 +55,29 @@ ORIGINAL_VLM_ARGV = [
     '--enable-prefix-caching',
 ]
 
-_VAR = re.compile(r'\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)([^}]*))?\}')
+# The innermost braced reference: its operand holds no `$`, so nested references resolve from the inside out.
+_VAR = re.compile(r'\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-+])([^${}]*))?\}')
 
 
 def _interpolate(text: str, env: dict[str, str]) -> str:
-    """Docker Compose's ``${VAR}``, ``${VAR:-d}`` (unset OR empty -> d) and
-    ``${VAR-d}`` (only unset -> d)."""
+    """Docker Compose's ``${VAR}``, ``${VAR:-d}`` (unset OR empty -> d), ``${VAR-d}`` (only unset -> d),
+    ``${VAR:+r}`` (set and not empty -> r), ``${VAR+r}`` (set -> r), nested ones included
+    (https://docs.docker.com/reference/compose-file/interpolation/)."""
 
     def sub(match: re.Match[str]) -> str:
-        name, op, default = match.group(1), match.group(2), match.group(3)
+        name, op, operand = match.group(1), match.group(2), match.group(3) or ''
         value = env.get(name)
-        if op == ':-':
-            return value if value else (default or '')
-        if op == '-':
-            return value if value is not None else (default or '')
+        present = bool(value) if op and op.startswith(':') else value is not None
+        if op and op.endswith('+'):
+            return operand if present else ''
+        if op:
+            return (value or '') if present else operand
         return value or ''
 
-    return _VAR.sub(sub, text)
+    count = 1
+    while count:
+        text, count = _VAR.subn(sub, text)
+    return text
 
 
 def _vlm_service() -> dict[str, Any]:

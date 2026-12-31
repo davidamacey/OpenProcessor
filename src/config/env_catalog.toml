@@ -320,7 +320,26 @@ snapshot per revision). A host path, absolute or relative to this folder; unset 
 ./cache/vllm and ./cache/pytorch_models. The installer's --model-cache DIR writes it; the folders are made
 by the user that runs the installer or `openprocessor start`, never by Docker. What stays beside each
 install: ./models (the model repository the engine serves from) and ./data (your own data). After a change,
-move the old folders' content over and recreate the services.
+move the old folders' content over and recreate the services. With OP_MODEL_STORE_DIR set the downloaded files
+are read from that folder instead; this one keeps what the product writes (uploaded weights, video graphs,
+engine builds).
+"""
+service = "compose"
+
+[[setting]]
+name = "OP_MODEL_STORE_DIR"
+class = "A"
+group = "Storage"
+default = ""
+summary = "Read-only host folder of downloaded model files that several installs share."
+detail = """
+An existing host folder, absolute path, with the four folders of downloaded model files: pytorch_models,
+huggingface, vllm and sam3 (the layout a filled OP_MODEL_CACHE_DIR has). Compose mounts them read-only, so
+nothing is downloaded, copied or changed there: the installer and `openprocessor start` refuse a missing
+folder, a model file that is not in it is refused by name, and the Hugging Face libraries run offline unless
+HF_HUB_OFFLINE says otherwise. Uploaded weights, video graphs and engine builds stay under
+OP_MODEL_CACHE_DIR. The installer's --model-store DIR writes it; install, upgrade and uninstall never create,
+change or remove anything in it. Unset (the default): each install downloads into its own cache.
 """
 service = "compose"
 
@@ -2976,12 +2995,12 @@ class = "B"
 group = "Set by the installer"
 kind = "managed"
 default = "0"
-summary = "1 makes the API, segmenter and VLM read the model cache only (--offline-models)."
+summary = "1 makes the API, model export and VLM read the model cache only (--offline-models)."
 detail = """
-1 (the installer's --offline-models): the API, the segmenter and the VLM make no call to the Hugging Face
-hub and read the cache only
+1 (the installer's --offline-models): the API, the model export services and the VLM make no call to the
+Hugging Face hub and read the cache only
 (https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables). Every pinned model
-revision must already be in the cache; default 0.
+revision must already be in the cache. Default 0; unset with OP_MODEL_STORE_DIR set, it is 1.
 """
 service = "api"
 
