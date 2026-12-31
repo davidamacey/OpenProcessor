@@ -698,6 +698,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the link guard at every request (lane L-SG); the sweep deletes the expired (lane L-SL)',
         'chapter 15',
     ),
+    'share_upload_reservations': (
+        'the upload commit of a share link, before the ingest; removed after it, by the link sweep when stale',
+        'what a link may still take (the upload target and commit, the link page)',
+        'chapter 15',
+    ),
     'share_activity': (
         'the comment and like routes (lane L-AC); the erasure of a photo removes its rows',
         'the activity routes and the activity page (lane L-AC)',

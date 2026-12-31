@@ -1,7 +1,7 @@
 """The tables of sharing (chapter 15): album shares and grants, links, visitor sessions, activity, partners, groups.
 
-Created by ``0038_sharing``. Eleven library tables carry ``project_id`` and the forced row-level-security
-policy of ``schema_0010``; four user tables (groups, their members, the outbox, the preferences) belong to a
+Created by ``0038_sharing`` (``share_upload_reservations`` by ``0115_share_upload_reservations``). Twelve library
+tables carry ``project_id`` and the forced row-level-security policy of ``schema_0010``; four user tables (groups, their members, the outbox, the preferences) belong to a
 person and carry the own-row policies of ``schema_0038/security.py``. Integer keys inside, a public UUIDv7
 beside each (``share_id``, ``grant_id``, ``link_id``, ``activity_id``, ``partner_id``, ``group_id``).
 
@@ -230,6 +230,34 @@ class ShareLink(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     last_opened_at: Mapped[dt.datetime | None]
     include_plate_text: Mapped[bool] = mapped_column(server_default=text('false'))
+
+
+class ShareUploadReservation(Base):
+    """The files and bytes one upload in progress holds on a link while its photos are stored. A row counts only
+    while it is young (``share_uploads.RESERVATION_MAX_S``), so a server that dies frees its places by itself;
+    ``share_links.uploaded_files`` and ``uploaded_bytes`` hold finished uploads only."""
+
+    __tablename__ = 'share_upload_reservations'
+    __table_args__ = (
+        check('files', 'files > 0'),
+        check('bytes', 'bytes >= 0'),
+        # the sum of a link's live rows; also the cascade of a deleted link
+        Index('ix_share_upload_reservations_link', 'link_key', 'created_at'),
+        # the sweep's stale rows, oldest first
+        Index('ix_share_upload_reservations_created_at', 'created_at'),
+        fk_index('share_upload_reservations', 'project_id'),
+    )
+
+    reservation_key: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=True), primary_key=True
+    )
+    project_id: Mapped[uuid.UUID] = project_column()
+    link_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('share_links.link_key', ondelete='CASCADE')
+    )
+    files: Mapped[int] = mapped_column(Integer)
+    bytes: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
 
 
 class ShareLinkPhoto(Base):

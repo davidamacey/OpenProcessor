@@ -202,6 +202,7 @@ from src.db.models.sharing import (
     ShareLink,
     ShareLinkPhoto,
     ShareLinkSession,
+    ShareUploadReservation,
     UserGroup,
     UserGroupMember,
 )
@@ -416,6 +417,7 @@ __all__ = [
     'ShareLink',
     'ShareLinkPhoto',
     'ShareLinkSession',
+    'ShareUploadReservation',
     'SmartAlbum',
     'SmartAlbumOverride',
     'StillBoxText',

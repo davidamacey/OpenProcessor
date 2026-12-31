@@ -34,6 +34,7 @@ import _place_parents_plan as place_parents
 import _playable_attempts_plan as playable_attempts
 import _prints_plan as prints
 import _privacy_reads_plan as privacy_reads
+import _share_reservation_plan as reservations
 import _unused_schema_plan as unused
 import _video_plan as video14
 import _video_processing_plan as video_processing
@@ -516,6 +517,7 @@ COLUMNS_NOW = {
     **culling.COLUMNS,
     **captions.COLUMNS,  # 0102
     **former_names.COLUMNS,  # 0112
+    **reservations.COLUMNS,  # 0115
     **camera_clock.COLUMNS,
     **motion.COLUMNS,
     **{
@@ -551,6 +553,7 @@ TABLES_NOW = (
     | culling.TABLES
     | captions.TABLES  # 0102
     | former_names.TABLES  # 0112
+    | reservations.TABLES  # 0115
     | camera_clock.TABLES
     | motion.TABLES
     | backup.TABLES
