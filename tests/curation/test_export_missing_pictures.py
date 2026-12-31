@@ -21,7 +21,7 @@ from curation.export_fakes import make_item
 from curation.open_vocab_fixtures import install_cutting_engine
 from src.clients import photo_path_keys
 from src.routers.curation._export_models import ExportSingleClassRequest, ExportYoloRequest
-from src.routers.curation.export import export_yolo
+from src.routers.curation.export import export_yolo, list_export_datasets
 from src.routers.curation.export_single_class import export_single_class
 from src.services.classes.registry import get_class_registry
 from src.services.curation.export import resolve_current_export_dir
@@ -319,3 +319,20 @@ async def test_single_class_with_no_picture_at_all_is_refused(
     assert 'could be found or copied' in str(refused.value.detail)
     with pytest.raises(FileNotFoundError):
         resolve_current_single_class_dir(SingleClassExportProfile(name='single_class'))
+
+
+async def test_the_list_of_exports_says_which_left_images_out(
+    monkeypatch: pytest.MonkeyPatch, photo_front: Any, car: int
+) -> None:
+    keys = _present(photo_front, 2)
+    _serve(monkeypatch, _docs(car, keys))
+    await _multi(export_name='first')
+    _serve(monkeypatch, _docs(car, {**keys, 1: GONE}))
+    await _multi(export_name='second')
+
+    rows = (await list_export_datasets(None, None))['datasets']
+
+    assert {r['export_name']: (r['images_not_copied'], r['is_current']) for r in rows} == {
+        'first': (0, True),
+        'second': (1, False),
+    }

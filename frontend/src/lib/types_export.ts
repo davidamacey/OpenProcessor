@@ -236,6 +236,8 @@ export interface ExportDataset {
   /** Of `class_count` registry classes, how many have >=1 object (#36
    *  item 6). */
   classes_with_objects?: number | null;
+  /** Images left out because their picture could not be found or copied. */
+  images_not_copied?: number | null;
   is_current: boolean;
 }
 

@@ -26059,6 +26059,18 @@
             ],
             "title": "Image Count"
           },
+          "images_not_copied": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Images left out because their picture could not be found or copied.",
+            "title": "Images Not Copied"
+          },
           "is_current": {
             "title": "Is Current",
             "type": "boolean"
@@ -26118,6 +26130,7 @@
           "exported_at",
           "class_count",
           "classes_with_objects",
+          "images_not_copied",
           "is_current"
         ],
         "title": "ExportDatasetRow",

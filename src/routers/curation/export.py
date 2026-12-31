@@ -253,6 +253,9 @@ class ExportDatasetRow(BaseModel):
     exported_at: str | None
     class_count: int | None
     classes_with_objects: int | None
+    images_not_copied: int | None = Field(
+        description='Images left out because their picture could not be found or copied.'
+    )
     is_current: bool
 
 

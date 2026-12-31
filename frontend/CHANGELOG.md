@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An export that left images out is marked in the dataset picker, and an older export is no longer shown as the latest one without saying so.
 - A person's deletion is no longer offered as cancelable once the time to cancel is over, and the Users screen says what an unfinished deletion is waiting on.
 - Direct upload to a bucket is no longer blocked by the page's content security policy.
 - An export that had to leave images out now says how many and what to do, and is not shown as complete.

@@ -63,7 +63,7 @@ curl -s -H "$AUTH" "$API/curation/projects/$P/export/status"
 - **A picture that cannot be found or copied** leaves its image out: no label
   file and no count. The response says how many (`images_not_copied`, with a
   `warning`), and such an export is never made `current`. Make the files
-  available and export again, or pick the export by name on the Train page. An
+  available and export again, or pick the export by name on the Train page, which shows the number. An
   export with no picture at all is refused with a `422`. The same holds for
   `/export/single_class`.
 - **An export name is used once.** A new export under the name of an existing one is refused (`409

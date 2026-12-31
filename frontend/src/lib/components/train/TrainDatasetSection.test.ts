@@ -42,3 +42,28 @@ describe('TrainDatasetSection with nothing exported', () => {
     expect(el.textContent).not.toContain('No frozen export');
   });
 });
+
+describe('TrainDatasetSection with a newer export that left images out', () => {
+  it('does not call the current export the latest one', () => {
+    const version = (export_name: string, over: object) => ({
+      kind: 'yolo',
+      export_name,
+      version_tag: '',
+      is_current: false,
+      ...over,
+    });
+    const el = mountUi(TrainDatasetSection, {
+      dataset: {
+        ...(dataset(MULTI_CLASS) as object),
+        kindDatasets: [
+          version('new', { exported_at: '2026-11-12T00:00:00Z', images_not_copied: 2 }),
+          version('old', { exported_at: '2026-11-11T00:00:00Z', is_current: true }),
+        ],
+      } as never,
+      exporter: {} as never,
+    });
+    expect(el.querySelector('select option')!.textContent).toContain(
+      'Last complete export · 2026-11-11 00:00 (a newer one left images out)',
+    );
+  });
+});

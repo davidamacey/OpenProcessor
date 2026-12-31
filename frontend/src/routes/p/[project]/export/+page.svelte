@@ -26,6 +26,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
+  import { newerExportLeftImagesOut } from '$lib/train/trainDisplay';
 
   $effect(() => {
     keyboardStore.setScope('export');
@@ -49,6 +50,7 @@
   // export on disk — so the buttons looked enabled and 404ed. Gated on
   // the served `GET {API_PREFIX}/export/datasets` list instead.
   let hasMulticlassExport = $state<boolean>(false);
+  let newerLeftOut = $state<boolean>(false);
 
   async function loadAll(): Promise<void> {
     loading = true;
@@ -67,6 +69,8 @@
         d.status === 'fulfilled' ? d.value.datasets : null,
         run.exportState,
       );
+      newerLeftOut =
+        d.status === 'fulfilled' && newerExportLeftImagesOut(d.value.datasets ?? []);
       if (s.status === 'rejected' && h.status === 'rejected') {
         error = 'API unavailable';
       }
@@ -142,7 +146,7 @@
 
   <TrainingSetSection exportState={run.exportState} onchanged={loadAll} />
 
-  <ExportControls {run} {hasMulticlassExport} />
+  <ExportControls {run} {hasMulticlassExport} {newerLeftOut} />
 </PageShell>
 
 <ExportRunModal {run} />

@@ -5,7 +5,11 @@
   import ClassSplitTable from '$components/export/ClassSplitTable.svelte';
   import { formatCount } from '$lib/format/count';
   import { classesStore } from '$stores/classes.svelte';
-  import { datasetLabel, latestExportLabel } from '$lib/train/trainDisplay';
+  import {
+    datasetLabel,
+    latestExportLabel,
+    newerExportLeftImagesOut,
+  } from '$lib/train/trainDisplay';
   import { refKey, refOfDataset } from '$lib/train/exportRef';
   import {
     MULTI_CLASS,
@@ -74,7 +78,10 @@
         class="w-full rounded-md border border-line-strong bg-surface-0 px-2 py-1.5 text-meta text-fg-1 focus:border-accent focus:outline-none"
       >
         <option value="">
-          {latestExportLabel(dataset.kindDatasets.find((d) => d.is_current)?.exported_at)}
+          {latestExportLabel(
+            dataset.kindDatasets.find((d) => d.is_current)?.exported_at,
+            newerExportLeftImagesOut(dataset.kindDatasets),
+          )}
         </option>
         {#each dataset.kindDatasets as d (refKey(refOfDataset(d)))}
           <option value={refKey(refOfDataset(d))}>{datasetLabel(d)}</option>

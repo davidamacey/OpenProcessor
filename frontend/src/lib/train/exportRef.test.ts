@@ -35,6 +35,15 @@ describe('export refs', () => {
     expect(refKey(null)).toBe('');
   });
 
+  it('says in the picker how many images an export left out', () => {
+    expect(datasetLabel(row({ image_count: 5, images_not_copied: 2 }))).toContain(
+      '(5 imgs · 2 left out',
+    );
+    expect(datasetLabel(row({ image_count: 5, images_not_copied: 0 }))).not.toContain(
+      'left out',
+    );
+  });
+
   it('shows the served folder name in the picker, never a path', () => {
     expect(datasetLabel(row({ image_count: 5 }))).toContain('20260924T211523Z (5 imgs');
   });
