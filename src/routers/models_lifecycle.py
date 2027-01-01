@@ -203,7 +203,8 @@ async def delete_model(
 
     Also unloads it from the engine, through the shared unload guard first (403
     detector / OCR, 409 core without ``force``); nothing is deleted when any is
-    refused. A project-promoted model is a 409 ``project_owned_model``.
+    refused. A project-promoted model is a 409 ``project_owned_model``, and one the engine loads at
+    start (``OP_MODEL_PRELOAD``) a 409 ``model_in_start_list``, also with ``force``.
 
     An export of the model that is queued or running is canceled first, and nothing is deleted
     until it has ended (409 ``job_busy`` when it is still stopping after a minute).
@@ -225,9 +226,9 @@ async def delete_model(
             )
     try:
         for model_dir in model_dirs:
-            await check_unload(model_dir.name, force=force)
+            await check_unload(model_dir.name, force=force, deleting=True)
     except UnloadRefusedError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        raise HTTPException(status_code=exc.status_code, detail=exc.body) from exc
 
     export_stopped = False
     for scope in sorted({model_name, *(model_dir.name for model_dir in model_dirs)}):

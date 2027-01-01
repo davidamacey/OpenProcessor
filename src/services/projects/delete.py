@@ -34,8 +34,10 @@ from src.schemas.curation.config_common import ModelSharingUser
 from src.services.config_store.project_usage import model_dependents
 from src.services.erasure.runner import erase_project_files, record_project_erased
 from src.services.jobs.service import cancel_job, start_job
+from src.services.models.model_unload_guard import start_list_refusal
 from src.services.projects.delete_models import (
     SharedModel,
+    _refuse_started_models,
     _shared_model_users,
     _unload_owned_models,
     trained_share_message,
@@ -150,6 +152,8 @@ async def dry_run_delete(*, slug: str) -> dict[str, Any]:
     # itself. Previously this was always `[]` for a private-only
     # project, even though those models were never unloaded either.
     promoted_models = await owned_model_names(record.slug)
+    if held := start_list_refusal(promoted_models):
+        blocking.append({'code': 'model_in_start_list', 'message': held})
     referenced_by: list[dict[str, str]] = []
     shared: list[SharedModel] = []
     try:
@@ -289,6 +293,7 @@ async def delete_project(
             jobs=[j.to_wire() for j in jobs],
         )
     await _last_active_check(record)
+    await _refuse_started_models(record)
 
     shared_models = await _shared_model_users(record)
     trained_shared = [m for m in shared_models if m.trained]
@@ -559,8 +564,10 @@ async def delete_project_finish(
             )
         raise
 
-    # Validate every dir BEFORE any irreversible step runs.
+    # Validate every dir, and the engine's start list (it can have changed since the delete was asked for),
+    # BEFORE any irreversible step runs.
     _validate_delete_paths(record)
+    await _refuse_started_models(record)
 
     still_busy = await _wait_for_drain(
         record,

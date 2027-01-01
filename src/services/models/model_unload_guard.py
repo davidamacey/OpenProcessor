@@ -14,6 +14,8 @@ Unloading the wrong model breaks live serving instantly, so:
 - a model any OTHER project's active ingest profile runs: 403, never with
   ``force`` (models are deployment-wide; the caller's own project is left to its
   route, which can let ``force`` through);
+- a delete (not an unload) of a model of the engine's start list (``OP_MODEL_PRELOAD``): 409
+  ``model_in_start_list``, never with ``force``: the engine refuses to start without one of them;
 - the other core models (CLIP image encoder, face detect / recognition):
   409 unless ``force``.
 
@@ -28,13 +30,15 @@ is off is not offered to any later work.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from src.clients.model_residency import start_list
 from src.config.ingest_profiles import ingest_primary_profile, ingest_secondary_profile
 from src.config.settings import ServedModels
 from src.core.logging import get_logger
+from src.schemas.curation.config_common import ErrorCode, error_body
 from src.services.config_store.project_usage import (
     UnreadableRegionProfileError,
     active_region_profiles,
@@ -45,7 +49,7 @@ from src.services.labeling.vlm_endpoints import available_vlm_endpoints
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Collection, Iterable, Mapping
 
     from src.config import DetectionProfile
 
@@ -55,13 +59,35 @@ REGION_PROTECTED_PREFIXES = ('paddleocr_',)
 
 
 class UnloadRefusedError(Exception):
-    """The guard refused the unload; ``status_code`` / ``detail`` are what the
-    route answers."""
+    """The guard refused the unload; ``status_code`` / ``body`` are what the
+    route answers, ``detail`` the sentence alone."""
 
-    def __init__(self, status_code: int, detail: str) -> None:
+    def __init__(self, status_code: int, detail: str, code: ErrorCode | None = None) -> None:
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+        self.code = code
+
+    @property
+    def body(self) -> str | dict[str, Any]:
+        """The ``detail`` of the HTTP answer: structured when the refusal has a code."""
+        return self.detail if self.code is None else error_body(self.code, self.detail)
+
+
+def start_list_refusal(names: Collection[str]) -> str | None:
+    """Why the files of ``names`` may not be removed: the frame engine loads some of them when it starts and refuses the
+    start without one. ``None`` when it loads none of them. The list is the one this process was started with, which
+    Compose gives the engine too."""
+    started = start_list()
+    held = [n for n in started if n in names]
+    if not held:
+        return None
+    rest = ','.join(n for n in started if n not in held)
+    return (
+        f'{", ".join(held)}: the frame engine loads this when it starts (OP_MODEL_PRELOAD) and would not start '
+        f'without it. First set OP_MODEL_PRELOAD={rest or "<the models to load instead>"} in .env and run '
+        './openprocessor start, then delete again.'
+    )
 
 
 def region_detector_models(regions: Iterable[DetectionProfile | None]) -> frozenset[str]:
@@ -183,9 +209,14 @@ def external_service_model_names(
 
 
 async def check_unload(
-    model_name: str, *, force: bool, own_project: str | None = None, switching_off: bool = False
+    model_name: str,
+    *,
+    force: bool,
+    own_project: str | None = None,
+    switching_off: bool = False,
+    deleting: bool = False,
 ) -> bool:
-    """Raise :class:`UnloadRefusedError` unless ``model_name`` may be unloaded.
+    """Raise :class:`UnloadRefusedError` unless ``model_name`` may be unloaded, or ``deleting`` its files removed.
     Returns whether it is a core pipeline model (only reachable with
     ``force``), so the caller can warn that live inference is now down.
 
@@ -238,6 +269,8 @@ async def check_unload(
             'deployment-wide, so it can never be unloaded here, even with force=true. Change '
             'their active ingest profile first.',
         )
+    if deleting and (held := start_list_refusal([model_name])):
+        raise UnloadRefusedError(409, held, 'model_in_start_list')
     is_core = model_name in core_pipeline_models()
     if is_core and not force:
         raise UnloadRefusedError(
@@ -263,4 +296,5 @@ __all__ = [
     'read_profile_facts',
     'region_detector_models',
     'region_protected_models',
+    'start_list_refusal',
 ]

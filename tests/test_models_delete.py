@@ -101,6 +101,48 @@ def test_delete_of_a_core_model_needs_force(
     assert _names(tmp_path) == []
 
 
+@pytest.mark.parametrize(
+    ('listed', 'name', 'folder', 'rest'),
+    [
+        # the default list: a shipped model no profile protects
+        ('', 'facemesh_v2', 'facemesh_v2', 'blendshape_v2'),
+        ('', 'pe_image_encoder', 'pe_image_encoder', 'facemesh_v2'),
+        # a detector a person put in the list, deleted by its own name and by the family's
+        ('a_model, m_trt', 'm_trt', 'm_trt', 'OP_MODEL_PRELOAD=a_model in .env'),
+        ('a_model,m_trt', 'm', 'm_trt', 'OP_MODEL_PRELOAD=a_model in .env'),
+        ('m_trt', 'm_trt', 'm_trt', 'OP_MODEL_PRELOAD=<the models to load instead>'),
+    ],
+)
+def test_a_model_the_engine_loads_at_start_is_not_deleted_even_with_force(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    listed: str, name: str, folder: str, rest: str,
+) -> None:  # fmt: skip
+    """The engine refuses to start when a model of its start list has no files."""
+    monkeypatch.setenv('OP_MODEL_PRELOAD', listed)
+    unload, stop = AsyncMock(return_value=(True, '')), AsyncMock(return_value=False)
+    monkeypatch.setattr(_ModelServer, 'unload_model', unload)
+    monkeypatch.setattr(models_lifecycle, 'stop_active_job', stop)
+    _dirs(tmp_path, folder)
+    (tmp_path / 'pytorch_models').mkdir()
+    (tmp_path / 'pytorch_models' / f'{name}.pt').write_text('w')
+    for params in ({}, {'force': 'true'}):
+        resp = client.delete(f'{models_router.router.prefix}/{name}', params=params)
+        assert resp.status_code == 409, resp.text
+        detail = resp.json()['detail']
+        assert detail['error'] == 'model_in_start_list'
+        assert detail['message'].startswith(f'{folder}: ')
+        assert rest in detail['message']
+        assert './openprocessor start' in detail['message']
+    assert _names(tmp_path) == [folder]
+    assert (tmp_path / 'pytorch_models' / f'{name}.pt').exists()
+    unload.assert_not_awaited()
+    stop.assert_not_awaited()
+    # unloading keeps the files, so it stays possible
+    assert client.post(
+        f'{models_router.router.prefix}/{folder}/unload', params={'force': 'true'}
+    ).status_code == 200  # fmt: skip
+
+
 def test_unload_refuses_a_region_protected_model_even_with_force(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

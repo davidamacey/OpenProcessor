@@ -60,6 +60,8 @@ ErrorCode = Literal[
     # A trained model of the project was trained on these photos: delete the model first.
     'protected_by_model',
     'detector_in_use',
+    # A delete of a model the frame engine loads at start (OP_MODEL_PRELOAD): it would not start without it.
+    'model_in_start_list',
     'slug_invalid',
     # A workspace was asked for on an install without the project tiers (curation, vlm, trainer).
     'project_tiers_off',

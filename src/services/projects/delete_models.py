@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.core.logging import get_logger
+from src.services.models.model_unload_guard import start_list_refusal
+from src.services.rejections import rejection
 from src.services.training import model_registry
 from src.services.training.model_classes import owned_model_names
 
@@ -58,6 +60,14 @@ async def _shared_model_users(record: ProjectRecord) -> list[SharedModel]:
         )
         for live, consumers in await model_registry.owned_shares(record.slug)
     ]
+
+
+async def _refuse_started_models(record: ProjectRecord) -> None:
+    """409 ``model_in_start_list`` when the engine loads one of the project's promoted models at start: the delete
+    removes their files, and no ``force`` makes the engine start without them."""
+    held = start_list_refusal(await owned_model_names(record.slug))
+    if held is not None:
+        raise rejection(409, 'model_in_start_list', held, project=record.slug)
 
 
 async def _unload_owned_models(record: ProjectRecord) -> list[str]:
