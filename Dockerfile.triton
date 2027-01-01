@@ -25,7 +25,7 @@
 # =============================================================================
 
 # The full image: only the files named in the COPY lines below leave it.
-FROM nvcr.io/nvidia/tritonserver:26.11-py3@sha256:cdd351866b6dfbbae6abefee8bab47f2808cd0be33b6fb7825c6f591e5cb11e9 AS full
+FROM nvcr.io/nvidia/tritonserver:26.12-py3@sha256:2de2cd8f09be251d1f26933b64f404e67dab1b479368a5dbfd8cd7e77654164e AS full
 
 # The min image (compose.py's `--image min`; build.py of r26.11: cuda_dl_base_version 26.11-cuda13.5).
 FROM nvcr.io/nvidia/cuda-dl-base:26.11-cuda13.5-inference-runtime-ubuntu24.04@sha256:1346e4bc3c7e3e56f5020a4fc1e739f397db84f111ab5ec2569caf004ecb5109
