@@ -72,8 +72,9 @@ queue. The server half of the commands is `scripts/backup/cli.py`; the shell hal
   same services with the API stopped (the backup-worker runs the job) and is refused while the API answers.
 - `restore --offline` stops the apps (including `backup-worker`, so its stall tick does not send the executor
   again), brings up PostgreSQL and Valkey, runs the role bootstrap, then `scripts/backup/restore.py` (prepare, then the
-  swap steps in one process), then `up -d`. `--fresh` is the empty-machine path and is refused when the live database holds
-  photos. `restore.py` exits 2 when it refuses before changing anything (unknown point, `--fresh` over photos): the
+  swap steps in one process), then `up -d`, and waits until the app is ready as `start` does (`OP_READY_TIMEOUT`).
+  An app that does not get ready makes it exit non-zero and say that the library is restored.
+  `--fresh` is the empty-machine path and is refused when the live database holds photos. `restore.py` exits 2 when it refuses before changing anything (unknown point, `--fresh` over photos): the
   CLI then says nothing was changed and `./openprocessor start` brings the library back as it was. Any other failure
   leaves the stack stopped (the library may be half restored) and says so; run the same command again once the cause
   is fixed. In both, PostgreSQL and Valkey keep running. `backup maintenance status` shows a stopped

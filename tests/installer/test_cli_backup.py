@@ -14,6 +14,7 @@ import subprocess
 import time
 from typing import TYPE_CHECKING
 
+import pytest
 import test_cli_project
 from installer_harness import REPO_ROOT
 from test_cli_project import cli
@@ -22,7 +23,6 @@ from test_cli_project import cli
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import pytest
     from installer_harness import Shimmed
 
 inst = test_cli_project.inst
@@ -302,6 +302,44 @@ def test_the_offline_restore_runs_the_documented_sequence(shimmed: Shimmed, inst
     ]
     assert marks == sorted(marks)
     assert calls[-1].endswith(' up -d')
+    assert any('/ready' in line for line in shimmed.log_lines('curl'))
+    assert 'the app runs on the restored library' in done.stdout + done.stderr
+
+
+def _offline_restore(shimmed: Shimmed, inst: Path, **env: str) -> tuple[int, str]:
+    _flags(shimmed, api=False)
+    shimmed.flag('services', 'api\nbackup-worker\npostgres\nvalkey\n')
+    done = cli(shimmed, inst, 'backup', 'restore', 'latest', '--offline', '--yes', **env)
+    return done.returncode, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize('models', ['loading', 'missing', 'engine down'])
+def test_a_restore_whose_app_does_not_get_ready_fails_and_says_the_library_is_restored(
+    shimmed: Shimmed, inst: Path, models: str
+) -> None:
+    shimmed.flag('api_not_ready')
+    state = {'loading': 'LOADING', 'missing': 'MISSING'}.get(models)
+    if state:
+        row = f'{{"name":"a","state":"{state}","reason":""}}'
+        shimmed.flag('ready_503_body', f'{{"services":{{"models":{{"not_ready":[{row}]}}}}}}')
+    code, said = _offline_restore(shimmed, inst, OP_READY_TIMEOUT='1')
+    assert code == 1, said  # 2 is "refused, nothing was restored"
+    assert 'restored restore point latest' in said
+    assert 'the app is not ready; the library is restored' in said
+    assert './openprocessor start' in said
+    assert 'the app runs' not in said
+    assert 'only partly restored' not in said
+
+
+def test_a_restore_whose_services_do_not_start_fails_and_says_the_library_is_restored(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    shimmed.flag('up_all_fail')
+    code, said = _offline_restore(shimmed, inst)
+    assert code == 1, said
+    assert 'the services did not start; the library is restored' in said
+    assert './openprocessor start' in said
+    assert 'the app runs' not in said
 
 
 def test_a_failed_offline_restore_leaves_the_stack_stopped_and_says_what_next(

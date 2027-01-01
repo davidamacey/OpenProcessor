@@ -12,6 +12,7 @@ import pytest
 from tritonclient.utils import InferenceServerException
 
 from src.clients import engine_control, model_residency as residency
+from src.utils.retry import RetryExhaustedError
 
 
 class _Engine:
@@ -282,8 +283,9 @@ def test_a_sync_call_refused_as_not_ready_runs_once_more_when_the_model_is_ready
     if len(failures) < runs:
         assert reload() == 'result'
     else:
-        with pytest.raises(InferenceServerException):
+        with pytest.raises(RetryExhaustedError) as caught:
             reload()
+        assert caught.value.last_error is failures[-1]
     assert len(ran) == runs
     assert client.loads == []
 

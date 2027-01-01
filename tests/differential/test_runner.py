@@ -5,13 +5,15 @@ from __future__ import annotations
 import io
 import json
 import re
+import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 
-from . import _tiny_contract as tiny, cases, runner
+from . import _tiny_contract as tiny, cases, runner, send
 from ._fake_stack import FakeStack, json_answer
 from .providers import Fixtures
 
@@ -410,6 +412,132 @@ class Endless(httpx.SyncByteStream):
         for n in range(10_000):
             self.produced.append(n)
             yield f'data: {n}\n\n'.encode()
+
+
+WINDOW_S = 1.0
+JOB, OTHER = b'data: a job\n\n', b'data: another job\n\n'
+
+
+@dataclass
+class Stream(httpx.SyncByteStream):
+    """An event stream as one client hears it: ``events`` are (seconds after the opening, bytes), then silence
+    until the client's read timeout."""
+
+    events: list[tuple[float, bytes]]
+
+    def __iter__(self) -> Iterator[bytes]:
+        opened = time.monotonic()
+        for at, event in self.events:
+            time.sleep(max(0.0, opened + at - time.monotonic()))
+            yield event
+        time.sleep(max(0.0, opened + WINDOW_S - time.monotonic()))
+        msg = 'silence'
+        raise httpx.ReadTimeout(msg)
+
+
+def _listen(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reference: list[list[tuple[float, bytes]]],
+    candidate: list[list[tuple[float, bytes]]],
+) -> tuple[runner.Summary, dict[str, Any]]:
+    """The first case of ``GET /things`` as an event stream; each list holds what a stack sends at its nth ask."""
+    monkeypatch.setattr(send, 'EDGE_S', 0.2)
+    contract = tiny.contract()
+    contract['paths']['/things']['get']['responses']['200']['content'] = {
+        'text/event-stream': {'schema': {'type': 'string'}}
+    }
+    (tmp_path / 'contracts').mkdir()
+    (tmp_path / 'contracts' / 'tiny.json').write_text(json.dumps(contract))
+    (tmp_path / 'families.toml').write_text(tiny.FAMILIES)
+
+    def stack(name: str, asks: list[list[tuple[float, bytes]]]) -> FakeStack:
+        left = list(asks)
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            if request.url.path != '/things' or request.method != 'GET':
+                return ok_answer(request)
+            headers = {'content-type': 'text/event-stream'}
+            return httpx.Response(
+                200, headers=headers, stream=Stream(left.pop(0) if left else [(0.0, JOB)])
+            )
+
+        return FakeStack(name, answer)
+
+    summary, lines = go(
+        stack('reference', reference),
+        stack('candidate', candidate),
+        paths=runner.Paths(tmp_path / 'contracts', tmp_path / 'families.toml'),
+        options=settings(
+            modes=('positive',),
+            methods=frozenset({'GET'}),
+            families=('things',),
+            stream_seconds=WINDOW_S,
+        ),
+    )
+    return summary, next(c for c in case_lines(lines) if c['label'] == 'GET /things')
+
+
+def test_both_stacks_are_listened_to_at_the_same_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[float] = []
+
+    def heard(stream: Stream) -> Iterator[bytes]:
+        opened.append(time.monotonic())
+        return plain(stream)
+
+    plain = Stream.__iter__
+    monkeypatch.setattr(Stream, '__iter__', heard)
+    summary, case = _listen(tmp_path, monkeypatch, [[]], [[]])
+    assert summary.ok
+    assert (case['outcome'], case['asked']) == ('same', 1)
+    assert abs(opened[0] - opened[1]) < WINDOW_S / 2
+
+
+def test_an_event_in_the_middle_of_the_window_that_one_stack_lost_is_a_difference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    summary, case = _listen(tmp_path, monkeypatch, [[(0.5, JOB)]], [[]])
+    assert not summary.ok
+    assert (case['outcome'], case['asked']) == ('different', 1)
+    assert case['differences'][0]['reference'] == JOB.decode()
+    assert case['differences'][0]['candidate'] == ''
+    assert 'a job' in summary.findings[0]
+
+
+@pytest.mark.parametrize('at', [0.05, 0.95], ids=['start', 'end'])
+def test_an_event_at_the_edge_of_the_window_is_asked_again_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: float
+) -> None:
+    summary, case = _listen(tmp_path, monkeypatch, [[], []], [[(at, JOB)], []])
+    assert summary.ok
+    assert (case['outcome'], case['asked']) == ('same', 2)
+
+
+def test_an_edge_that_differs_again_is_a_difference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    summary, case = _listen(tmp_path, monkeypatch, [[], []], [[(0.0, JOB)], [(0.0, JOB)]])
+    assert not summary.ok
+    assert (case['outcome'], case['asked']) == ('different', 2)
+
+
+def test_two_different_events_are_a_difference_that_shows_both(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    summary, case = _listen(tmp_path, monkeypatch, [[(0.5, JOB)]], [[(0.5, OTHER)]])
+    assert not summary.ok
+    shown = case['differences'][0]
+    assert (shown['reference'], shown['candidate']) == (JOB.decode(), OTHER.decode())
+
+
+def test_a_second_event_in_the_same_read_is_not_compared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    summary, case = _listen(tmp_path, monkeypatch, [[(0.5, JOB + OTHER)]], [[(0.5, JOB)]])
+    assert summary.ok
+    assert case['asked'] == 1
 
 
 def test_an_event_stream_is_read_up_to_its_first_event_not_to_its_end(tmp_path: Path) -> None:

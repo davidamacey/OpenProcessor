@@ -153,6 +153,9 @@ def load_normalisation(family: str | None = None, directory: Path = NORMALISE_DI
     return result
 
 
+EVENT_STREAM = 'text/event-stream'
+
+
 @dataclass(frozen=True)
 class Observed:
     """One stack's answer: what is compared, nothing else."""
@@ -259,7 +262,13 @@ def text_body(reference: Observed, candidate: Observed, norm: Normalisation) -> 
 def exact_body(reference: Observed, candidate: Observed) -> list[Difference]:
     if reference.body == candidate.body:
         return []
-    return [Difference('body', 'bytes', digest(reference.body), digest(candidate.body))]
+    shown = body_text if EVENT_STREAM in (reference.media_type, candidate.media_type) else digest
+    return [Difference('body', 'bytes', shown(reference.body), shown(candidate.body))]
+
+
+def body_text(body: bytes) -> str:
+    """An event stream's body is short and cannot be fetched again: a difference shows it whole."""
+    return body.decode(errors='backslashreplace')
 
 
 def digest(body: bytes) -> str:

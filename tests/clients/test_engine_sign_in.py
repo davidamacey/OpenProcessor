@@ -46,7 +46,7 @@ from src.services.models import model_wait
 from src.services.models.model_control import ModelControlService
 from src.tasks import embedding_reindex, jobs_a
 from src.tasks.runtime import gpu_app
-from src.utils.retry import RetryExhaustedError
+from src.utils.retry import RetryExhaustedError, refused_sign_in_in
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -269,7 +269,7 @@ def test_a_refused_sync_call_is_asked_once(wrong_secret: DoorServer) -> None:
 
     client = grpcclient.InferenceServerClient(url=wrong_secret.url)
     inputs, outputs = _image_inputs()
-    with pytest.raises(InferenceServerException):
+    with pytest.raises(RetryExhaustedError) as caught:
         model_residency.call_reloading_sync(
             client,
             YOLO,
@@ -277,6 +277,7 @@ def test_a_refused_sync_call_is_asked_once(wrong_secret: DoorServer) -> None:
             errors=(InferenceServerException,),
         )
     assert wrong_secret.door.refused == ['ModelInfer']
+    assert refused_sign_in_in(caught.value)
 
 
 @pytest.mark.asyncio
