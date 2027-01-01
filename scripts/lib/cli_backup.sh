@@ -117,6 +117,12 @@ _backup_restore_refused() {
     log_error "next: fix what the line above says and run the same command again (--offline works while the stack is stopped), or ./openprocessor start brings the library back as it was; the apps stay stopped until then, postgres and valkey keep running"
 }
 
+# The restore itself is done; only the app over it is not there yet.
+_backup_restored_not_up() {
+    log_error "$1; the library is restored, so do not restore it again"
+    log_error "next: ./openprocessor logs api-py shows why; ./openprocessor start starts the services and waits for the app again"
+}
+
 _backup_need_tty() {
     { : < /dev/tty; } 2> /dev/null || {
         log_error "no terminal to read the $1 from"; return 1
@@ -405,8 +411,15 @@ _backup_restore() {
             return 1
             ;;
     esac
-    dc up -d || return 1
-    log_success "restored restore point ${point}"
+    log_success "restored restore point ${point}: the library is back in the database"
+    dc up -d || {
+        _backup_restored_not_up "the services did not start"; return 1
+    }
+    # always 1: 2 is this command's "refused, nothing was restored"
+    api_ready_wait "localhost:${API_PORT}" "${OP_READY_TIMEOUT:-$API_READY_DEFAULT_TIMEOUT_S}" || {
+        _backup_restored_not_up "the app is not ready"; return 1
+    }
+    log_success "the app runs on the restored library"
 }
 
 _backup_maintenance() {

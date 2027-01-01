@@ -122,7 +122,8 @@ time, the restore is not done and says so.
   as it was and `./openprocessor start` brings it back. Either way "stopped" means the apps; PostgreSQL and Valkey
   keep running. If the command itself was killed and the app then shows "Restoring your library" without end,
   `./openprocessor backup maintenance resume` ends it. An offline restore that could not put back some originals
-  says so before `restore done`.
+  says so before `restore done`. When the library is restored but the app does not start, the command says both and
+  fails: read `./openprocessor logs api-py` and run `./openprocessor start`; there is no need to restore again.
 - Originals on a bucket store are not copied by the backup (the bucket's own versioning protects them).
 - A backup made by a newer version cannot be restored by an older one.
 - A backup that failed is not offered as a restore point, also after a restore or on a new install. A backup that

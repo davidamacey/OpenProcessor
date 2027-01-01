@@ -57,6 +57,7 @@
 #                       (otherwise it lists the default place `local`)
 #   storage_move_out    the stdout of `compose run ... scripts.storage.move` (the counts line and the ENV/STATE lines)
 #   storage_move_rc     its exit code (absent: 0)
+#   up_all_fail         present -> a `compose up -d` that names no service and no other option fails
 #   up_fail             present -> `compose up --remove-orphans` (the start of the installed stack) fails
 #   up_env.log          written: the image variables and OP_SECRETS_DIR the caller's environment passed to each `compose up`
 #   run_env.log         written: the image variables the caller's environment passed to each `compose run`,
@@ -449,6 +450,7 @@ JSON
                 : > "${state}/postgres_container"
             fi
             if [[ " ${args[*]:-} " == *" --remove-orphans "* && -e "${state}/up_fail" ]]; then exit 1; fi
+            if [[ "${args[*]:-}" == "-d" && -e "${state}/up_all_fail" ]]; then exit 1; fi
             if [[ -e "${state}/up_hangs" ]]; then
                 : > "${state}/up_started"
                 sleep 30
