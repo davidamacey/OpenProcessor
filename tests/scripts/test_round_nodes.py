@@ -544,6 +544,9 @@ def test_each_card_cell_reinstalls_loads_every_model_and_holds_its_memory_bar(
     flags, card, bar = CARD_CELLS[tier]
     lines = [ln.replace('\\', '') for ln in plan_lines(full_plan, tier)]
     labels = [ln.split('] ', 1)[1].split(':', 1)[0] for ln in lines]
+    if tier.startswith('upgrade-'):
+        assert labels.pop(0) == 'upgraded', 'the re-run of a failed upgrade would be that upgrade'
+        lines.pop(0)
     assert labels == ['reinstall', 'health', 'cell', 'models-work', 'budget']
     for name, value in flags.items():
         assert _flag(lines[0], name) == value, name
@@ -632,6 +635,31 @@ def test_the_tensorrt_install_names_its_footprint(full_plan: str) -> None:
     lines = [ln.replace('\\', '') for ln in plan_lines(full_plan, 'install-trt')]
     line = next(ln for ln in lines if '] reinstall:' in ln)
     assert '--footprint small' in line, line
+
+
+@pytest.mark.parametrize(
+    ('state', 'ok'),
+    [
+        ({'version': 'v0.8.0'}, True),
+        ({'version': 'v0.7.0'}, False),
+        ({'version': 'v0.8.0', 'upgrade_from_version': 'v0.7.0'}, False),
+        ({'version': 'v0.8.0', 'upgrade_from_version': 'v0.8.0'}, True),
+        (None, False),
+    ],
+)
+def test_a_card_cell_runs_only_on_an_install_whose_upgrade_finished(
+    tmp_path: Path, state: dict[str, str] | None, ok: bool
+) -> None:
+    (tmp_path / 'VERSION').write_text('0.8.0\n')
+    (tmp_path / '.install').mkdir()
+    if state is not None:
+        (tmp_path / '.install' / 'state.json').write_text(json.dumps(state))
+    done = lib_shell(
+        'ROOT=$PWD; source scripts/test/lib/round_install.sh;'
+        f' ROOT={tmp_path}; CUR_TIER=t; bash -c "$(_upgraded_text {tmp_path})"'
+    )
+    assert (done.returncode == 0) is ok, done.stderr
+    assert ok or 'did not finish' in done.stderr
 
 
 def installed(folder: Path, footprint: str, profile: str, executor: str | None) -> Path:

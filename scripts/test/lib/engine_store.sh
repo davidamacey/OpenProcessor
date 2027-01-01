@@ -91,3 +91,29 @@ engine_store_save() {
     done
     echo "engine_store: $engines new engines of $3 saved in $store-installs"
 }
+
+# vlm_store_seed STORE CACHE ID IMAGE: the files of the catalog's VLM ID from the model store STORE, into the model cache
+# CACHE of an install that mounts no store, so a `vlm use` of the round waits for no download. As root, in a container
+# of IMAGE: the VLM's own container made the folder. What the install has already stays. The copy takes its name only
+# when it is whole: a part of one would be taken for a finished download.
+vlm_store_seed() {
+    local store=$1 cache=$2 id=$3 image=$4 name revision
+    IFS=$'\t' read -r name revision < <(awk -F'\t' -v OFS='\t' -v id="$id" \
+        'NR == 1 {for (i = 1; i <= NF; i++) if ($i == "revision") r = i} $1 == id {print $2, $r}' examples/vlm/catalog.tsv)
+    [[ -n $name ]] || {
+        echo "vlm_store: examples/vlm/catalog.tsv has no VLM $id" >&2
+        return 1
+    }
+    name=models--${name//\//--}
+    if [[ ! -d $store/vllm/hub/$name/snapshots/$revision ]]; then
+        echo "vlm_store: no $name of revision $revision in $store; the install downloads it"
+    elif [[ -d $cache/vllm/hub/$name ]]; then
+        echo "vlm_store: the install has $name"
+    else
+        mkdir -p "$cache/vllm" || return 1
+        docker run --rm --init --network none --user 0 -v "$store/vllm/hub:/src:ro" -v "$cache/vllm:/dst" --entrypoint sh "$image" \
+            -c 'rm -rf /dst/.seed && mkdir -p /dst/hub /dst/.seed && cp -a --no-preserve=ownership "/src/$1" /dst/.seed/ && mv -T "/dst/.seed/$1" "/dst/hub/$1" && rmdir /dst/.seed' \
+            sh "$name" || return 1
+        echo "vlm_store: $name copied from the store"
+    fi
+}

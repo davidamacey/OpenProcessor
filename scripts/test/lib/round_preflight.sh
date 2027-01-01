@@ -494,12 +494,15 @@ pf_gpus() {
 }
 
 # The MiB free a tier needs on its card, checked while the card can still be freed. A card cell asks what the
-# installer's GPU plan asks (engine and VLM) and is otherwise refused hours into the round. `small` is the free memory
+# installer's GPU plan asks (engine, segmenter and VLM) and is otherwise refused hours into the round: with the VLM of
+# 17 GB, which the upgrade's acceptance run switches to and a fresh install takes on a card with no more room, but the
+# upgrade itself with the 23 GB one that 0.7.0 installs (tests/scripts/test_round_card_plan.py holds them together). `small` is the free memory
 # from which the installer picks the small footprint (SMALL_MIN_FREE_MIB): the real-engine stack, the small installs
 # and the device tests load models on a card other programs may hold (503 model_memory_full), and the installer would
 # pick a smaller footprint than the tier is there to test.
-PF_ROOM_STANDARD=34304
-PF_ROOM_FULL=39424
+PF_ROOM_STANDARD=34816
+PF_ROOM_FULL=39936
+PF_ROOM_UPGRADE=40960
 PF_ROOM_SEGMENTER=4096
 pf_card_room() {
     local tier card need used total
@@ -522,7 +525,7 @@ pf_card_room() {
 install-trt 2 $PF_ROOM_FULL
 upgrade-card-48 $UPGRADE_CARD $PF_ROOM_FULL
 fresh-card-24 2 $PF_ROOM_STANDARD
-acceptance-upgrade $UPGRADE_CARD $PF_ROOM_STANDARD
+acceptance-upgrade $UPGRADE_CARD $PF_ROOM_UPGRADE
 py-gpu ${SEGMENTER_CARD:-2} $PF_ROOM_SEGMENTER
 py-gpu ${_GPU_STACK_CARD:-1} small
 rust-stack ${_GPU_STACK_CARD:-1} small

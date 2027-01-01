@@ -367,9 +367,13 @@ ph_upgrade_layout() {
     stored="$(jqb '.total // 0')"
     [[ "$stored" =~ ^[0-9]+$ && "$stored" -gt 0 ]] || fail "the old install stores ${stored} photos in ${lib}"
     ev "old install: ${lib} stores ${stored} public photos"
-    op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 \
-        || fail "upgrade from ${recorded} failed: $(tail -c 300 "$WORKDIR/installer.log")"
+    op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 || {
+        # the installer also exits non-zero on an upgraded, healthy install (one model group failed): the run goes on then
+        ! jq -e --arg old "$recorded" '.version != $old and (.upgrade_from_version // "") == ""' "$state" > /dev/null || st_set upgrade_done 1
+        fail "upgrade from ${recorded} failed: $(tail -c 300 "$WORKDIR/installer.log")"
+    }
     poll "$PHASE_TIMEOUT" live_ok || fail "the upgraded stack did not answer /live within ${PHASE_TIMEOUT}s"
+    st_set upgrade_done 1
     got="$(env_value OP_LAYOUT)"
     [[ "$got" == "$want" ]] || fail "the upgrade wrote OP_LAYOUT=${got:-<unset>}, not ${want}"
     ev "OP_LAYOUT=${got} derived from footprint ${footprint:-<unset>}"
