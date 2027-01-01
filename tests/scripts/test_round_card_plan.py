@@ -36,6 +36,16 @@ TESTED_VLMS = [
 PLACES = (
     'FRAME_ENGINE_GPU_ID', 'SEGMENTER_GPU_ID', 'MEDIA_GPU_ID', 'VLM_GPU_ID', 'EVALUATOR_GPU_ID', 'OP_TRAIN_GPU_ORDER',
 )  # fmt: skip
+ROOM = (REPO / 'scripts/test/lib/round_preflight.sh').read_text()
+
+
+def _room_asked(cell: str) -> int:
+    """The free MiB the preflight asks of the big card for the cell."""
+    name = re.search(rf'^{cell} \S+ \$(PF_\w+)$', ROOM, re.MULTILINE)
+    assert name, cell
+    return int(re.findall(rf'^{name[1]}=(\d+)$', ROOM, re.MULTILINE)[0])
+
+
 # cell -> the step that runs the installer on it
 CELLS = {
     'fresh-card-24': 'reinstall',
@@ -95,7 +105,11 @@ def test_the_installer_accepts_the_gpu_plan_of_a_card_cell(
     # the cards empty, then with another project's programs on the big card the cell does not use, then on its own
     own = dict(kv.split('=') for kv in gpu_plan.split(','))['trainer']
     other = '0' if own == '2' else '2'
-    for card, used in (('', 0), (other, 9000), (own, 1000)):
+    # as far as the preflight lets the round start
+    held = 1000
+    if cell != 'upgrade-card-12' and (vlm == 'qwen3-vl-4b' or cell == 'acceptance-upgrade'):
+        held = 49140 - _room_asked(cell)
+    for card, used in (('', 0), (other, 9000), (own, held)):
         cards = CARDS.replace(f'{card} 49140 0', f'{card} 49140 {used}')
         done = subprocess.run(
             [

@@ -209,6 +209,12 @@ DOCKER = r"""docker() {
     sh -c "${script//\/dst/$dst}" sh "$name"
 }; """
 QWEN = 'models--Qwen--Qwen3-VL-4B-Instruct'
+CATALOG_LINES = (REPO / 'examples/vlm/catalog.tsv').read_text().splitlines()
+QWEN_REVISION = next(
+    dict(zip(CATALOG_LINES[0].split('\t'), ln.split('\t'), strict=True))['revision']
+    for ln in CATALOG_LINES
+    if ln.startswith('qwen3-vl-4b\t')
+)
 
 
 def vlm_seed(
@@ -223,13 +229,29 @@ def test_the_vlm_an_upgrade_switches_to_comes_from_the_store(tmp_path: Path) -> 
     assert not cache.exists()
     (kept / 'blobs').mkdir(parents=True)
     (kept / 'blobs/b1').write_text('weights')
-    (kept / 'snapshots/rev').mkdir(parents=True)
-    (kept / 'snapshots/rev/model.safetensors').symlink_to('../../blobs/b1')
+    (kept / 'snapshots/older').mkdir(parents=True)
+    done = vlm_seed(tmp_path / 'store', cache)
+    assert done.returncode == 0
+    assert QWEN_REVISION in done.stdout
+    assert not cache.exists(), 'another revision does not save the download'
+    snapshot = kept / 'snapshots' / QWEN_REVISION
+    snapshot.mkdir()
+    (snapshot / 'model.safetensors').symlink_to('../../blobs/b1')
+    # a copy that was stopped half way, and one that fails: neither may pass for the whole model
+    copied = cache / 'vllm/hub' / QWEN
+    (cache / 'vllm/.seed' / QWEN / 'blobs').mkdir(parents=True)
+    (cache / 'vllm/.seed' / QWEN / 'blobs/part').write_text('wei')
+    (kept / 'blobs/b1').chmod(0)
+    assert vlm_seed(tmp_path / 'store', cache).returncode != 0
+    assert not copied.exists()
+    (kept / 'blobs/b1').chmod(0o644)
     done = vlm_seed(tmp_path / 'store', cache)
     assert done.returncode == 0, done.stderr
-    copied = cache / 'vllm/hub' / QWEN
-    assert (copied / 'snapshots/rev/model.safetensors').read_text() == 'weights'
-    assert (copied / 'snapshots/rev/model.safetensors').resolve().is_relative_to(cache)
+    assert sorted(p.name for p in (cache / 'vllm').iterdir()) == ['hub']
+    assert [p.name for p in (copied / 'blobs').iterdir()] == ['b1']
+    weights = copied / 'snapshots' / QWEN_REVISION / 'model.safetensors'
+    assert weights.read_text() == 'weights'
+    assert weights.resolve().is_relative_to(cache)
     (copied / 'blobs/b1').write_text('the install has its own')
     assert vlm_seed(tmp_path / 'store', cache).returncode == 0
     assert (copied / 'blobs/b1').read_text() == 'the install has its own'

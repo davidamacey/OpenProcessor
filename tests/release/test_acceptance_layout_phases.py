@@ -445,15 +445,21 @@ def test_upgrade_layout_fails_when_the_wrong_layout_is_derived(fake, stack, imag
     assert 'scale' in ph['message']
 
 
-@pytest.mark.parametrize('upgraded', [False, True])
+@pytest.mark.parametrize('upgraded', ['no', 'begun', 'with-a-failed-step', 'yes'])
 def test_only_an_upgrade_that_did_not_go_through_ends_the_run(
-    fake, stack, images, upgraded: bool
+    fake, stack, images, upgraded: str
 ) -> None:
     """The phases after it take hours and would judge the old release. An upgrade that went through and then fails a
-    check (here: the layout) goes on, so one run names every fault."""
+    check (here: the layout), or whose installer ends with a failed step, goes on, so one run names every fault."""
     (stack['inst'] / '.env').write_text('OP_FOOTPRINT=standard\n')
     cli = stack['inst'] / 'openprocessor'
-    does = f'echo OP_LAYOUT=home >> {stack["inst"]}/.env' if upgraded else 'echo refused; exit 2'
+    record = f'echo %s > {stack["inst"]}/.install/state.json; echo refused; exit 2'
+    does = {
+        'no': 'echo refused; exit 2',
+        'begun': record % """'{"version": "v0.8.0", "upgrade_from_version": "v0.7.0"}'""",
+        'with-a-failed-step': record % """'{"version": "v0.8.0"}'""",
+        'yes': f'echo OP_LAYOUT=home >> {stack["inst"]}/.env',
+    }[upgraded]
     cli.write_text(
         cli.read_text().replace('case "$1" in', f'case "$1" in\n  upgrade) {does} ;;', 1)
     )
@@ -464,7 +470,7 @@ def test_only_an_upgrade_that_did_not_go_through_ends_the_run(
     )  # fmt: skip
     phases = by_name(data)
     assert phases['upgrade_layout']['status'] == 'fail'
-    if upgraded:
+    if upgraded in ('with-a-failed-step', 'yes'):
         assert phases['health']['status'] != 'skip', phases['health']
     else:
         assert phases['health']['status'] == 'skip'

@@ -643,6 +643,7 @@ def test_the_tensorrt_install_names_its_footprint(full_plan: str) -> None:
         ({'version': 'v0.8.0'}, True),
         ({'version': 'v0.7.0'}, False),
         ({'version': 'v0.8.0', 'upgrade_from_version': 'v0.7.0'}, False),
+        ({'version': 'v0.8.0', 'upgrade_from_version': 'v0.8.0'}, True),
         (None, False),
     ],
 )
@@ -658,7 +659,7 @@ def test_a_card_cell_runs_only_on_an_install_whose_upgrade_finished(
         f' ROOT={tmp_path}; CUR_TIER=t; bash -c "$(_upgraded_text {tmp_path})"'
     )
     assert (done.returncode == 0) is ok, done.stderr
-    assert ok or 'was not upgraded' in done.stderr
+    assert ok or 'did not finish' in done.stderr
 
 
 def installed(folder: Path, footprint: str, profile: str, executor: str | None) -> Path:

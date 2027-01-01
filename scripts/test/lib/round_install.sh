@@ -441,9 +441,9 @@ _card_checks() {
 }
 
 # _upgraded_text DIR: script text that fails on an install whose upgrade to this version has not finished (.install/state.json):
-# the re-run would be that upgrade, and a green cell would hide it.
+# the re-run would be that upgrade, and a green cell would hide it. A mark of this same version is an unfinished re-run.
 _upgraded_text() {
-    printf "jq -e --arg v %q '.version == \$v and (.upgrade_from_version // \"\") == \"\"' %q > /dev/null || { echo 'the 0.7.0 install was not upgraded: see acceptance-upgrade.log' >&2; exit 1; }; echo %q" \
+    printf "jq -e --arg v %q '.version == \$v and (.upgrade_from_version // \$v) == \$v' %q > /dev/null || { echo 'the upgrade of this install did not finish: see acceptance-upgrade.log' >&2; exit 1; }; echo %q" \
         "v$(< "$ROOT/VERSION")" "$1/.install/state.json" "upgraded, for $CUR_TIER"
 }
 
@@ -853,7 +853,7 @@ track_v070_setup() {
 }
 
 track_inst_v070() {
-    [[ -z $(_engine_store) ]] || stage_run installs-v070-engines _v070_engines_in
+    [[ -z $(_engine_store)$(input_value OP_R3_MODEL_STORE) ]] || stage_run installs-v070-engines _v070_engines_in
     tier_run acceptance-upgrade
     [[ -z $(_engine_store) ]] || stage_run installs-v070-engines-save _v070_engines_out
     tier_run upgrade-card-48
