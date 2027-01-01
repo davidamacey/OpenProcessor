@@ -46,7 +46,7 @@ ARG FFMPEG_BASE_IMAGE=op-local/ffmpeg-base:8.1.3-2-nofdk
 # -----------------------------------------------------------------------------
 # base: the Debian runtime shared by every target
 # -----------------------------------------------------------------------------
-FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
+FROM python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS base
 
 # Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
 # --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
@@ -133,7 +133,7 @@ ENV PATH=/home/appuser/.local/bin:$PATH \
 # -----------------------------------------------------------------------------
 # builder: the runtime dependency set, with compilers (never reaches an image)
 # -----------------------------------------------------------------------------
-FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS builder
+FROM python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS builder
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 WORKDIR /build
@@ -754,7 +754,7 @@ LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 # the way docker/op-server/Dockerfile builds op-server: the pinned Rust image and the same cargo cache
 # mounts. The files are laid out under /out with their final owner-by-default (root) and modes, so the
 # api stage copies one tree: the binary and the assets are read-only to the app user.
-FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS op-print-build
+FROM rust:1.101.0-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97 AS op-print-build
 
 ENV RUSTUP_TOOLCHAIN=1.100.0
 

@@ -36,7 +36,7 @@
 # A version bump of a C library built below changes that file in the same commit.
 
 # -- Stage 1: the CUDA libraries ---------------------------------------------------------------
-FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS wheels
+FROM python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS wheels
 
 COPY docker/frame-engine/cuda-pins.txt /tmp/cuda-pins.txt
 RUN --mount=type=cache,target=/root/.cache/pip \
@@ -49,7 +49,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && cp -a /unpacked/nvidia/cu13/lib/. /cuda-libs/
 
 # -- Stage 2: libjpeg-turbo and the engine ------------------------------------------------------
-FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS build
+FROM rust:1.101.0-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97 AS build
 
 ARG LIBJPEG_TURBO_VERSION=3.1.2
 # SHA-256 of libjpeg-turbo-3.1.2.tar.gz from
@@ -106,7 +106,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     && install -D native/target/release/op-frame-engine /out/op-frame-engine
 
 # -- Stage 3: runtime ---------------------------------------------------------------------------
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 # Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
 # --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
