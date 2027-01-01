@@ -649,6 +649,26 @@ repair_snapshot() {
     (cd "$INSTALL_DIR" && sha256sum .env models/acc_legacy_*/labels.txt models/acc_legacy_*/config.pbtxt models/acc_legacy_*/1/* 2> /dev/null | sort)
 }
 
+# upgrade_clear_start_list: the library that holds the promoted legacy model cannot be deleted while the engine loads
+# the model at start; the refusal's own sentence, followed to the letter, makes the teardown's delete possible.
+upgrade_clear_start_list() {
+    [[ -n "$UPGRADE_FROM" && -n "$INSTALL_DIR" ]] || return 0
+    local lib="${SLUG}-sd" said list
+    env_list_has OP_MODEL_PRELOAD "$UP_MODEL_PROMOTED" || return 0
+    api GET "${API_PREFIX}/projects/${lib}"
+    [[ "$HTTP_CODE" == 200 ]] || return 0
+    api DELETE "${API_PREFIX}/projects/${lib}?confirm=${lib}&force=true"
+    expect 409
+    [[ "$(jqb '.detail.error')" == model_in_start_list ]] || fail "the delete of ${lib}, whose model ${UP_MODEL_PROMOTED} the engine loads at start, is refused with $(jqb '.detail.error'), not model_in_start_list"
+    said="$(jqb '.detail.message')"
+    list="$(sed -n -E 's/.* set OP_MODEL_PRELOAD=([a-z0-9_,-]+) in \.env .*/\1/p' <<< "$said")"
+    [[ -n "$list" && ",${list}," != *",${UP_MODEL_PROMOTED},"* ]] || fail "the refusal names no start list without ${UP_MODEL_PROMOTED}: ${said}"
+    sed -i -E "s/^OP_MODEL_PRELOAD=.*/OP_MODEL_PRELOAD=${list}/" "${INSTALL_DIR}/.env"
+    op_cli start >> "$WORKDIR/installer.log" 2>&1 || fail "start with the new start list failed: $(tail -c 300 "$WORKDIR/installer.log")"
+    poll "$PHASE_TIMEOUT" live_ok || fail "the stack did not answer /live within ${PHASE_TIMEOUT}s after the start with the new start list"
+    ev "DELETE ${lib} -> 409 model_in_start_list; OP_MODEL_PRELOAD set as the answer says and applied with ./openprocessor start"
+}
+
 carry_legacy_models() {
     local model weights summary first second
     weights="$(weights_dir)"

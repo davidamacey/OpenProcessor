@@ -18,6 +18,7 @@ import pytest
 
 from src.core import csrf
 from src.routers.curation._library_routes import library_may_use
+from src.services.models.model_unload_guard import start_list_refusal
 from src.services.settings_import import importer
 from src.services.settings_import.registry import ServerField, handlers as registered
 from tests.release.test_acceptance_layout_phases import (
@@ -84,6 +85,7 @@ case "$1" in
       convert acc_legacy_gone; sed -i -E 's/^(OP_MODEL_PRELOAD=.*)$/\\1,acc_legacy_gone/' .env
     fi
     ;;
+  start) cp .env started.env ;;
   models)
     printf '  \\033[0;32m[INSTALLED]\\033[0m yolov11_small_trt_end2end (group yolo)\\n'
     [[ "$FAKE_UPGRADE_LOSES" == plate ]] || printf '  \\033[0;32m[INSTALLED]\\033[0m plate_detector (group plate_detector)\\n'
@@ -179,8 +181,19 @@ def _routes(inst: Path, **flaws: Any) -> dict:
 
     up_total = {'n': 0}
 
+    def start_list_of(stack: str) -> str:
+        found = re.findall(r'^OP_MODEL_PRELOAD=(.*)$', (inst / stack).read_text(), re.MULTILINE)
+        return found[-1] if found else ''
+
     def delete_of(slug: str):
         def delete(_payload: str):
+            # the API knows the list its container was started with, not the edited .env
+            started = start_list_of('started.env' if (inst / 'started.env').exists() else '.env')
+            if slug == LIB and 'acc_legacy_pr' in started.split(','):
+                with pytest.MonkeyPatch.context() as patch:
+                    patch.setenv('OP_MODEL_PRELOAD', started)
+                    said = start_list_refusal(['acc_legacy_pr'])
+                return 409, {'detail': {'error': 'model_in_start_list', 'message': said}}
             projects.discard(slug)
             return 200, {}
 
@@ -759,6 +772,26 @@ def test_every_check_passes_when_the_upgrade_carries_everything(fake, world) -> 
     # the three photos held back are ingested by the profile check, after the upgrade
     uploads = [r for r in f.raw if r[0] == 'POST' and r[1] == f'{L}/ingest/upload']
     assert [r[2].count('name="images"') for r in uploads] == [N, N]
+
+
+def test_the_teardown_takes_the_promoted_model_out_of_the_start_list_as_the_refusal_says(
+    fake, world
+) -> None:
+    f = fake(_routes(world['inst']))
+    proc, data = _run(
+        world, f, 'upgrade_seed', 'upgrade_layout', 'upgrade_carry', 'teardown'
+    )  # fmt: skip
+    ph = by_name(data)['teardown']
+    assert ph['status'] == 'pass', (ph, proc.stderr)
+    assert any('409 model_in_start_list' in e for e in ph['evidence'])
+    assert (
+        'OP_MODEL_PRELOAD=yolov11_small_trt_end2end,acc_legacy_up,acc_legacy_gone\n'
+        in (world['inst'] / '.env').read_text()
+    )
+    deletes = [
+        r for r in f.raw if r[0] == 'DELETE' and r[1].startswith(f'/curation/projects/{LIB}')
+    ]
+    assert len(deletes) == 2  # the refused one, then the one that goes through
 
 
 def test_the_old_install_is_seeded_before_the_upgrade_and_only_the_given_project_is_addressed(

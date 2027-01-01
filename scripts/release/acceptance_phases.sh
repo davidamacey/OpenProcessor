@@ -855,6 +855,7 @@ ph_installer_uninstall() {
 }
 
 ph_teardown() {
+    upgrade_clear_start_list
     cleanup_resources || fail "cleanup incomplete: ${GONE_MSG:-see stderr}"
     ev "project ${SLUG} and promoted models removed"
     if [[ "$(st_get project_created)" == 1 ]]; then
