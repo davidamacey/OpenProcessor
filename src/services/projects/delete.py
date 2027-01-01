@@ -265,6 +265,9 @@ async def delete_project(
             raise rejection(422, 'confirm_mismatch', 'confirm is required for a real delete')
         if confirm != slug:
             raise rejection(422, 'confirm_mismatch', f"confirm must equal the slug '{slug}'")
+        await _refuse_started_models(
+            record
+        )  # the finish would refuse it too, where nobody reads the answer
         return record
 
     # A 'building' row stale enough that its create almost certainly crashed (never a live one)

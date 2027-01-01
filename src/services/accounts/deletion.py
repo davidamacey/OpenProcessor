@@ -169,6 +169,7 @@ async def _start_deletes(
                 person=str(person),
                 project=ref.slug,
                 reason=refused.detail.get('error'),
+                message=refused.detail.get('message'),
             )
             report.blocked.setdefault(person, []).append(ref.slug)
         else:

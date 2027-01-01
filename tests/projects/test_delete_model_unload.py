@@ -192,6 +192,7 @@ def test_a_project_whose_model_the_engine_loads_at_start_is_not_deleted(
         await delete_mod.delete_project(slug='cars', confirm='cars')
         monkeypatch.setenv('OP_MODEL_PRELOAD', 'pe_image_encoder,cars__private_v1')
         await _refused(delete_mod.delete_project_finish(slug='cars'))
+        await _refused(delete_mod.delete_project(slug='cars', confirm='cars'))
         monkeypatch.setenv('OP_MODEL_PRELOAD', 'pe_image_encoder')
         finished = (await delete_mod.delete_project_finish(slug='cars')).record
         assert finished.status == 'deleted'

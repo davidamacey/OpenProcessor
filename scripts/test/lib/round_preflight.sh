@@ -496,7 +496,7 @@ pf_gpus() {
 # The MiB free a tier needs on its card, checked while the card can still be freed. A card cell asks what the
 # installer's GPU plan asks (engine, segmenter and VLM) and is otherwise refused hours into the round: with the VLM of
 # 17 GB, which the upgrade's acceptance run switches to and a fresh install takes on a card with no more room, but the
-# upgrade itself with the 23 GB one that 0.7.0 installs (tests/scripts/test_round_card_plan.py holds them together). `small` is the free memory
+# upgrade itself with the 23 GB one that the kept 0.7.0 install has (tests/scripts/test_round_card_plan.py holds them together). `small` is the free memory
 # from which the installer picks the small footprint (SMALL_MIN_FREE_MIB): the real-engine stack, the small installs
 # and the device tests load models on a card other programs may hold (503 model_memory_full), and the installer would
 # pick a smaller footprint than the tier is there to test.
