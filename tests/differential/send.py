@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
 
 SCHEMA_CHECK = 'response_schema_conformance'
 EVENT_END = (b'\n\n', b'\r\n\r\n')
+#: How far apart the windows of the two stacks may lie (a busy host opens one later than the other).
+EDGE_S = 0.5
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,8 @@ class Sent:
     observed: Observed | None
     response: httpx.Response | None
     error: str | None = None
+    #: How long after an event stream opened its first event was there; ``None`` when none came.
+    event_after_s: float | None = None
 
     def asdict(self) -> dict[str, Any]:
         if self.observed is None:
@@ -60,22 +65,37 @@ def send(
 
 
 def read_event_stream(client: httpx.Client, request: httpx.Request, limit: int) -> Sent:
-    """An event stream never ends: keep what arrives up to its first event, or ``limit`` bytes.
+    """An event stream never ends: keep what arrives up to the end of its first event, or ``limit`` bytes.
 
     The read timeout of the client ends a stream that sends nothing; what arrived by then is the body.
     """
     response = client.send(request, stream=True)
+    opened = time.monotonic()
     received = b''
+    event_after_s: float | None = None
     try:
         for chunk in response.iter_raw():
             received += chunk
-            if len(received) >= limit or any(end in received for end in EVENT_END):
+            if ends := [received.index(end) + len(end) for end in EVENT_END if end in received]:
+                # one read may hold two events on one stack and one on the other
+                received = received[: min(ends)]
+                event_after_s = time.monotonic() - opened
+                break
+            if len(received) >= limit:
                 break
     except httpx.ReadTimeout:
         pass
     finally:
         response.close()
-    return Sent(Observed.of(response.status_code, response.headers, received), None)
+    observed = Observed.of(response.status_code, response.headers, received)
+    return Sent(observed, None, event_after_s=event_after_s)
+
+
+def at_the_edge(answers: tuple[Sent, Sent], window_s: float) -> bool:
+    """Whether one stack alone sent an event, and so close to the start or the end of the window both were listened
+    to that the other's window may not have held it: the two do not open at the same instant."""
+    after = [a.event_after_s for a in answers if a.event_after_s is not None]
+    return len(after) == 1 and not EDGE_S < after[0] < window_s - EDGE_S
 
 
 def schema_failures(case: DiffCase, response: httpx.Response) -> list[dict[str, Any]]:

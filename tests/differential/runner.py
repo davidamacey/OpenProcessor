@@ -28,6 +28,7 @@ import argparse
 import json
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,7 +42,7 @@ from schemathesis.core.errors import SchemathesisError
 
 from . import cases, compare, families
 from .providers import PROVIDERS, ProviderError
-from .send import Sent, schema_failures, send
+from .send import Sent, at_the_edge, schema_failures, send
 
 
 if TYPE_CHECKING:
@@ -338,8 +339,9 @@ def run_case(
     case: cases.DiffCase,
     api_operation: Any,
 ) -> None:
-    assert ctx.reference is not None
-    assert ctx.candidate is not None
+    reference, candidate = ctx.reference, ctx.candidate
+    assert reference is not None
+    assert candidate is not None
     stream = cases.declares_event_stream(api_operation)
 
     def ask(client: httpx.Client) -> Sent:
@@ -351,7 +353,18 @@ def run_case(
             stream_seconds=ctx.settings.stream_seconds,
         )
 
-    answers = ask(ctx.reference), ask(ctx.candidate)
+    def ask_both() -> tuple[Sent, Sent]:
+        if not stream:
+            return ask(reference), ask(candidate)
+        # An event reaches whoever listens when it happens, so both stacks are listened to at the same time.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            answers = pool.submit(ask, reference), pool.submit(ask, candidate)
+            return answers[0].result(), answers[1].result()
+
+    answers = ask_both()
+    asked = 1
+    if stream and at_the_edge(answers, ctx.settings.stream_seconds):
+        answers, asked = ask_both(), 2
     record: dict[str, Any] = {
         'type': 'case',
         'case_id': case.case_id,
@@ -363,6 +376,7 @@ def run_case(
         'request': case.summary(),
         'reference': answers[0].asdict(),
         'candidate': answers[1].asdict(),
+        'asked': asked,
     }
     differences: list[compare.Difference] = []
     if any(a.response is not None and a.response.status_code == UNAUTHORIZED for a in answers):
