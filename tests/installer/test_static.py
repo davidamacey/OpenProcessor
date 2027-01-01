@@ -204,6 +204,8 @@ def test_installer_sources_only_verified_install_files() -> None:
         'source "${OP_DIR}/scripts/lib/setup_access.sh"',
         'source "${OP_DIR}/scripts/lib/segmenter_weights.sh"',
         'source "${OP_DIR}/scripts/lib/transcribe.sh"',
+        # before the backup and the file switch, so from the verified staging folder
+        'source "${OP_DIR}/.install/staging/scripts/lib/lost_files.sh"',
         # load_compose_files_lib DIR: DIR is the verified staging dir (before an upgrade's backup) or OP_DIR
         'source "${dir}/scripts/lib/compose_files.sh"',
     }

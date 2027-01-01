@@ -549,6 +549,7 @@ cmd_update() {
 
     cd "$PROJECT_DIR"
     # A pulled checkout can mount a secret file it has not made yet, which stops every `dc run` below.
+    refuse_lost_files || return 1
     ensure_bind_mount_dirs "$PROJECT_DIR" || return 1
 
     # Pull latest images

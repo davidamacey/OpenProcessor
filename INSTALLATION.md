@@ -346,6 +346,7 @@ Every flag also has an environment variable (the flag wins).
 | `--dry-run` | `OP_DRY_RUN` | print every state-changing command and run none |
 | `--force` | | accept a GPU plan the hardware check refused |
 | `--force-existing-dir` | | install into a non-empty directory this installer did not create (its files are backed up first) |
+| `--accept-lost-files` | `OP_ACCEPT_LOST_FILES=<project>` | go on with a new `.env` or calendar key although the old one is missing beside existing data; without it the run stops (exit 9), changes nothing and says what is lost. Never for a password: see "A lost settings or password file" |
 | `--yes` | | confirm a destructive step (uninstall, rollback, upgrade) without a prompt; `--unattended` implies it. A missing terminal alone is never consent |
 | `--cpu` | `OP_FORCE_CPU` | no GPU: explains why and exits 4 (there is no CPU inference path) |
 | `--repair` | | re-verify files, re-pull missing images, re-run failed model groups, at the installed version |
@@ -639,6 +640,28 @@ and prints no secret), stop the stack's API, and run
 `wrong password or no key found`. A password lost is
 data lost ([restic encryption](https://restic.readthedocs.io/en/stable/070_encryption.html)). Hosts that share the
 state volume over a network file system may see maintenance mode a second late: keep the volume on the host that restores.
+
+**A lost settings or password file.** When data exist but `.env`, `secrets/postgres/super_password`,
+`secrets/library/token_key` or `secrets/backup/local/repository_password` is missing or empty, the installer, `start` and
+`backup init` stop before they change anything and name the file: a new one would not fit the old data. Put your copy
+back (`.env` is in every `backups/<time>/` folder; `secrets/` only where you saved it). To start anew beside the old data,
+which stay as they are, install with another `--dir` and `--project` (and another `--data-dir`, if you use one). Without the password of the default backup place its
+copies stay locked: rename its `repository` folder, then run `./openprocessor backup init` and the installer to begin new
+ones (the installer alone when the database is gone too).
+
+**An old library in the way.** A first install that was given up, or a folder deleted by hand, leaves its database
+behind, and a new install with the same project name stops at it. Installing with another `--dir` and `--project` (and another
+`--data-dir`, if you use one) always works and touches nothing. To delete the old library instead, photos and labels included, first make sure that it is not in use:
+an OpenProcessor in another folder keeps its data under the same project name, also while it is stopped. Then, with
+`openprocessor` replaced by the project name the message shows:
+
+```bash
+docker ps -aq --filter label=com.docker.compose.project=openprocessor | xargs -r docker rm -fv
+docker volume ls -q --filter label=com.docker.compose.project=openprocessor | xargs -r docker volume rm
+```
+
+With `--data-dir`, the database and the photos are in that folder, and only you can delete it: check that no other install
+uses it.
 
 **Several hosts.** Job state, events and claims are in PostgreSQL and Valkey, so API and worker
 replicas can run on more than one host against one control plane. They need a shared POSIX volume
@@ -1124,7 +1147,7 @@ Exit codes of the installer:
 | 6 | HuggingFace token missing or rejected | for `segmenter`, accept the SAM 3 license on HuggingFace, then pass the token (`HF_TOKEN_FILE`) or `--reset-hf-token` |
 | 7 | verification failed | a checksum, digest or `images.lock` check failed (including a lock line whose image repo does not match its key). Re-download; if it persists the release itself is inconsistent: report it |
 | 8 | health check or model setup failed | `./openprocessor logs <service>`, fix, then `./setup-openprocessor.sh --repair` |
-| 9 | consent not given | re-run with `--yes`, or set the matching consent variable |
+| 9 | consent not given, or data exist but a file that belongs to them is missing | re-run with `--yes`, or set the matching consent variable; for a missing file put it back (the message names it) |
 
 Common cases:
 

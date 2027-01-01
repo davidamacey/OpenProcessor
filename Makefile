@@ -119,6 +119,7 @@ help: ## Show this help message
 
 .PHONY: ensure-host-bind-mount-dirs
 ensure-host-bind-mount-dirs: ## Pre-create bind-mount source dirs as the invoking (host) user, before compose ever runs. Docker auto-creates a missing bind-mount source root-owned on first 'up', which then blocks any host-user write into it (e.g. 'make download-test-images') -- and, if a tracked placeholder file is ever shipped inside one of these, blocks 'git pull' too. Run before every 'up' target instead of shipping a tracked file inside them.
+	@bash -c 'source scripts/lib/colors.sh && source scripts/lib/lost_files.sh && lost_files_refuse . --project "$(COMPOSE_PROJECT_NAME)" --secrets-dir "$$OP_SECRETS_DIR" --env-optional'
 	@mkdir -p test_images data/source cache/huggingface cache/vllm library-backup
 	@bash -c 'source scripts/lib/colors.sh && source scripts/lib/bind_dirs.sh && model_cache_move_weights . && model_cache_make_dirs .'
 	@(umask 077; mkdir -p secrets/vlm)

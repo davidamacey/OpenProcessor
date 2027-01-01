@@ -99,6 +99,9 @@
 #                                    A missing terminal alone is never consent.
 #   --force-existing-dir             install into a non-empty dir this installer did not
 #                                    create (its files are backed up first)
+#   OP_ACCEPT_LOST_FILES=<project> / --accept-lost-files   go on with a new .env or calendar key although the old
+#                                    one is missing beside existing data (scripts/lib/lost_files.sh);
+#                                    --yes and --unattended do not imply it
 #   OP_CONFIRM_PURGE=<project>       unattended consent for --purge-volumes/--purge-data
 #   OP_CONFIRM_PURGE_SECRETS=<project>  unattended consent to also delete secrets/
 #   HF_TOKEN_FILE / HF_TOKEN         HuggingFace token for gated tiers (segmenter)
@@ -111,7 +114,8 @@
 #   4 no usable GPU / GPU plan refused | 5 Docker unreachable
 #   6 HuggingFace token missing or rejected for a gated tier
 #   7 artifact, checksum or image-digest verification failed
-#   8 health check or model setup failed | 9 consent not given
+#   8 health check or model setup failed
+#   9 consent not given, or data exist but a file that belongs to them is missing
 # =============================================================================
 
 __op_define() {
@@ -999,6 +1003,40 @@ __op_define() {
             rm -rf "$part"; return 1
         }
         echo "$dest"
+    }
+
+    # write_first_env TEMPLATE -- the .env of an install that lost it, when the person said to go on: whole from its
+    # first moment, with the project, the named data folder and the bucket, so the dump, the backup, a resume and the undo of this
+    # run find the same data a later run finds.
+    write_first_env() {
+        local new="${ENV_FILE}.op-new" tag url="" endpoint recorded
+        tag="$(state_get image_tag || true)"
+        endpoint="$(read_env_var "$ENV_FILE" OP_STORAGE_S3_ENDPOINT || true)"
+        recorded="$(read_env_var "$ENV_FILE" OP_STORAGE_S3_ALLOW_HTTP || true)"
+        # .env named the bucket. That there is one show the other storage settings, which managed.env has only then, or
+        # the bucket's key file (settings written by hand). Without its name the library would start on an empty local store.
+        # The key file alone is no proof: a `storage move` that failed late leaves it, so --storage local is believed then.
+        if [[ -n "$recorded" ]] || [[ -s "${OP_DIR}/secrets/storage_s3/access_key_id" && "$STORAGE_FLAG" != local ]]; then
+            if [[ "$endpoint" == "$STORAGE_LOCAL_S3_ENDPOINT" ]]; then
+                url="$STORAGE_LOCAL_S3_URL"
+            elif [[ "$STORAGE_FLAG" == bucket ]]; then
+                url="$STORAGE_URL_FLAG"
+            elif [[ -z "$recorded" ]]; then
+                die "there is a key of a bucket in ${OP_REAL_DIR}/secrets/storage_s3, and only the lost .env said whether this library uses one. Nothing was changed; say it: --storage bucket --storage-url s3://<bucket> (with --storage-endpoint if it had one), or --storage local" "$EXIT_CONSENT"
+            else
+                die "the files of this library are in a bucket, and only the lost .env named it. Nothing was changed; name it again: --storage bucket --storage-url s3://<bucket>$([[ -n "$endpoint" ]] && echo " (its address ${endpoint} is known)" || echo ", with --storage-endpoint if it had one")" "$EXIT_CONSENT"
+            fi
+        fi
+        (
+            umask 077
+            install -m 600 "$1" "$new"
+        ) || die "could not write ${ENV_FILE}"
+        upsert_env_var "$new" COMPOSE_PROJECT_NAME "$OP_PROJECT"
+        [[ -z "$OP_DATA_DIR" ]] || upsert_env_var "$new" OP_DATA_DIR "$OP_DATA_DIR"
+        # only .env names the tag of an install made with --image-tag; the dump runs in those images
+        [[ -z "$tag" ]] || upsert_env_var "$new" OP_IMAGE_TAG "$tag"
+        [[ -z "$url" ]] || upsert_env_var "$new" OP_STORAGE_URL "$url"
+        mv -f "$new" "$ENV_FILE" || die "could not write ${ENV_FILE}"
     }
 
     # upgrade_backup_whole DIR VERSION -- DIR is a backups/<timestamp> that backup_install published (it moves a
@@ -2902,6 +2940,8 @@ WORDS
                 ;;
             bucket)
                 endpoint="$STORAGE_ENDPOINT_FLAG"
+                # an address the install has on record is not blanked by a run that leaves the option out
+                [[ -n "$endpoint" ]] || ((! existing)) || endpoint="$(read_env_var "$ENV_FILE" OP_STORAGE_S3_ENDPOINT || true)"
                 require_http_storage_consent "$endpoint"
                 _storage_set OP_STORAGE_URL "$STORAGE_URL_FLAG"
                 _storage_set OP_STORAGE_S3_ENDPOINT "$endpoint"
@@ -2948,11 +2988,8 @@ WORDS
         case "$STORAGE_MODE" in
             local-s3) return 0 ;;
             bucket)
-                if [[ -n "$STORAGE_FLAG" ]]; then
-                    [[ "$STORAGE_ENDPOINT_FLAG" == http://* ]]
-                else
-                    [[ "$(read_env_var "$ENV_FILE" OP_STORAGE_S3_ALLOW_HTTP 2> /dev/null || true)" == true ]]
-                fi
+                # storage_resolve has written it, from the option or from the address on record
+                [[ "$STORAGE_ENDPOINT_FLAG" == http://* || "$(read_env_var "$ENV_FILE" OP_STORAGE_S3_ALLOW_HTTP 2> /dev/null || true)" == true ]]
                 ;;
             *) return 1 ;;
         esac
@@ -3785,6 +3822,10 @@ sys.exit(1)
             log_info "dry-run: nothing was stopped or deleted"
         else
             log_success "uninstalled project ${OP_PROJECT}; the install dir keeps .env, the release files and anything not purged"
+            local data_kept
+            data_kept="$(read_env_var "$ENV_FILE" OP_DATA_DIR || true)"
+            [[ -z "$data_kept" || ! -d "${data_kept}/postgres" ]] \
+                || log_info "kept the data folder ${data_kept} with the database and the photos: no option of this command deletes it"
         fi
     }
 
@@ -3976,6 +4017,8 @@ Usage: setup-openprocessor.sh [options]
                           your own certificate and its key for the LAN address (both; copied to secrets/tls,
                           HSTS on). Without them one is made, signed by a local authority you trust once
   --yes                   confirm destructive steps (uninstall, rollback, upgrade) without a prompt
+  --accept-lost-files     go on with a new .env or calendar key although the old one is missing beside existing
+                          data (without it the run stops and says what is lost); never for a password
   --cpu                   no GPU: refused (there is no CPU inference path)
   --adopt-moved-install   take over an install directory that was moved (mv, rsync): checks everything first,
                           rewrites the old path in .env and the generated overlays, then state.json; changes
@@ -4039,6 +4082,7 @@ EOF
         OP_MODEL_CACHE_DIR="${OP_MODEL_CACHE_DIR:-}"
         OP_MODEL_STORE_DIR="${OP_MODEL_STORE_DIR:-}"
         OP_OFFLINE_MODELS=0
+        ACCEPT_LOST_FILES=0
         _OP_PROJECT_FLAG="${OP_PROJECT:-}"
         OP_ACTION="install"
         local unattended="${OP_UNATTENDED:-0}" dry="${OP_DRY_RUN:-0}" cpu="${OP_FORCE_CPU:-0}"
@@ -4264,6 +4308,9 @@ EOF
                     ;;
                 --yes | -y)
                     yes=1; shift
+                    ;;
+                --accept-lost-files)
+                    ACCEPT_LOST_FILES=1; shift
                     ;;
                 --repair)
                     OP_ACTION="repair"; shift
@@ -5049,6 +5096,19 @@ EOF
         fetch_release_artifacts "$INSTALL_REF" "$RESOLVED_MODE" "${OP_DIR}/.install/staging"
         log_success "release $(_short_ref "$INSTALL_REF") downloaded$([[ "$RESOLVED_MODE" == branch ]] || echo " and verified")"
         ((upgrading)) && handoff_to_release_installer "${OP_DIR}/.install/staging"
+        # Before the backup, the file switch and every file this run would make: data without .env or without their
+        # password is a stop, never a new file (the real folder is read, also in a dry run).
+        # shellcheck source=scripts/lib/lost_files.sh
+        source "${OP_DIR}/.install/staging/scripts/lib/lost_files.sh"
+        local accept_lost="${OP_ACCEPT_LOST_FILES:-}"
+        [[ "$ACCEPT_LOST_FILES" != 1 ]] || accept_lost="$OP_PROJECT"
+        OP_ACCEPT_LOST_FILES="$accept_lost" lost_files_refuse "$OP_REAL_DIR" --project "$OP_PROJECT" --data-dir "$OP_DATA_DIR" --backup-dir "$OP_BACKUP_DIR" \
+            || exit "$EXIT_CONSENT"
+        if ((existing)) && [[ ! -s "$ENV_FILE" ]]; then
+            # A new .env is this version's; the dump before an upgrade runs the installed one.
+            ((! upgrading)) || die "an upgrade needs the .env of the installed version. Put it back, or write ${OP_REAL_DIR}/.env by hand with COMPOSE_PROJECT_NAME=${OP_PROJECT} and, if the data lie in a folder of their own, OP_DATA_DIR=<that folder>; then upgrade" "$EXIT_CONSENT"
+            write_first_env "${OP_DIR}/.install/staging/env.template"
+        fi
         # An install that never reached its health check and has taken no pre-upgrade backup was stopped
         # part way (model builds, say): it holds no data and no migrated schema, so there is nothing to
         # back up and the dump would only fail. The run resumes it instead.

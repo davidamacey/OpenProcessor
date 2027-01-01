@@ -28,6 +28,7 @@ source "${SCRIPT_DIR}/lib/gpu.sh"
 source "${SCRIPT_DIR}/lib/ports.sh"
 source "${SCRIPT_DIR}/lib/bind_dirs.sh"
 source "${SCRIPT_DIR}/lib/data_dir.sh"
+source "${SCRIPT_DIR}/lib/lost_files.sh"
 source "${SCRIPT_DIR}/lib/backup_nas.sh"
 source "${SCRIPT_DIR}/lib/compose_files.sh"
 source "${SCRIPT_DIR}/lib/source_roots.sh"
@@ -68,6 +69,10 @@ resolve_project() {
     local from_env from_state=""
     from_env="$(_env_value COMPOSE_PROJECT_NAME)"
     if [[ "$IS_CHECKOUT" != 1 ]]; then
+        [[ -f "$PROJECT_DIR/.env" || ! -f "$PROJECT_DIR/.install/state.json" ]] || {
+            log_error "the .env of this install is missing: ${PROJECT_DIR}/.env. Nothing was changed. Put it back (each folder in backups/ holds a copy), or run ./setup-openprocessor.sh --repair, which says what else can be done"
+            exit 3
+        }
         [[ -f "$PROJECT_DIR/.env" ]] || {
             log_error "no .env in ${PROJECT_DIR}: not an OpenProcessor install dir"; exit 3
         }
@@ -111,6 +116,15 @@ resolve_project() {
         exit 3
     fi
     _PROJECT_RESOLVED=1
+}
+
+# refuse_lost_files -- before a command makes a missing file under secrets/: lost_files_refuse for this folder. An
+# installed folder ignores the shell's OP_SECRETS_DIR, as dc() does.
+refuse_lost_files() {
+    local sdir=""
+    resolve_project
+    [[ "$IS_CHECKOUT" != 1 ]] || sdir="${OP_SECRETS_DIR:-}"
+    lost_files_refuse "$PROJECT_DIR" --project "$OP_PROJECT" --secrets-dir "$sdir" --env-optional
 }
 
 _dc_is_readonly() {
@@ -234,6 +248,7 @@ load_cli_quarantine_lib() {
 }
 
 load_cli_backup_lib() {
+    load_cli_engine_clients_lib # _ec_secrets_dir
     source "${SCRIPT_DIR}/lib/cli_backup.sh"
 }
 
@@ -248,8 +263,9 @@ load_cli_storage_lib() {
 cmd_start() {
     log_step "Starting OpenProcessor services..."
     cd "$PROJECT_DIR"
-    ensure_bind_mount_dirs "$PROJECT_DIR"
     resolve_project
+    refuse_lost_files || exit 1
+    ensure_bind_mount_dirs "$PROJECT_DIR"
     data_dir_prepare "$PROJECT_DIR" "$OP_PROJECT" || exit 1
     backup_nas_prepare "$PROJECT_DIR" || exit 1
     # Every service that reads sources gets the roots of OP_SOURCE_EXTRA_ROOTS: a root added to .env

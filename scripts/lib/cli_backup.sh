@@ -141,6 +141,12 @@ _backup_write_secret() {
 }
 
 _backup_init() {
+    refuse_lost_files || return 1
+    # Without it compose would make the database with a folder in the place of its password.
+    if [[ ! -s "$(_ec_secrets_dir)/postgres/super_password" ]]; then
+        log_error "this install has no database yet: run the installer (a checkout: ./openprocessor start) first; it makes the backup place too"
+        return 1
+    fi
     # Secrets first, as the installing user: Docker would make a missing bind-mounted file a root-owned folder.
     ensure_backup_secrets "$PROJECT_DIR" || {
         log_error "could not create secrets/backup"; return 1

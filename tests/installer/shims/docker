@@ -39,7 +39,7 @@
 #                       prints a container id although `compose ps -q <service>` (running only) prints none
 #                       (`up postgres` then makes it run, `stop postgres` stops it again)
 #   postgres_volume     present -> `docker volume ls --filter label=com.docker.compose.volume=openprocessor-pg`
-#                       lists the data volume (a `compose down` removed the container, the data stayed);
+#                       lists the data volume, only for the project the file names when it names one (a `compose down` removed the container, the data stayed);
 #                       `up postgres` then starts a container, `rm -s -f postgres` removes it
 #   gpus_after_stop.csv replaces gpus.csv when `compose stop` runs (the project's containers freed the card)
 #   pg_up_fail          present -> `compose up ... postgres` fails
@@ -183,6 +183,10 @@ cmd_compose() {
                 project="$2"; shift 2
                 ;;
             --env-file)
+                # as the real one: an env file that is not there is an error
+                [[ -e "$2" ]] || {
+                    echo "couldn't find env file: $2" >&2; exit 1
+                }
                 envfiles+=("$2"); shift 2
                 ;;
             --profile)
@@ -594,7 +598,9 @@ case "${1:-}" in
             exit 0
         fi
         if [[ "$*" == *"compose.volume=openprocessor-pg"* ]]; then
-            [[ -e "${state}/postgres_volume" ]] && echo "${SHIM_PROJECT:-openprocessor}_openprocessor-pg"
+            owner="$(cat "${state}/postgres_volume" 2> /dev/null || true)"
+            [[ -z "$owner" || "$*" == *"compose.project=${owner} "* ]] || exit 0
+            [[ -e "${state}/postgres_volume" ]] && echo "${owner:-${SHIM_PROJECT:-openprocessor}}_openprocessor-pg"
             exit 0
         fi
         cat "${state}/volumes.txt" 2> /dev/null || true

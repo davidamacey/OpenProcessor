@@ -39,6 +39,7 @@ source "${SCRIPT_DIR}/lib/model_setup.sh"
 source "${SCRIPT_DIR}/lib/config.sh"
 source "${SCRIPT_DIR}/lib/ports.sh"
 source "${SCRIPT_DIR}/lib/data_dir.sh"
+source "${SCRIPT_DIR}/lib/lost_files.sh"
 source "${SCRIPT_DIR}/lib/backup_nas.sh"
 source "${SCRIPT_DIR}/lib/compose_files.sh"
 source "${SCRIPT_DIR}/lib/setup_prereq.sh"
@@ -321,6 +322,7 @@ main() {
 
     # Step 1: Prerequisites
     check_prerequisites || exit 1
+    lost_files_refuse "$PROJECT_DIR" --secrets-dir "${OP_SECRETS_DIR:-}" || exit 1
 
     # Step 2: GPU detection and profile selection
     detect_and_select_gpu || exit 1

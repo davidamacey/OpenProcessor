@@ -132,6 +132,31 @@ def test_a_failed_job_exits_one_with_its_reason(capsys: pytest.CaptureFixture[st
     assert 'The disk is not there.' in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(('status', 'code', 'told'), [('completed', 0, True), ('failed', 1, False)])
+def test_a_finished_backup_says_which_files_it_does_not_hold(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    code: int,
+    told: bool,
+) -> None:
+    class Gate:
+        def targets(self) -> list[gateway.Target]:
+            return [gateway.Target('1', 'local')]
+
+        def start_run(self, _target: gateway.Target) -> str:
+            return 'j'
+
+        def job(self, _id: str) -> gateway.JobState:
+            return gateway.JobState(status, '', None, None, {})
+
+    monkeypatch.setattr(cli, '_gateway', lambda _args: Gate())
+    assert cli.cmd_now(cast('Any', type('Args', (), {'target': None}))) == code
+    out = capsys.readouterr().out
+    assert ('`secrets/`' in out) is told
+    assert ('`.env`' in out) is told
+
+
 def test_offline_is_not_an_option_of_restore() -> None:
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args(['restore', 'latest', '--offline'])

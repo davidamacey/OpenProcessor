@@ -71,6 +71,17 @@ def test_the_local_s3_server_gets_a_browser_address_from_its_port(shimmed: Shimm
     assert env['OP_STORAGE_S3_PUBLIC_ENDPOINT'] == f'http://127.0.0.1:{env["S3_LOCAL_PORT"]}'
 
 
+def test_a_rerun_knows_the_plain_http_address_on_record(shimmed: Shimmed) -> None:
+    http = {'OP_ALLOW_HTTP_STORAGE': '1'}
+    bucket = _bucket_args(shimmed.root)
+    first = configure(shimmed, *bucket, '--storage-endpoint', 'http://minio.lan:9000', **http)
+    assert first.returncode == 0, first.stderr
+    args = ('--upload-direct', '--s3-public-endpoint', 'http://minio.lan:9000')
+    again = configure(shimmed, *bucket, *args, **http)
+    assert again.returncode == 0, again.stderr
+    assert env_file(shimmed)['OP_STORAGE_S3_ENDPOINT'] == 'http://minio.lan:9000'
+
+
 def test_an_explicit_public_endpoint_beats_the_local_s3_default(shimmed: Shimmed) -> None:
     result = configure(
         shimmed,

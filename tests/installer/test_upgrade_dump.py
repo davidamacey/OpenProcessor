@@ -38,9 +38,12 @@ def _backups(shimmed: Shimmed) -> list[str]:
     return [c for c in _compose_calls(shimmed) if 'scripts.backup.cli now ' in c]
 
 
-def _upgrade(shimmed: Shimmed, tmp_path: Path):
+def _upgrade(shimmed: Shimmed, tmp_path: Path, *left_by_the_install: str):
+    """An install, the state it left behind (flags of the docker shim), then the upgrade."""
     add_release(shimmed, tmp_path, NEXT)
     assert install(shimmed).returncode == 0
+    for flag in left_by_the_install:
+        shimmed.flag(flag)
     shimmed.log.write_text('')
     return install(shimmed, '--version', NEXT, '--yes')
 
@@ -96,8 +99,7 @@ def test_a_stopped_stack_whose_container_was_removed_is_still_dumped(
     shimmed: Shimmed, tmp_path: Path
 ) -> None:
     """`openprocessor stop` is `compose down`: no container, the data volume stays."""
-    shimmed.flag('postgres_volume')
-    done = _upgrade(shimmed, tmp_path)
+    done = _upgrade(shimmed, tmp_path, 'postgres_volume')
     assert done.returncode == 0, done.stderr[-2000:]
     assert len(_backups(shimmed)) == 1
     calls = _compose_calls(shimmed)
@@ -127,9 +129,7 @@ def test_a_data_dir_install_with_no_container_is_dumped(shimmed: Shimmed, tmp_pa
 def test_a_failed_start_of_a_removed_postgres_stops_the_upgrade(
     shimmed: Shimmed, tmp_path: Path
 ) -> None:
-    shimmed.flag('postgres_volume')
-    shimmed.flag('pg_up_fail')
-    done = _upgrade(shimmed, tmp_path)
+    done = _upgrade(shimmed, tmp_path, 'postgres_volume', 'pg_up_fail')
     assert done.returncode != 0
     assert 'files, .env and state were not changed' in done.stderr + done.stdout
     assert installed_version(shimmed.root / 'inst') == RELEASE

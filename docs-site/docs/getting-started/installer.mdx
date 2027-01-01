@@ -220,6 +220,6 @@ install directory. What each does, the backups and the data backup are in
 | 6 | HuggingFace token missing or rejected (accept the SAM 3 license first) |
 | 7 | checksum, digest or `images.lock` verification failed |
 | 8 | health check or model setup failed: check `./openprocessor logs`, then `--repair` |
-| 9 | consent not given: re-run with `--yes` or the consent variable |
+| 9 | consent not given: re-run with `--yes` or the consent variable. Also when data exist but `.env` or a password file that belongs to them is missing: put the file back (the message names it) |
 
 There is no CPU inference path for the detection, face and image-embedding models (the small text encoders run on CPU). `--control-plane-only` was removed in 0.7.0: every route that needs the frame engine answers 503 `engine_unavailable` without it, so there is no mode without it.

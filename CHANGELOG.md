@@ -190,6 +190,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **A lost `.env` or password file no longer turns into a new one beside existing data.** The installer, `start` and `backup init` made a new file when one was missing: the database then refused the new password, or the library opened empty because the data folder was no longer named. They now stop before they change anything and name the file and where a copy may be; `--accept-lost-files` goes on where that is possible. `backup now` ends by saying that `secrets/` is not in the copy, and when `.env` is.
 - **A share link no longer says "full" for uploads that never arrived.** A server that stopped in the middle of a guest's upload kept its photos counted on the link for good; they are now counted when stored, and an unfinished upload frees its places after two hours. Counts already lost stay: raise the link's limit. Stopping a shared album while a guest's upload ended could also fail with an error.
 - A dataset archive up to 2 GB, a model file up to 500 MB and a music file up to 64 MB can be uploaded again: the general
   limit of 50 MB per file refused them after the whole file was sent. In the `home` layout an upload is now kept on disk

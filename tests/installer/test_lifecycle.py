@@ -213,6 +213,24 @@ def test_uninstall_targets_the_installs_own_project(shimmed: Shimmed, restore: R
     ]
     assert not [ln for ln in m if ' -p openprocessor ' in ln]
     assert f'uninstalled project {PROJECT}' in result.stdout
+    assert 'kept the data folder' not in result.stdout + result.stderr
+
+
+def test_uninstall_names_the_data_folder_it_keeps(
+    shimmed: Shimmed, restore: Restore, tmp_path: Path
+) -> None:
+    restore('installed', shimmed)
+    data = tmp_path / 'fast'
+    (data / 'postgres').mkdir(parents=True)
+    with (shimmed.root / 'inst' / '.env').open('a') as fh:
+        fh.write(f'OP_DATA_DIR={data}\n')
+    result = shimmed.run(
+        ['--uninstall', '--purge-volumes', '--unattended', '--dir', 'inst'],
+        OP_CONFIRM_PURGE=PROJECT,
+    )
+    assert result.returncode == 0, result.stderr
+    assert f'kept the data folder {data}' in result.stdout + result.stderr
+    assert (data / 'postgres').is_dir()
 
 
 def test_uninstall_hands_the_model_cache_back_to_the_installing_user(
