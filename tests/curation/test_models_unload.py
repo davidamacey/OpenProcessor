@@ -396,6 +396,21 @@ def test_delete_of_the_ingest_detector_goes_through_with_force(app_client, monke
     mock.assert_awaited_once()
 
 
+@pytest.mark.parametrize('params', [{}, {'force': 'true'}])
+def test_delete_refuses_a_model_the_engine_loads_at_start(app_client, monkeypatch, params):
+    """The engine would not start again without its files, so ``force`` does not pass it, and the answer does not
+    offer ``force`` first when the model is the ingest detector too."""
+    mock = _mock_unload(monkeypatch)
+    _ingest_detector(monkeypatch, 'my_detector_v1')
+    monkeypatch.setenv('OP_MODEL_PRELOAD', 'pe_image_encoder,my_detector_v1')
+    resp = app_client.delete('/curation/projects/default/models/my_detector_v1', params=params)
+    assert resp.status_code == 409, resp.text
+    detail = resp.json()['detail']
+    assert detail['error'] == 'model_in_start_list'
+    assert 'OP_MODEL_PRELOAD=pe_image_encoder in .env' in detail['message']
+    mock.assert_not_awaited()
+
+
 def test_delete_of_a_different_model_ignores_the_ingest_detector(app_client, monkeypatch):
     mock = _mock_unload(monkeypatch)
     _ingest_detector(monkeypatch, 'my_detector_v1')

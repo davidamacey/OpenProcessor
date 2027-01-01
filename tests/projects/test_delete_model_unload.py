@@ -10,8 +10,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod
 from src.services.projects.registry import ProjectRegistry, set_project_registry
+from src.services.projects.store import get_row
 from src.services.training import model_promote
 from tests._project_factory import create_project
 
@@ -150,3 +152,50 @@ def test_real_delete_unloads_a_private_promoted_model_with_no_force(tmp_path, mo
 
     asyncio.run(_run())
     assert unload_calls == ['cars__private_v1']
+
+
+def test_a_project_whose_model_the_engine_loads_at_start_is_not_deleted(
+    tmp_path, monkeypatch
+) -> None:
+    """Refused before the project is marked, with ``force`` too, and named by the dry run; a list that changed after
+    the delete was asked for stops the finish before anything is removed, and the finish completes once it is fixed."""
+    _write_promote_json(tmp_path, 'cars__private_v1', project='cars', shared=False)
+    unload = AsyncMock(
+        return_value=model_promote.UnloadResult(
+            served_name='cars__private_v1', frame_engine_unloaded=True, directory_removed=True
+        )
+    )
+    monkeypatch.setattr(model_promote, 'unload_promoted_model', unload)
+
+    async def _refused(call) -> None:
+        with pytest.raises(RequestRejectedError) as refused:
+            await call
+        assert refused.value.status_code == 409
+        assert refused.value.detail['error'] == 'model_in_start_list'
+        assert 'cars__private_v1' in refused.value.detail['message']
+        unload.assert_not_awaited()
+
+    async def _run() -> None:
+        set_project_registry(ProjectRegistry())
+        await seed_default_project()
+        await create_project(slug='cars', display_name='Cars')
+        await promoted_seed.seed()
+        await create_project(slug='dogs', display_name='Dogs')
+
+        monkeypatch.setenv('OP_MODEL_PRELOAD', 'pe_image_encoder,cars__private_v1')
+        assert 'model_in_start_list' in (await delete_mod.dry_run_delete(slug='cars'))['blocking']
+        for force in (False, True):
+            await _refused(delete_mod.delete_project(slug='cars', confirm='cars', force=force))
+        assert (await get_row('cars')).status == 'active'
+
+        monkeypatch.setenv('OP_MODEL_PRELOAD', 'pe_image_encoder')
+        await delete_mod.delete_project(slug='cars', confirm='cars')
+        monkeypatch.setenv('OP_MODEL_PRELOAD', 'pe_image_encoder,cars__private_v1')
+        await _refused(delete_mod.delete_project_finish(slug='cars'))
+        await _refused(delete_mod.delete_project(slug='cars', confirm='cars'))
+        monkeypatch.setenv('OP_MODEL_PRELOAD', 'pe_image_encoder')
+        finished = (await delete_mod.delete_project_finish(slug='cars')).record
+        assert finished.status == 'deleted'
+
+    asyncio.run(_run())
+    unload.assert_awaited_once()

@@ -309,6 +309,9 @@ async def unload_model(
     - The model this project's own ingest policy runs as its detector is a
       409 ``detector_in_use`` without ``force=true``: deleting it makes every
       later ingest fail until another detector is set.
+    - A model the engine loads at start (``OP_MODEL_PRELOAD``) is a 409
+      ``model_in_start_list``, also with ``force=true``: the engine would not
+      start again without its files.
 
     A promote of the model that is queued or running is canceled first, and nothing is deleted
     until it has ended (409 ``job_busy`` when it is still stopping after a minute).
@@ -324,9 +327,10 @@ async def unload_model(
             model_name,
             force=force,
             own_project=get_curation_config().project_slug,
+            deleting=True,
         )
     except UnloadRefusedError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        raise HTTPException(status_code=exc.status_code, detail=exc.body) from exc
 
     if not force:
         try:

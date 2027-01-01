@@ -178,6 +178,14 @@ describe('unloadRefusal', () => {
     });
   });
 
+  it('409 model_in_start_list offers no force, and the page shows the served sentence', () => {
+    const msg =
+      'm: the engine loads this when it starts. First set OP_MODEL_PRELOAD=a in .env';
+    const refused = structured(409, 'model_in_start_list', msg);
+    expect(unloadRefusal(refused)).toBeNull();
+    expect(unloadFailureMessage(refused)).toBe(`Unload failed: ${msg}`);
+  });
+
   it('503 config_store_unavailable is a forceable refusal (retry or force)', () => {
     const msg = 'could not read the ingest policy; retry, or pass force';
     expect(unloadRefusal(structured(503, 'config_store_unavailable', msg))).toEqual({

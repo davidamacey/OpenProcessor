@@ -64,13 +64,17 @@ do not use. More in [The frame engine](./frame-engine.mdx).
 ```bash
 # the models the frame engine loads at start; unset or empty, the list above
 OP_MODEL_PRELOAD=yolo26_small_trt,pe_image_encoder,pe_crop_encoder,pe_text_encoder
-./openprocessor restart
+./openprocessor start
 ```
 
 `OP_MODEL_PRELOAD` is a comma list of model names; the frame engine loads only those at start. Unset, the CLI,
 the installer and the Makefile pass the list of the table above for the install's encoder and faces setting, and
 `docker compose` alone uses the list in `docker-compose.yml`, which is the one of the default encoder on a large
-card. The installer writes the text tower alone on a card with less than 11 GiB free.
+card. The installer writes the text tower alone on a card with less than 11 GiB free. `./openprocessor start`
+applies a changed list; `restart` without a service keeps the old one.
+
+The engine does not start when a model of the list has no files. So a model of the list cannot be deleted, nor
+can a project that promoted it (409 `model_in_start_list`, also with `force`): take it out of the list first.
 
 Every model that is not loaded loads when something first needs it: the API asks the frame engine to load it,
 which takes a few seconds once. When the card is full the API unloads the least recently used idle model that the

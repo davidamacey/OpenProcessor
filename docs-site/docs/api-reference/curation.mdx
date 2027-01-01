@@ -62,7 +62,7 @@ is an HTTP error, never a silently empty result.
 |---|---|---|
 | GET | `/curation/projects/{project}/health` | `status` `ok` / `degraded` / `down` plus `project`, `frame_engine`, `vlm`, `registry`, active `region_profile`, `mlflow_public_url` |
 | GET | `/models/status` | Every model the curation pipeline depends on; VLM rows are one per registered endpoint (`kind: "vlm"`, with `active`) |
-| DELETE | `/models/{model_name}` | Unload a promoted model. Models the active profile depends on are refused (`403`); other core models need `?force=true` (`409` without it) |
+| DELETE | `/models/{model_name}` | Unload a promoted model. Models the active profile depends on are refused (`403`); other core models need `?force=true` (`409` without it); a model of `OP_MODEL_PRELOAD` is `409 model_in_start_list`, even with `force` |
 | GET | `/models/{model_name}/class_mapping` | How a model's classes map by name onto this project's classes |
 | PUT | `/models/{model_name}/sharing` | Opt a promoted model into or out of use by other projects |
 | GET | `/methods` | Capability discovery: `axes` and `strategies` per axis (`cluster`, `score`, `sort`, `overlay`, `export`, `detection_profile`, `prompt_pack`, `vlm`) and feature `flags`. Gate optional UI on this, never on a probing write |
