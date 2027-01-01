@@ -445,6 +445,33 @@ def test_upgrade_layout_fails_when_the_wrong_layout_is_derived(fake, stack, imag
     assert 'scale' in ph['message']
 
 
+@pytest.mark.parametrize('upgraded', [False, True])
+def test_only_an_upgrade_that_did_not_go_through_ends_the_run(
+    fake, stack, images, upgraded: bool
+) -> None:
+    """The phases after it take hours and would judge the old release. An upgrade that went through and then fails a
+    check (here: the layout) goes on, so one run names every fault."""
+    (stack['inst'] / '.env').write_text('OP_FOOTPRINT=standard\n')
+    cli = stack['inst'] / 'openprocessor'
+    does = f'echo OP_LAYOUT=home >> {stack["inst"]}/.env' if upgraded else 'echo refused; exit 2'
+    cli.write_text(
+        cli.read_text().replace('case "$1" in', f'case "$1" in\n  upgrade) {does} ;;', 1)
+    )
+    _proc, data = run(
+        fake(_lib_routes(f'{SLUG}-up')), stack['tmp'], '--only', 'upgrade_layout,health',
+        '--upgrade-from', 'v0.7.0', '--project-name', NAME, '--install-dir', str(stack['inst']),
+        '--images-dir', str(images), path_prefix=f'{stack["bin"]}:',
+    )  # fmt: skip
+    phases = by_name(data)
+    assert phases['upgrade_layout']['status'] == 'fail'
+    if upgraded:
+        assert phases['health']['status'] != 'skip', phases['health']
+    else:
+        assert phases['health']['status'] == 'skip'
+        assert phases['health']['message'].startswith('not run: the upgrade failed: ')
+        assert 'refused' in phases['health']['message']
+
+
 def test_upgrade_layout_refuses_an_install_that_is_not_the_old_release(fake, stack) -> None:
     (stack['inst'] / '.install' / 'state.json').write_text('{\n  "version": "v0.8.0"\n}\n')
     _proc, data = run(

@@ -521,6 +521,11 @@ for entry in "${PHASES[@]}"; do
         STOPPED="not run: upgrade_seed failed: ${last}"
         echo "acceptance_run.sh: the run ends here: ${STOPPED}" >&2
     fi
+    # The same for an upgrade that did not go through; one that did and then failed a check goes on.
+    if [[ "$name" == upgrade_layout && "$status" == fail && "$(st_get upgrade_done)" != 1 ]]; then
+        STOPPED="not run: the upgrade failed: ${last}"
+        echo "acceptance_run.sh: the run ends here: ${STOPPED}" >&2
+    fi
 done
 
 # the trap deletes anything teardown did not (and is idempotent)

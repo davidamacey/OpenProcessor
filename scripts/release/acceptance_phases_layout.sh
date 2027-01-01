@@ -370,6 +370,7 @@ ph_upgrade_layout() {
     op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 \
         || fail "upgrade from ${recorded} failed: $(tail -c 300 "$WORKDIR/installer.log")"
     poll "$PHASE_TIMEOUT" live_ok || fail "the upgraded stack did not answer /live within ${PHASE_TIMEOUT}s"
+    st_set upgrade_done 1
     got="$(env_value OP_LAYOUT)"
     [[ "$got" == "$want" ]] || fail "the upgrade wrote OP_LAYOUT=${got:-<unset>}, not ${want}"
     ev "OP_LAYOUT=${got} derived from footprint ${footprint:-<unset>}"
