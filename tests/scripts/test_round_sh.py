@@ -1039,7 +1039,7 @@ def test_the_upgraded_0_7_0_install_has_a_vlm_and_a_trainer_on_its_own_card(full
         ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln
     )
     args = upgrade.replace('\\', '').split('--installer-args ')[1]
-    assert _flag(args, '--gpu-plan').strip('\'"') == 'engine=2,vlm=2,trainer=2'
+    assert _flag(args, '--gpu-plan').strip('\'"') == 'engine=2,segmenter=2,vlm=2,trainer=2'
     assert _flag(upgrade, '--train-gpu') == '2'
 
 

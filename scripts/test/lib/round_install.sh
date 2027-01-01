@@ -78,7 +78,7 @@ _engine_store() { [[ -n ${ROUND_TRUE_FRESH:-} ]] || input_value OP_TRT_TEST_MODE
 
 # _engines_step seed DIR GPU TIERS [LEFT_OUT] | save DIR: the step before and after an installer run of the install in
 # DIR; an install that runs the installer again has the step again, since `--prune` took the engines of other batch sizes
-# away. LEFT_OUT is a model the install makes itself.
+# away. LEFT_OUT names the models the install makes itself, with a | between two.
 _engines_step() {
     local store lib='source scripts/test/lib/engine_store.sh'
     store=$(_engine_store)
@@ -87,7 +87,7 @@ _engines_step() {
         step_sh engines-save 1800 "$lib && engine_store_save $(_words "$store" "$2/models" "$CUR_TIER")"
         return 0
     fi
-    step_sh engines-seed 1800 "$lib && names=\$(engine_store_models $(_words "$4")) && mapfile -t names < <(grep -vx $(_words -- "${5:-none}")<<< \"\$names\") && engine_store_seed $(_words \
+    step_sh engines-seed 1800 "$lib && names=\$(engine_store_models $(_words "$4")) && mapfile -t names < <(grep -vxE $(_words -- "${5:-none}")<<< \"\$names\") && engine_store_seed $(_words \
         "$store" "$2/models" "$3")\"\${names[@]}\" && echo $(_words "seeded for $CUR_TIER")"
 }
 
@@ -159,10 +159,11 @@ _release_bundle() {
 
 # _installer_args GPU: the round's bundle for the upgrade of an install whose services all sit on card GPU. The upgrade
 # is the 24 GB class cell, so its profile is named: a 48 GB card would otherwise plan `full` for an install that has
-# recorded none.
+# recorded none. The segmenter's card is named without that tier: the media workers follow it, and the installer would
+# choose it by the memory other programs leave free, so two runs of the same arguments could differ.
 _installer_args() {
-    printf -- '--release-dir %s --version v%s --image-tag %s --profile standard --gpu-plan engine=%s,vlm=%s,trainer=%s' "$OUT/release" \
-        "$(< "$ROOT/VERSION")" "$ROUND_IMAGE_TAG" "$1" "$1" "$1"
+    printf -- '--release-dir %s --version v%s --image-tag %s --profile standard --gpu-plan engine=%s,segmenter=%s,vlm=%s,trainer=%s' "$OUT/release" \
+        "$(< "$ROOT/VERSION")" "$ROUND_IMAGE_TAG" "$1" "$1" "$1" "$1"
 }
 
 # _words WORD...: the words quoted for a step's script text.
@@ -439,6 +440,13 @@ _card_checks() {
     _memory_bar "$name" "$base" "$gpu" "$bar"
 }
 
+# _upgraded_text DIR: script text that fails on an install whose upgrade to this version has not finished (.install/state.json):
+# the re-run would be that upgrade, and a green cell would hide it.
+_upgraded_text() {
+    printf "jq -e --arg v %q '.version == \$v and (.upgrade_from_version // \"\") == \"\"' %q > /dev/null || { echo 'the 0.7.0 install was not upgraded: see acceptance-upgrade.log' >&2; exit 1; }; echo %q" \
+        "v$(< "$ROOT/VERSION")" "$1/.install/state.json" "upgraded, for $CUR_TIER"
+}
+
 # tier_card_cell INSTALL GPU FOOTPRINT PROFILE BAR EXPECT: the installer's own re-run moves a finished install to a
 # footprint, a profile or a card (an empty word keeps the installed one), then _card_checks.
 tier_card_cell() {
@@ -454,7 +462,12 @@ tier_card_cell() {
             dir=$(INST_DIR v070) url=$(v070_url) base=$V070_BASE
             drop=(env -u OP_SECRETS_DIR)
             # no local VLM fits a 12 GB card next to the engine: the VLM and the trainer stay on the 0.7.0 card
-            args=(--gpu-plan "engine=$gpu,vlm=$V070_GPU,trainer=$V070_GPU")
+            args=(--gpu-plan "engine=$gpu,segmenter=$V070_GPU,vlm=$V070_GPU,trainer=$V070_GPU")
+            step_sh upgraded 60 "$(_upgraded_text "$dir")"
+            [[ $DRY == 1 ]] || ((LAST_RC == 0)) || {
+                junit_steps
+                return 0
+            }
             ;;
         *) die "tier_card_cell: no install $name" 3 ;;
     esac
@@ -795,9 +808,18 @@ track_inst_fresh() {
 
 # The models and engines this version makes of the 0.7.0 install, put in its models/ before the upgrade. The plate
 # detector is left out: the upgrade carries the one the person supplied, converts it and builds its engines, in every
-# round.
+# round. The plate reader only waits until the upgrade is done: it moves the old folder to that name and refuses when
+# one is there (scripts/lib/model_renames.sh).
 UPGRADE_OWN_MODEL=plate_detector
-_v070_engines_in() { _engines_step seed "$(INST_DIR v070)" "$V070_GPU" "$INST_TIERS" "$UPGRADE_OWN_MODEL"; }
+UPGRADE_RENAMED_MODELS='plate_detector|plate_reader'
+_v070_engines_in() {
+    local store vlm
+    _engines_step seed "$(INST_DIR v070)" "$V070_GPU" "$INST_TIERS" "$UPGRADE_RENAMED_MODELS"
+    # the upgraded install mounts no model store (_model_folder_args), and the acceptance run switches its VLM
+    store=$(input_value OP_R3_MODEL_STORE) vlm=$(input_value OP_R3_VLM_ID)
+    [[ -z $store || -z $vlm ]] || step_sh vlm-seed 1800 "source scripts/test/lib/engine_store.sh && vlm_store_seed $(_words \
+        "$store" "$(INST_DIR v070)/cache" "$vlm" "$(round_image postgres)")"
+}
 _v070_engines_out() { _engines_step save "$(INST_DIR v070)"; }
 
 # -- one card for two installs (V070_GPU on INST_GPU) -------------------------------------------------------------

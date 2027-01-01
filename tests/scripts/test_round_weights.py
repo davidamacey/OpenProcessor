@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING
 
 import pytest
 
 from tests.scripts.test_round_nodes import lib_shell
 from tests.scripts.test_round_sh import (
+    REPO,
     _flag,
     _stage_lines,
     command_lines,
@@ -182,9 +184,66 @@ def test_every_installer_run_finds_the_engines_that_are_built_already(
 def test_the_upgrade_makes_the_persons_own_detector_itself(sandbox: Path, inputs: Path) -> None:
     plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
     (line,) = _stage_lines(plan, 'installs-v070-engines')
-    assert 'grep -vx -- plate_detector' in line
+    left_out = re.search(r'grep -vxE -- (\S+) ?<<<', line.replace('\\', ''))
+    assert left_out, line
+    # the upgrade moves a model of an old name to its new one and refuses when that folder is there
+    renames = (REPO / 'scripts/lib/model_renames.sh').read_text()
+    new_names = set(re.findall(r'^    "\w+\|(\w+)"$', renames, re.MULTILINE))
+    assert new_names
+    assert new_names <= set(left_out[1].split('|'))
     assert plan.index('[installs-v070-engines] ') < plan.index('== tier acceptance-upgrade ')
     assert plan.index('== tier acceptance-upgrade ') < plan.index('[installs-v070-engines-save] ')
+
+
+# A `docker run` of the step, without Docker: its script on the two folders it mounts.
+DOCKER = r"""docker() {
+    local src dst name script
+    while (($#)); do
+        case "$1" in
+            -v) case "$2" in *:/src:ro) src=${2%:/src:ro} ;; *:/dst) dst=${2%:/dst} ;; esac; shift ;;
+            -c) script=$2; name=$4; break ;;
+        esac
+        shift
+    done
+    script=${script//\/src/$src}
+    sh -c "${script//\/dst/$dst}" sh "$name"
+}; """
+QWEN = 'models--Qwen--Qwen3-VL-4B-Instruct'
+
+
+def vlm_seed(
+    store: Path, cache: Path, name: str = 'qwen3-vl-4b'
+) -> subprocess.CompletedProcess[str]:
+    return lib_shell(STORE_LIB + DOCKER + f'vlm_store_seed {store} {cache} {name} image')
+
+
+def test_the_vlm_an_upgrade_switches_to_comes_from_the_store(tmp_path: Path) -> None:
+    kept, cache = tmp_path / 'store/vllm/hub' / QWEN, tmp_path / 'inst/cache'
+    assert vlm_seed(tmp_path / 'store', cache).returncode == 0, 'the install downloads it then'
+    assert not cache.exists()
+    (kept / 'blobs').mkdir(parents=True)
+    (kept / 'blobs/b1').write_text('weights')
+    (kept / 'snapshots/rev').mkdir(parents=True)
+    (kept / 'snapshots/rev/model.safetensors').symlink_to('../../blobs/b1')
+    done = vlm_seed(tmp_path / 'store', cache)
+    assert done.returncode == 0, done.stderr
+    copied = cache / 'vllm/hub' / QWEN
+    assert (copied / 'snapshots/rev/model.safetensors').read_text() == 'weights'
+    assert (copied / 'snapshots/rev/model.safetensors').resolve().is_relative_to(cache)
+    (copied / 'blobs/b1').write_text('the install has its own')
+    assert vlm_seed(tmp_path / 'store', cache).returncode == 0
+    assert (copied / 'blobs/b1').read_text() == 'the install has its own'
+    assert vlm_seed(tmp_path / 'store', cache, 'no-such-vlm').returncode != 0
+
+
+def test_the_upgrade_gets_its_second_vlm_before_it_starts(sandbox: Path, inputs: Path) -> None:
+    with inputs.open('a') as handle:
+        handle.write('OP_R3_MODEL_STORE=/public/store\nOP_R3_VLM_ID=qwen3-vl-4b\n')
+    plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
+    (line,) = [ln for ln in _stage_lines(plan, 'installs-v070-engines') if '] vlm-seed:' in ln]
+    assert 'vlm_store_seed /public/store' in line.replace('\\', '')
+    assert '/inst/v070/cache qwen3-vl-4b' in line.replace('\\', '')
+    assert plan.index('] vlm-seed:') < plan.index('== tier acceptance-upgrade ')
 
 
 @pytest.mark.parametrize('flags', [(), ('--true-fresh',)])
