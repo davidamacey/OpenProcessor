@@ -479,21 +479,39 @@ tier_upgrade_card_12() {
 
 # -- the small install on the 12 GB card ----------------------------------------------------------------------
 
+# The small install keeps its data in a folder of its own (--data-dir); the fresh one keeps Docker's volumes.
+_small_data() { printf '%s/data-of-its-own' "$(INST_DIR small)"; }
+# _small_down_text: `down -v` leaves a data folder as it is, and the next install must find no owner in it. Containers wrote
+# it, so a container empties it, and only after the install is down. The
+# owner's key goes too: the next install's database does not know it.
+_small_down_text() {
+    local data
+    data=$(_small_data)
+    printf '%s && { [[ ! -d %q ]] || docker run --rm --pull=never --user 0 -v %q:/d --entrypoint find %q /d -mindepth 1 -delete; } && rm -rf -- %q' \
+        "$(_inst_down_text op-r3-small "$(INST_DIR small)")" "$data" "$data" "$(round_image postgres)" "$(keys_dir op-r3-small)"
+}
+# _small_installer: the command line of the small install, one word per line; its last check runs it again.
+_small_installer() {
+    printf '%s\n' env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR small)" \
+        --project op-r3-small --port-base "$SMALL_BASE" --executor auto --layout home --footprint auto --tiers "$SMALL_TIERS" \
+        --data-dir "$(_small_data)"
+    _model_folder_args
+    [[ -z ${SMALL_EXTRA_ARGS[*]:-} ]] || printf '%s\n' "${SMALL_EXTRA_ARGS[@]}"
+    [[ -z $(_engine_store) ]] || printf '%s\n' --force-existing-dir
+    printf '%s\n' --gpu-plan "$SMALL_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
+}
+
 _setup_small() {
-    register_down inst-op-r3-small "$(_inst_down_text op-r3-small "$(INST_DIR small)")"
+    register_down inst-op-r3-small "$(_small_down_text)"
     if install_alive op-r3-small "$(small_url)"; then
         echo "op-r3-small is up already: kept" >> "$OUT/$CUR_TIER.log"
         return 0
     fi
-    local -a extra=()
-    mapfile -t extra < <(_model_folder_args)
-    extra+=(${SMALL_EXTRA_ARGS[@]+"${SMALL_EXTRA_ARGS[@]}"})
+    local -a cmd=()
     _engines_step seed "$(INST_DIR small)" "$SMALL_GPU" "$SMALL_TIERS"
-    [[ -z $(_engine_store) ]] || extra+=(--force-existing-dir)
+    mapfile -t cmd < <(_small_installer)
     # without the engine store every engine of the card is built here: 90 minutes did not hold it on a loaded host
-    stepn install 10800 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR small)" \
-        --project op-r3-small --port-base "$SMALL_BASE" --executor auto --layout home --footprint auto --tiers "$SMALL_TIERS" \
-        "${extra[@]}" --gpu-plan "$SMALL_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
+    stepn install 10800 "${cmd[@]}"
     [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
     _engines_step save "$(INST_DIR small)"
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(small_url)/ready"
@@ -516,18 +534,23 @@ tier_installs_small() {
     junit_steps
 }
 
-# The memory of the engine right after a library ingest, with the ingest set resident.
+# The memory of the engine right after a library ingest, with the ingest set resident. Then, as the last thing before the
+# small install goes down, its settings and password files are lost one by one (scripts/release/lost_files_check.sh).
 tier_vram_budget_small() {
+    local -a cmd=()
+    mapfile -t cmd < <(_small_installer)
     step_sh ingest 3600 "$(with_key op-r3-small scripts/release/acceptance_run.sh --strict --no-installer-phases \
         --only health,project_create,library_ingest --with-library --base-url "$(small_url)" --project-name op-r3-small \
         --install-dir "$(INST_DIR small)" --project vram-r3 --images-dir data/samples/coco_va --report "$OUT/vram-budget-small.ingest.json")"
     _memory_bar op-r3-small "$SMALL_BASE" "$SMALL_GPU" config_templates/profiles/small.json
+    step_sh lost-files 10800 "$(with_key op-r3-small scripts/release/lost_files_check.sh --dir "$(INST_DIR small)" --project op-r3-small \
+        --url "$(small_url)" -- "${cmd[@]}")"
     junit_steps
 }
 
 # The 12 GB card is the upgraded install's next (tier upgrade-card-12): the small install goes down with its track.
 _small_down() {
-    step_sh down 900 "$(_inst_down_text op-r3-small "$(INST_DIR small)")"
+    step_sh down 900 "$(_small_down_text)"
     if ((LAST_RC == 0)); then
         mark_down op-r3-small
         [[ $DRY == 1 ]] || rm -f "$OUT/.down/inst-op-r3-small.sh"

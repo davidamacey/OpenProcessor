@@ -365,6 +365,12 @@ def test_the_small_install_is_a_fresh_one_on_the_12_gb_card_and_goes_down_before
     assert _flag(line, '--executor') == 'auto'
     assert _flag(line, '--project') == 'op-r3-small'
     assert _flag(line, '--gpu-plan') == 'engine=1,trainer=1'
+    data = _flag(line, '--data-dir')
+    assert data.startswith(f'{_flag(line, "--dir")}/'), 'goes with the round folder'
+    down = next(
+        ln for ln in full_plan.splitlines() if ln.startswith('[installs-small-down] ')
+    ).replace('\\', '')
+    assert f'-v {data}:/d' in down, 'the next small install must not find this one'
     heads = [ln for ln in full_plan.splitlines() if ln.startswith(('== tier ', '== stage '))]
     names = [ln.split()[2] for ln in heads]
     assert (
@@ -384,6 +390,9 @@ def test_the_small_install_is_a_fresh_one_on_the_12_gb_card_and_goes_down_before
     assert 'config_templates/profiles/small.json' in budget
     ingest = next(ln for ln in plan_lines(full_plan, 'vram-budget-small') if '] ingest:' in ln)
     assert 'library_ingest' in ingest
+    lost = plan_lines(full_plan, 'vram-budget-small')[-1].replace('\\', '')
+    assert '] lost-files:' in lost, 'the last thing done to the small install'
+    assert line.split('setup-openprocessor.sh', 1)[1].strip() in lost, 'run as it was installed'
 
 
 def test_the_12_gb_install_asks_for_no_local_vlm_and_labels_without_one(full_plan: str) -> None:

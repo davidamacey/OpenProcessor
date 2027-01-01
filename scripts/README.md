@@ -97,6 +97,7 @@ use|apply|status|probe`). The CLI loads its command groups on demand from
 |---|---|
 | `build_and_publish.sh` | Builds every published image and gates on a Trivy scan (`--dry-run`, `make release-dry-run`; `--record` notes what was built). `--push --record` pushes the version tags of those images, building nothing, and writes `images.lock` (`make release`); `--promote` moves `:latest` to them afterwards (`make release-promote`) |
 | `acceptance_run.sh` (with `acceptance_lib.sh` and the `acceptance_phases*.sh` files) | The scripted clean-install-to-uninstall release acceptance run (`make acceptance`) |
+| `lost_files_check.sh` | On a running install that is thrown away afterwards: each settings or password file goes missing in turn, and the installer stops or, for `.env`, goes on with `--accept-lost-files` (the round's small install) |
 | `verify_release_assets.sh`, `post_release_verify.sh`, `audit_image_files.py` | Check the published release assets, and audit an image's files against git |
 | `build_deploy_bundle.sh` | Builds the installer's release assets (`SHA256SUMS`, the file list from `release-manifest.txt`): `build_deploy_bundle.sh vX.Y.Z [SRC] [OUT]` |
 
