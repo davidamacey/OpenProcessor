@@ -63,9 +63,9 @@ async def frame_engine_unavailable_response(
     """
     # Imported here: engine_control rests on tritonclient, which this module does not need to load.
     from src.clients.engine_control import EngineControlError
-    from src.utils.retry import note_refused_sign_in
+    from src.utils.retry import refused_sign_in_in
 
-    if note_refused_sign_in(exc):
+    if refused_sign_in_in(exc):
         return _credentials_refused_response(request)
     if isinstance(exc, EngineControlError) and exc.card_full:
         return await _model_memory_full_response(request, exc)

@@ -206,6 +206,7 @@ def _warm_pe_encoder(app: FastAPI) -> None:
     from tritonclient.utils import InferenceServerException
 
     from src.clients.pe_encoder import PEEncoder
+    from src.utils.retry import RetryExhaustedError
 
     app.state.pe_encoder = PEEncoder(
         model_pool=AppResources.async_model_pool,
@@ -215,7 +216,7 @@ def _warm_pe_encoder(app: FastAPI) -> None:
         app.state.pe_encoder.warm_text_encoder()
         app.state.pe_encoder.prime_text_backend()
         logger.info('pe_text_encoder_warmed', model=app.state.pe_encoder.text_model)
-    except (RuntimeError, InferenceServerException) as exc:
+    except (RuntimeError, InferenceServerException, RetryExhaustedError) as exc:
         logger.warning('pe_text_encoder_warm_skipped', error=str(exc))
 
 

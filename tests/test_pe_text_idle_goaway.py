@@ -79,8 +79,9 @@ def test_two_goaways_in_a_row_surface() -> None:
 def test_an_error_that_is_not_transient_is_not_retried() -> None:
     bad = InferenceServerException(msg='bad shape', status=str(grpc.StatusCode.INVALID_ARGUMENT))
     client = _Client(failures=5, error=bad)
-    with pytest.raises(InferenceServerException):
+    with pytest.raises(RetryExhaustedError) as caught:
         FrameEngineTextBackend(lambda: client).encode(TOKENS)
+    assert caught.value.last_error is bad
     assert client.infers == 1
 
 

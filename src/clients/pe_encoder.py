@@ -49,7 +49,7 @@ from src.config.faces import FACE_INPUT_SIZE, FRAME_ENGINE_FACE_RECOGNISER
 from src.config.settings import ServedModels
 from src.core.logging import get_logger
 from src.domain.embedding_spaces import EncoderBuild, Target
-from src.utils.retry import retry_sync
+from src.utils.retry import RetryExhaustedError, retry_sync
 from src.utils.search_timing import search_annotate
 
 
@@ -107,8 +107,10 @@ def _l2_normalize(matrix: np.ndarray) -> np.ndarray:
     return (matrix / norms).astype(np.float32, copy=False)
 
 
-class PETextModelNotReadyError(RuntimeError):
-    """The frame engine's PE text model is not ready; nothing else can answer a text query."""
+class PETextModelNotReadyError(RetryExhaustedError):
+    """The frame engine's PE text model is not ready; nothing else can answer a text query.
+
+    A ``RetryExhaustedError``, so a route that opens the tower while the engine is away answers 503."""
 
 
 class PEEncoder:

@@ -103,6 +103,9 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
         self.unload_error: dict[str, tuple[grpc.StatusCode, str]] = {}
         #: what a call on a model that is not READY answers instead of the engine's own refusal
         self.unready_infer: dict[str, tuple[grpc.StatusCode, str]] = {}
+        #: how the engine ends every inference or readiness question of a model, whatever its state
+        self.infer_error: dict[str, tuple[grpc.StatusCode, str]] = {}
+        self.ready_error: dict[str, tuple[grpc.StatusCode, str]] = {}
         self.ready_delay_s = 0.0
         #: a model named here turns READY on the n-th index read from now, just before it is answered
         self.ready_on_index: dict[str, int] = {}
@@ -123,6 +126,8 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
     def ModelReady(self, request: Any, context: Any) -> Any:
         self._note('ready', request.name)
         time.sleep(self.ready_delay_s)
+        if request.name in self.ready_error:
+            context.abort(*self.ready_error[request.name])
         return service_pb2.ModelReadyResponse(ready=self.states.get(request.name) == 'READY')
 
     @override
@@ -255,6 +260,8 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
             context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {request.model_name!r}')
             raise AssertionError('abort raises')
         rows = self._check(request, model, context)
+        if request.model_name in self.infer_error:
+            context.abort(*self.infer_error[request.model_name])
         if self.states.get(request.model_name) != 'READY':
             refusal = (grpc.StatusCode.UNAVAILABLE, f'model {request.model_name!r} is not ready')
             context.abort(*self.unready_infer.get(request.model_name, refusal))

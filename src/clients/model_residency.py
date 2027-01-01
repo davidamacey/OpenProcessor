@@ -181,8 +181,30 @@ def call_reloading_sync[T](
     """:func:`call_reloading` for one model on the sync path: ``call`` runs as it is, and only when it
     raises one of ``errors`` is the engine asked; ``call`` runs once more when the model turns out not to
     be loaded and is loaded, or when the engine refused it as not ready and the model is ready by now.
-    A call that answers costs nothing extra."""
+    A call that answers costs nothing extra.
+
+    Whatever the engine's client raises in the end, a stream cut by an engine that stops included, is a
+    ``RetryExhaustedError``: the app answers that one with a 503."""
     # Imported here: the Celery app imports this module, and tritonclient must stay out of it.
+    from tritonclient.utils import InferenceServerException
+
+    from src.utils.retry import RetryExhaustedError
+
+    try:
+        return _run_reloading_sync(client, model_name, call, errors, make_room)
+    except InferenceServerException as exc:
+        raise RetryExhaustedError(
+            f'The frame engine did not answer {model_name!r}: {exc}', last_error=exc
+        ) from exc
+
+
+def _run_reloading_sync[T](
+    client: _SyncClient,
+    model_name: str,
+    call: Callable[[], T],
+    errors: tuple[type[Exception], ...],
+    make_room: MakeRoomSync | None,
+) -> T:
     from src.utils.retry import note_refused_sign_in
 
     try:
